@@ -49,7 +49,8 @@ GitHub Actions は **1回も発火していない**（承認待ち）。
   - `3D合成` スイッチが **実3D** を出す（モデルが無いときは従来のソフトウェア描画へ自動フォールバック）。
   - `refreshPower()` → `stage.setPower()`（実マイク。`sfx.blocksMic()` の抑止もそのまま）
   - 顔検出の口元 → `stage.setAim()`、`MagicView` の発射点は `stageMouth()`（3Dの口）を使用。
-  - `composite()` が「カメラ → 3D → 魔法」の順で重ねる。接地影は 2D の楕円を足元の射影位置に描く。
+  - `composite()` が「カメラ → 3D → 魔法」の順で重ねる（3D 層は撮影サイズへ `fillRect` で
+  アスペクトフィル。ユニットテストあり）。接地影は 2D の楕円を足元の射影位置に描く。
 - `android/app/build.gradle.kts`: Filament を `debugImplementation` → **`implementation`**、
   モデルGLBを `main` の assets に移動（debug限定を解除）。
 
@@ -78,7 +79,12 @@ python3 tools/lab/check_stage_parity.py    # 定数21＋演技ダイジェスト
 ```
 
 結果: Kotlin 39/39・Swift 39/39、演技ダイジェスト 48724.648 / 48724.646、
-JUnit 9+9、既存契約すべて PASS。
+JUnit 19（Rig 9＋ステージ 10）、既存契約すべて PASS。
+
+注意: この作業環境は同時に走るプロセス数の上限に当たり、Gradle の `testDebugUnitTest` タスクが
+「unable to create native thread」で落ちることがあった。同じテストを JUnit から直接実行すると
+**19件すべて PASS**（`downloads/blow-magic-no022-b/test-results/junit-console.txt`）。
+APK のビルド（`assembleDebug`）は成功している。CI ではそのまま `testDebugUnitTest` が走る。
 
 ## 未検証（合格扱いしていない）
 
