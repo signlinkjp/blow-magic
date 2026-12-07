@@ -1,3 +1,26 @@
+# BLOW MAGIC!! — iOS archive / signed IPA / TestFlight internal upload
+#
+# Manual only. A push never builds or uploads a store binary.
+# Internal TestFlight distribution only: this workflow does not submit the app
+# for App Store review and does not create external tester groups.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   APP_STORE_CONNECT_KEY_ID          A3HP7J8LCK
+#   APP_STORE_CONNECT_ISSUER_ID       a88c4a38-fcf8-44b6-afe8-0719ff0a8b2b
+#   APP_STORE_CONNECT_PRIVATE_KEY     the whole AuthKey_XXX.p8 file, paste as-is
+#   IOS_TEAM_ID                       TGBNH8WJV6
+#   IOS_DIST_CERT_P12_BASE64          base64 -w0 distribution-legacy.p12 (Apple Distribution 9NQH4S4YRU)
+#   IOS_DIST_CERT_PASSWORD            password of that .p12
+#   IOS_PROVISIONING_PROFILE_NAME     the App Store profile name for the bundle ID
+#   IOS_PROVISIONING_PROFILE_BASE64   optional: base64 -w0 <profile>.mobileprovision
+#
+# Signing
+#   none        unsigned archive only. Verification path; needs no secrets.
+#   manual      distribution certificate + named App Store profile (default).
+#   automatic   lets Xcode create/refresh signing; the team is near the certificate limit.
+#
+# Upload is refused unless signing is manual/automatic and upload=yes. An App
+# Store Connect app record must already exist for the bundle ID, or altool fails.
 name: BLOW MAGIC iOS TestFlight (internal)
 
 on:
@@ -221,21 +244,21 @@ jobs:
           STYLE="manual"
           if [ "${{ inputs.signing }}" = "automatic" ]; then STYLE="automatic"; fi
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
-          
-          
-          
-          
-            methodapp-store-connect
-            signingStyle$STYLE
-            teamID${{ secrets.IOS_TEAM_ID }}
-            uploadSymbols
-            destinationexport
-            provisioningProfiles
-            
-              $BUNDLE_ID${{ secrets.IOS_PROVISIONING_PROFILE_NAME }}
-            
-          
-          
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>signingStyle</key><string>$STYLE</string>
+            <key>teamID</key><string>${{ secrets.IOS_TEAM_ID }}</string>
+            <key>uploadSymbols</key><true/>
+            <key>destination</key><string>export</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>$BUNDLE_ID</key><string>${{ secrets.IOS_PROVISIONING_PROFILE_NAME }}</string>
+            </dict>
+          </dict>
+          </plist>
           PLIST
 
       - name: Export the IPA
