@@ -22,6 +22,10 @@ fun main(){
  verify(abs(particle(0).position.z)>.01,"wind swirl")
  verify(abs(particle(4).position.y+.1375)<.00001,"water gravity")
  verify(particle(2).position.y>.05,"flame rise")
+ verify(ARRenderCadence.intervalMs(8.0,1000.0/60,false,false)==16L,"60fps capable camera")
+ verify(ARRenderCadence.intervalMs(8.0,1000.0/30,false,false)==33L,"30fps camera cap")
+ verify(ARRenderCadence.intervalMs(8.0,1000.0/60,true,false)==40L,"thermal limit")
+ verify(ARRenderCadence.intervalMs(8.0,1000.0/60,false,true)==40L,"idle limit")
  val sim=WorldMagicCore();val b=WorldMagicCore.Bounds(1);repeat(20){sim.step(.04,1.0,1,2,b,true)};sim.cancelEmission();verify(sim.particles.isEmpty()&&sim.power==0.0,"stop")
  println("AR target Kotlin $n PASS")
 }
