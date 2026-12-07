@@ -15,8 +15,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Kotlin compiler
         run: brew install kotlin
-      - name: Core tests
-        run: bash tests/run.sh
+      - name: Core, sync, rig and parity tests
+        run: bash tests/run-no007.sh
       - name: iOS simulator build without signing
         run: xcodebuild -project ios/BlowMagic.xcodeproj -scheme BlowMagic -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
   android:
