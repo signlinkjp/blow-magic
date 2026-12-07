@@ -167,10 +167,9 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
                             guard self.audioSlot.wait(timeout:.now()) == .success else{return}
                             let pcm = Array(UnsafeBufferPointer(start:data,count:Int(buffer.frameLength)))
                             self.audioQueue.async {
-                                defer{self.audioSlot.signal()}
-                                guard self.engine.isRunning else { return }
+                                guard self.engine.isRunning else {self.audioSlot.signal();return}
                                 let p = self.detector.process(pcm, sensitivity:self.sensitivity,sampleRate:format.sampleRate,suppressed:self.sfx.blocksMic())
-                                DispatchQueue.main.async { if self.active && self.micEnabled && self.generation == token { let next:Float=self.sfx.blocksMic() ? 0:p;if next==0 ? self.power != 0:abs(next-self.power)>=0.005 {self.power=next} } }
+                                DispatchQueue.main.async { defer{self.audioSlot.signal()};if self.active && self.micEnabled && self.generation == token { let next:Float=self.sfx.blocksMic() ? 0:p;if (next==0 ? self.power != 0:abs(next-self.power)>=0.005) {self.power=next} } }
                             }
                         }
                         self.tapInstalled = true; self.engine.prepare(); try self.engine.start()

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feat/blow-magic-no016-editions
+      - feat/blow-magic-no017-performance
 permissions:
   contents: read
 concurrency:

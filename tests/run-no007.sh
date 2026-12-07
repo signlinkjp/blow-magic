@@ -82,3 +82,6 @@ python3 tests/localization_contract.py
 "$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/EditionPolicy.kt tests/EditionTest.kt -include-runtime -d "$D/edition.jar"
 "$JAVA" -jar "$D/edition.jar"
 python3 tests/edition_contract.py
+
+# No.017 allocation and lifecycle source contracts
+python3 tests/performance_contract.py

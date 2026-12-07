@@ -58,8 +58,8 @@ class ARPlacementActivity : ComponentActivity() {
     private lateinit var sfx:MagicAudio
     private val audio=WorldBreath{::sfx.isInitialized && sfx.blocksMic()}
     private val handler=Handler(Looper.getMainLooper())
-    private val renderTick=object:Runnable{override fun run(){if(!resumed)return;surface.requestRender();handler.postDelayed(this,33)}}
-    private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=if(sfx.blocksMic())0f else audio.power;sfx.update(renderer.effect,renderer.kind,renderer.soundPower,renderer.touch,renderer.captureReady&&(!renderer.faceMode||renderer.targetReady));meter.progress=(max(renderer.micPower,if(renderer.touch) .75f else 0f)*100).toInt();micStatus.text=if(micEnabled)audio.status else tr("息検知 OFF");targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;cast.text=if(!renderer.placed)tr("床をタップして配置") else if(renderer.faceMode&&!renderer.targetReady)tr("顔をタップして選択") else tr("魔法を放つ（長押し）");faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
+    private val renderTick=object:Runnable{override fun run(){if(!resumed)return;surface.requestRender();handler.postDelayed(this,40)}}
+    private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=if(sfx.blocksMic())0f else audio.power;sfx.update(renderer.effect,renderer.kind,renderer.soundPower,renderer.touch,renderer.captureReady&&(!renderer.faceMode||renderer.targetReady));meter.progress=(max(renderer.micPower,if(renderer.touch) .75f else 0f)*100).toInt();val micLabel=if(micEnabled)audio.status else tr("息検知 OFF");if(micStatus.text.toString()!=micLabel)micStatus.text=micLabel;targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;val castLabel=if(!renderer.placed)tr("床をタップして配置") else if(renderer.faceMode&&!renderer.targetReady)tr("顔をタップして選択") else tr("魔法を放つ（長押し）");if(cast.text.toString()!=castLabel)cast.text=castLabel;faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         MagicLanguage.load(this)
@@ -353,7 +353,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
             val model=kind;val now=android.os.SystemClock.elapsedRealtime()
             if(modelKind!=model){bounds=WorldMagicCore.Bounds(model);simulation.clear();lastTick=0}
             if(lastScale!=scale||lastYaw!=yaw){simulation.clear();lastTick=0;lastScale=scale;lastYaw=yaw}
-            if(lastTick==0L||now-lastTick>=30){val dt=if(lastTick==0L)1.0/24 else (now-lastTick)/1000.0;lastTick=now
+            if(lastTick==0L||now-lastTick>=38){val dt=if(lastTick==0L)1.0/24 else (now-lastTick)/1000.0;lastTick=now
                 var ready=true
                 if(faceMode){val f=target.fresh(faceNow);if(f!=null){val p=a.pose.inverse().transformPoint(floatArrayOf(f.wx.toFloat(),f.wy.toFloat(),f.wz.toFloat()));val desired=atan2(-p[2].toDouble(),p[0].toDouble());aimYaw=ARTargetLock.turn(aimYaw,desired,dt);ready=hypot(p[0].toDouble(),p[2].toDouble())>.15&&abs(ARTargetLock.delta(aimYaw,desired))<.30}else ready=false
                     if(!ready){simulation.cancelEmission();touch=false}

@@ -36,6 +36,9 @@ class MainActivity : ComponentActivity() {
     private var visible=false
     private var micThread: Thread?=null
     private val micLock=Any()
+    private val micDelivery=java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var pendingMicPower=0f
+    @Volatile private var pendingMicToken=0
     private var liveRecorder:AudioRecord?=null
     private var controller: LifecycleCameraController?=null
     private val faceDetector by lazy { FaceDetection.getClient(FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).enableTracking().build()) }
@@ -158,7 +161,7 @@ class MainActivity : ComponentActivity() {
                 val r=AudioRecord(MediaRecorder.AudioSource.MIC,rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(minBuffer,2048)); recorder=r; synchronized(micLock){if(token!=generation)return@Thread;check(r.state==AudioRecord.STATE_INITIALIZED); r.startRecording(); check(r.recordingState==AudioRecord.RECORDSTATE_RECORDING);liveRecorder=r}
                 runOnUiThread { if(token==generation)status.text=tr("息検知 ON") }
                 val pcm=ShortArray(320); val detector=EnhancedBreathDetector()
-                while(token==generation && !Thread.currentThread().isInterrupted){ val n=r.read(pcm,0,pcm.size); if(n<0)error("audio read"); if(n>1){val p=detector.process(FloatArray(n){pcm[it]/32768f},sensitivity,suppressed=sfx.blocksMic()); runOnUiThread { if(token==generation && visible){micPower=if(sfx.blocksMic())0f else p; refreshPower()} } } }
+                while(token==generation && !Thread.currentThread().isInterrupted){ val n=r.read(pcm,0,pcm.size); if(n<0)error("audio read"); if(n>1){val p=detector.process(FloatArray(n){pcm[it]/32768f},sensitivity,suppressed=sfx.blocksMic()); pendingMicPower=p;pendingMicToken=token;if(micDelivery.compareAndSet(false,true)){runOnUiThread {micDelivery.set(false);if(pendingMicToken==generation && visible){micPower=if(sfx.blocksMic())0f else pendingMicPower; refreshPower()} }} } }
             }catch(e:Exception){runOnUiThread { if(token==generation){micPower=0f; refreshPower(); status.text=tr("マイク利用不可・タッチ操作")} }} finally { synchronized(micLock){try{recorder?.stop()}catch(_:Exception){};recorder?.release();if(liveRecorder===recorder)liveRecorder=null;if(micThread===Thread.currentThread())micThread=null} }
         }.apply { name="breath-input"; start() }
     }
