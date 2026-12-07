@@ -36,7 +36,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/device-artifacts"
           app="$RUNNER_TEMP/device-build/Build/Products/Debug-iphoneos/BlowMagic.app"
           test -f "$app/BlowMagic"
-          lipo -verify_arch arm64 "$app/BlowMagic"
+          lipo "$app/BlowMagic" -verify_arch arm64
           test "$(find "$app/audio" -name '*.wav' | wc -l | tr -d ' ')" = 15
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/device-artifacts/BlowMagic-iphoneos-UNSIGNED.zip"
           printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/device-artifacts/commit.txt"
