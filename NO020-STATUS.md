@@ -10,7 +10,7 @@ No.019までの3Dキャラクター・AR魔法・音源15種・撮影/保存・�
 | --- | --- |
 | `ios/BlowMagic/Info.plist` | 生成 Info.plist をやめ実ファイル化。カメラ/マイク/写真追加の日本語説明、`ITSAppUsesNonExemptEncryption=false`、`UIRequiredDeviceCapabilities=[arm64, arkit]`、`UILaunchScreen`、縦固定、表示名 `BLOW MAGIC!!` |
 | `ios/BlowMagic/PrivacyInfo.xcprivacy` | 追跡なし・収集データなし・UserDefaults（`CA92.1`）のみ |
-| `ios/BlowMagic/ARPlacement.swift` | 開発ログを `#if DEBUG \|\| BLOWMAGIC_INTERNAL_METRICS` に。TestFlight では `os.Logger`（subsystem `jp.signlink.blowmagic`, category `BlowMagicDev`）へ5秒ごとに出力。画面・保存物・通信には出さない |
+| `ios/BlowMagic/ARPlacement.swift` | 開発ログを `#if DEBUG \|\| BLOWMAGIC_INTERNAL_METRICS` に。内部ビルドでは `os.Logger`（subsystem `jp.signlink.blowmagic`, category `BlowMagicDev`）と `Documents/BlowMagicDevMetrics.txt` へ5秒ごとに出力。画面・保存物・通信には出さない |
 | `ios/BlowMagic/EditionPolicy.swift` | `BLOWMAGIC_INTERNAL_BETA` のときだけ PRO（恐竜・15秒動画）を有効化。App Store ビルドでは常に無効 |
 | `ios/BlowMagic/BlowMagicApp.swift` | 内部検証ビルドのホーム表記を「開発用PROプレビュー」に |
 | `.github/workflows/ios-testflight.yml` | 手動実行のみ。`signing=none/manual/automatic`、`upload=no/yes`、`internal_beta`、`build_number`、`bundle_id` を入力に取る。Archive→検証→IPA→（指定時のみ）TestFlight 内部アップロード |
@@ -56,14 +56,19 @@ upload=yes   # アップロードまで行う場合。既定は no
 
 ## 4. 性能ログの取り方（TestFlight 内部検証）
 
-`internal_beta=yes` でビルドすると、AR 描画中5秒ごとに次の1行を端末の統合ログへ出す。
+`internal_beta=yes` でビルドすると、AR 描画中5秒ごとに次の1行を出す。
 
 ```
 BlowMagicDev AR fps=.. minInstantFps=.. targetFps=.. memoryKiB=.. thermal=.. batteryDeltaPercent=.. windowSec=5.0
 ```
 
-取得は Mac の Console.app（デバイス選択 → 検索 `BlowMagicDev`）または
-`log collect --device-name <端末名>`。アプリ内表示・撮影画像・動画・外部送信はしない。
+取り出し方は2通り。**Mac がなくても iPhone だけで取得できる**。
+
+1. **iPhone のみ（推奨）**: 内部ビルドは `UIFileSharingEnabled` と `LSSupportsOpeningDocumentsInPlace` を付けてあるので、
+   「ファイル」App →「このiPhone内」→「BLOW MAGIC!!」→ `BlowMagicDevMetrics.txt` を開く/共有する。
+   512KB を超えると次の記録開始時に作り直す。通常画面・撮影画像・動画には一切出ない。
+2. **Mac がある場合**: Console.app でデバイスを選び `BlowMagicDev` を検索、または `log collect --device-name <端末名>`。
+
 CPU/GPU 使用率、起動時間、息から発射までの反応時間、精密な電池消費は従来どおり外部計測。
 
 ## 5. 未検証

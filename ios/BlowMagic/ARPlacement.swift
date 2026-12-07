@@ -374,16 +374,38 @@ private struct WorldScene: UIViewRepresentable {
 
 #if DEBUG || BLOWMAGIC_INTERNAL_METRICS
 // Developer console and, for internal TestFlight builds, the device unified log
-// (subsystem jp.signlink.blowmagic, category BlowMagicDev). No persistent telemetry,
-// network requests or customer UI.
+// (subsystem jp.signlink.blowmagic, category BlowMagicDev) plus a local text file in
+// Documents that only internal builds expose through the Files app.
+// No persistent telemetry beyond that file, no network requests, no customer UI.
 private final class ARDevMetrics {
     private let log=Logger(subsystem:"jp.signlink.blowmagic",category:"BlowMagicDev")
+    private static var metricsFileAllowed:Bool{
+        #if BLOWMAGIC_INTERNAL_METRICS
+        true
+        #else
+        false
+        #endif
+    }
+    private let file:URL?=ARDevMetrics.metricsFileAllowed ? FileManager.default.urls(for:.documentDirectory,in:.userDomainMask).first?.appendingPathComponent("BlowMagicDevMetrics.txt") : nil
     private var started=0.0
     private var previous=0.0
     private var frames=0
     private var worstGap=0.0
     private var batteryStart:Float = -1
-    init(){UIDevice.current.isBatteryMonitoringEnabled=true}
+    init(){
+        UIDevice.current.isBatteryMonitoringEnabled=true
+    }
+    private func store(_ line:String){
+        guard let file=file else{return}
+        let attributes=try? FileManager.default.attributesOfItem(atPath:file.path)
+        if let size=attributes?[.size] as? NSNumber,size.intValue>524288 { try? FileManager.default.removeItem(at:file) }
+        let data=(line+"\n").data(using:.utf8)!
+        if let handle=try? FileHandle(forWritingTo:file){
+            handle.seekToEndOfFile();handle.write(data);try? handle.close()
+        }else{
+            try? data.write(to:file)
+        }
+    }
     func reset(){started=0;previous=0;frames=0;worstGap=0;batteryStart = -1}
     func frame(now:Double,targetFPS:Int){
         if started==0 {started=now;previous=now;batteryStart=UIDevice.current.batteryLevel;return}
@@ -403,6 +425,7 @@ private final class ARDevMetrics {
         let line=String(format:"BlowMagicDev AR fps=%.1f minInstantFps=%.1f targetFps=%d memoryKiB=%@ thermal=%@ batteryDeltaPercent=%@ windowSec=%.1f",Double(frames)/elapsed,1/max(worstGap,0.00001),targetFPS,memory,String(describing:ProcessInfo.processInfo.thermalState),delta,elapsed)
         print(line)
         log.notice("\(line, privacy: .public)")
+        store(line)
         started=now;frames=0;worstGap=0;batteryStart=battery
     }
 }
