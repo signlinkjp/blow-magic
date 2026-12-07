@@ -106,3 +106,12 @@ struct ARTargetLock {
         return from+max(-maxStep,min(maxStep,delta(from,to)))
     }
 }
+
+// AR render cadence only; geometry, particles and capture dimensions stay unchanged.
+enum ARRenderCadence {
+    static func interval(cost:Double,cameraPeriod:Double,thermalLimited:Bool,idle:Bool)->Double {
+        if thermalLimited || idle || cost > 0.030 { return 1.0/25 }
+        if cameraPeriod > 0 && cameraPeriod < 0.022 && cost < 0.012 { return 1.0/60 }
+        return cost < 0.024 ? 1.0/30 : 1.0/25
+    }
+}
