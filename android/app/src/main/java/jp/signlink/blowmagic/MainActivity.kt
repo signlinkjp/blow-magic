@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
             photoButton.isEnabled=!busy;videoButton.isEnabled=!busy || recording;videoButton.text=if(recording) "■ 録画停止" else "● 動画";mediaStatus.text=message
         }
         photoButton.setOnClickListener {media.photo(preview.width,preview.height)};videoButton.setOnClickListener {if(media.recording)media.stop() else if(preview.previewStreamState.value==PreviewView.StreamState.STREAMING)media.start(preview.width,preview.height) else mediaStatus.text="カメラ映像を取得できません"}
-        bottom.addView(text("画面タッチで手動指定・顔追跡は再ON可能",12f)); val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,ScrollView.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.60).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
+        bottom.addView(text("画面タッチで手動指定・顔追跡は再ON可能",12f)); val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,FrameLayout.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.60).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
         ViewCompat.setOnApplyWindowInsetsListener(root) { _,i -> val bars=i.getInsets(WindowInsetsCompat.Type.systemBars()); top.setPadding(dp(12),bars.top+dp(8),dp(12),dp(8)); bottom.setPadding(dp(12),dp(8),dp(12),bars.bottom+dp(8)); i }
         setContentView(root)
         val missing=(if(micEnabled&&!intent.getBooleanExtra("fromHome",false))listOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO)else listOf(Manifest.permission.CAMERA)).filterNot(::allowed)
@@ -251,7 +251,7 @@ class HomeActivity:ComponentActivity(){
     private fun screen():LinearLayout{
         val scroll=ScrollView(this).apply{isFillViewport=true;setBackgroundColor(0xff10192e.toInt())}
         val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(24),dp(24),dp(24))}
-        scroll.addView(panel,ScrollView.LayoutParams(-1,-2))
+        scroll.addView(panel,FrameLayout.LayoutParams(-1,-2))
         ViewCompat.setOnApplyWindowInsetsListener(scroll){_,i->val b=i.getInsets(WindowInsetsCompat.Type.systemBars());panel.setPadding(dp(24)+b.left,dp(24)+b.top,dp(24)+b.right,dp(24)+b.bottom);i}
         setContentView(scroll);return panel
     }

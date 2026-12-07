@@ -113,7 +113,7 @@ class ARPlacementActivity : ComponentActivity() {
         media=MagicMedia(this,{_,_->null},asyncCapture={w,h,done->copyARFrame(w,h,done)}){_,_,message->mediaStatus.text=message;updateMediaControls()}
         updateMediaControls()
 
-        val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,ScrollView.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.64).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
+        val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,FrameLayout.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.64).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
         root.setOnApplyWindowInsetsListener{_,insets->top.setPadding(12,insets.systemWindowInsetTop+12,12,12);bottom.setPadding(12,12,12,insets.systemWindowInsetBottom+12);insets}
         setContentView(root)
         surface.onPause()
