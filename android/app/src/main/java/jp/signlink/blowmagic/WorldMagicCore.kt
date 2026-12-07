@@ -89,3 +89,12 @@ internal class ARTargetLock{
         fun turn(from:Double,to:Double,dt:Double):Double{val step=dt.coerceIn(0.0,.08)*3.2;return from+delta(from,to).coerceIn(-step,step)}
     }
 }
+
+/** Render cadence only. Does not change model, particles or capture resolution. */
+internal object ARRenderCadence {
+    fun intervalMs(cost:Double,cameraPeriod:Double,thermalLimited:Boolean,idle:Boolean):Long {
+        if(thermalLimited||idle||cost>30.0)return 40L
+        if(cameraPeriod>0.0&&cameraPeriod<22.0&&cost<12.0)return 16L
+        return if(cost<24.0)33L else 40L
+    }
+}
