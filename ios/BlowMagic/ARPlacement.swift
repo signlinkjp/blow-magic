@@ -150,11 +150,15 @@ private struct WorldScene: UIViewRepresentable {
         var content:SCNNode?
         var renderedKind=0
         var timer:Timer?
+        var frameInterval=1.0/25
+        var frameCost=0.0
         var simulation=WorldMagicCore()
         var bounds=WorldMagicCore.Bounds(kind:1)
         var meshNode:SCNNode?
         var particleNodes:[Int:SCNNode]=[:]
         var particleShapes:[Int:SCNGeometry]=[:]
+        // Recycle detached particles; the six effect geometries are shared.
+        var particlePool:[SCNNode]=[]
         var suspended=true
         var lastTick=0.0
         var lastScale=1.0,lastYaw=0.0
@@ -167,7 +171,14 @@ private struct WorldScene: UIViewRepresentable {
         let faceQueue=DispatchQueue(label:"magic.ar.faces",qos:.userInitiated)
         init(_ parent:WorldScene){self.parent=parent}
         func message(_ value:String){DispatchQueue.main.async { [weak self] in self?.parent.status=value }}
-        func startTimer(){guard running,content != nil,timer==nil else{return};timer=Timer.scheduledTimer(withTimeInterval:1.0/24,repeats:true){[weak self] _ in self?.refresh()}}
+        func startTimer(){guard running,content != nil,timer==nil else{return};timer=Timer.scheduledTimer(withTimeInterval:frameInterval,repeats:true){[weak self] _ in self?.refresh()}}
+        func updateFrameBudget(_ started:Double){
+            let cost=ProcessInfo.processInfo.systemUptime-started
+            frameCost=frameCost==0 ? cost : frameCost*0.9+cost*0.1
+            let thermal=ProcessInfo.processInfo.thermalState
+            let desired=thermal == .serious || thermal == .critical || frameCost>0.030 ? 1.0/25 : (frameCost<0.022 ? 1.0/30 : frameInterval)
+            if abs(desired-frameInterval)>0.001 {frameInterval=desired;stopTimer();startTimer()}
+        }
         func stopTimer(){timer?.invalidate();timer=nil}
         func resetTarget(){faceGeneration+=1;target.clear();faces=[];lastFaces = -Double.infinity;simulation.cancelEmission();publishTarget(ready:false)}
         func publishTarget(ready:Bool){let boxes=faces,selected=target.selected;DispatchQueue.main.async{[weak self] in guard let self=self else{return};if self.parent.faceBoxes != boxes {self.parent.faceBoxes=boxes};if self.parent.selectedFace != selected {self.parent.selectedFace=selected};if self.parent.targetReady != ready {self.parent.targetReady=ready}}}
@@ -235,6 +246,8 @@ private struct WorldScene: UIViewRepresentable {
         }
         func refresh(){
             guard running,let content=content,let frame=view?.session.currentFrame,case .normal=frame.camera.trackingState else {suspend();return}
+            let frameStart=ProcessInfo.processInfo.systemUptime
+            defer {updateFrameBudget(frameStart)}
             suspended=false;content.isHidden=false;setPlaced(true)
             let now=ProcessInfo.processInfo.systemUptime,dt=lastTick==0 ? 1.0/24:now-lastTick;lastTick=now
             if renderedKind != parent.kind {
@@ -266,7 +279,9 @@ private struct WorldScene: UIViewRepresentable {
             content.eulerAngles.y=Float(aimYaw)
             meshNode?.geometry=Self.model(renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow,bounds:bounds).geometry
             let alive=Set(simulation.particles.map{$0.id})
-            for id in Array(particleNodes.keys) where !alive.contains(id) {particleNodes.removeValue(forKey:id)?.removeFromParentNode()}
+            for id in Array(particleNodes.keys) where !alive.contains(id) {
+                if let node=particleNodes.removeValue(forKey:id) {node.removeFromParentNode();if particlePool.count<96 {particlePool.append(node)}}
+            }
             for p in simulation.particles {
                 let node:SCNNode
                 if let old=particleNodes[p.id] {node=old} else {
@@ -278,7 +293,8 @@ private struct WorldScene: UIViewRepresentable {
                         mat.diffuse.contents=color;mat.emission.contents=color;mat.lightingModel = .constant;mat.writesToDepthBuffer=false
                         sphere.materials=[mat];particleShapes[p.effect]=sphere;shape=sphere
                     }
-                    node=SCNNode(geometry:shape);content.addChildNode(node);particleNodes[p.id]=node
+                    node=particlePool.popLast() ?? SCNNode()
+                    node.geometry=shape;content.addChildNode(node);particleNodes[p.id]=node
                 }
                 let v=p.position(relativeTo:aimYaw), radius=Float(p.radius*(p.effect==2 ? 1+p.age:1))
                 node.position=SCNVector3(Float(v.x),Float(v.y),Float(v.z))
