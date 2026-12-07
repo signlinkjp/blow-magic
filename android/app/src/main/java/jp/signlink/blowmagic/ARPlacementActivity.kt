@@ -204,6 +204,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
     private var cameraWaitNanos=0L
     private var lastCameraTimestamp=0L
     private var cameraPeriodMs=0.0
+    private var fastCameraFrames=0
     @Volatile var displayFaces:List<ARFaceTarget> = emptyList()
     @Volatile var displaySelected:ARFaceTarget?=null
     private val target=ARTargetLock()
@@ -362,7 +363,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
         vertices=if(existing!=null&&existing.capacity()>=needed){existing.clear();existing.put(a,0,needed);existing.position(0);existing}else buffer(a)
         count=faces.size*3;modelKind=model
     }
-    private fun clearSimulation(){captureReady=false;soundPower=0f;simulation.clear();lastTick=0;placed=false;touch=false}
+    private fun clearSimulation(){captureReady=false;soundPower=0f;simulation.clear();lastTick=0;placed=false;touch=false;fastCameraFrames=0}
     private fun drawParticles(mvp:FloatArray,projection:FloatArray,size:Float){
         if(simulation.particles.isEmpty()||particleProgram==0)return
         val b=particleBuffer;b.clear()
@@ -390,7 +391,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
         try{drawFrame()}finally{
             val cost=max(0.0,(android.os.SystemClock.elapsedRealtimeNanos()-drawStarted-cameraWaitNanos)/1_000_000.0)
             frameCostMs=if(frameCostMs==0.0)cost else frameCostMs*.9+cost*.1
-            frameIntervalMs=ARRenderCadence.intervalMs(frameCostMs,cameraPeriodMs,thermalLimited,
+            frameIntervalMs=ARRenderCadence.intervalMs(frameCostMs,if(fastCameraFrames>=8)cameraPeriodMs else 0.0,thermalLimited,
                 simulation.power<.025 && simulation.particles.isEmpty() && !touch && !faceMode)
         }
     }
@@ -406,7 +407,10 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
             cameraWaitNanos=android.os.SystemClock.elapsedRealtimeNanos()-cameraWaitStarted
             camera(frame)
             if(frame.timestamp>0L && frame.timestamp!=lastCameraTimestamp){
-                if(lastCameraTimestamp>0L)cameraPeriodMs=(frame.timestamp-lastCameraTimestamp)/1_000_000.0
+                if(lastCameraTimestamp>0L){
+                    cameraPeriodMs=(frame.timestamp-lastCameraTimestamp)/1_000_000.0
+                    fastCameraFrames=if(cameraPeriodMs in 10.0..22.0)min(12,fastCameraFrames+1) else 0
+                }
                 lastCameraTimestamp=frame.timestamp
             }
             if(resetTargetRequested){resetTargetRequested=false;resetTarget()}
