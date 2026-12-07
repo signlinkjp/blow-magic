@@ -152,6 +152,9 @@ private struct WorldScene: UIViewRepresentable {
         var timer:Timer?
         var frameInterval=1.0/25
         var frameCost=0.0
+        #if DEBUG
+        let devMetrics=ARDevMetrics()
+        #endif
         var lastCameraTimestamp=0.0
         var cameraPeriod=0.0
         var fastCameraFrames=0
@@ -190,7 +193,11 @@ private struct WorldScene: UIViewRepresentable {
         func stopTimer(){timer?.invalidate();timer=nil}
         func resetTarget(){faceGeneration+=1;target.clear();faces=[];lastFaces = -Double.infinity;simulation.cancelEmission();publishTarget(ready:false)}
         func publishTarget(ready:Bool){let boxes=faces,selected=target.selected;DispatchQueue.main.async{[weak self] in guard let self=self else{return};if self.parent.faceBoxes != boxes {self.parent.faceBoxes=boxes};if self.parent.selectedFace != selected {self.parent.selectedFace=selected};if self.parent.targetReady != ready {self.parent.targetReady=ready}}}
-        func suspend(){guard !suspended || parent.media.recording || parent.placed else{return};suspended=true;parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;fastCameraFrames=0;lastCameraTimestamp=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)}
+        func suspend(){guard !suspended || parent.media.recording || parent.placed else{return};suspended=true;parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;fastCameraFrames=0;lastCameraTimestamp=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)
+            #if DEBUG
+            devMetrics.reset()
+            #endif
+        }
         func setPlaced(_ value:Bool){if parent.placed != value {parent.placed=value}}
         func clear(){
             stopTimer()
@@ -256,6 +263,9 @@ private struct WorldScene: UIViewRepresentable {
             guard running,let content=content,let frame=view?.session.currentFrame,case .normal=frame.camera.trackingState else {suspend();return}
             let frameStart=ProcessInfo.processInfo.systemUptime
             defer {updateFrameBudget(frameStart)}
+            #if DEBUG
+            devMetrics.frame(now:frameStart,targetFPS:Int((1.0/frameInterval).rounded()))
+            #endif
             if frame.timestamp>0,frame.timestamp != lastCameraTimestamp {
                 if lastCameraTimestamp>0 {
                     cameraPeriod=frame.timestamp-lastCameraTimestamp
@@ -360,3 +370,34 @@ private struct WorldScene: UIViewRepresentable {
         }
     }
 }
+
+#if DEBUG
+// Developer console only. No persistent telemetry, network requests or customer UI.
+private final class ARDevMetrics {
+    private var started=0.0
+    private var previous=0.0
+    private var frames=0
+    private var worstGap=0.0
+    private var batteryStart:Float = -1
+    init(){UIDevice.current.isBatteryMonitoringEnabled=true}
+    func reset(){started=0;previous=0;frames=0;worstGap=0;batteryStart = -1}
+    func frame(now:Double,targetFPS:Int){
+        if started==0 {started=now;previous=now;batteryStart=UIDevice.current.batteryLevel;return}
+        worstGap=max(worstGap,now-previous);previous=now;frames+=1
+        let elapsed=now-started
+        guard elapsed>=5 else{return}
+        var info=mach_task_basic_info()
+        var count=mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size/MemoryLayout<natural_t>.size)
+        let result=withUnsafeMutablePointer(to:&info){pointer in
+            pointer.withMemoryRebound(to:integer_t.self,capacity:Int(count)){
+                task_info(mach_task_self_,task_flavor_t(MACH_TASK_BASIC_INFO),$0,&count)
+            }
+        }
+        let memory=result==KERN_SUCCESS ? String(info.resident_size/1024) : "unknown"
+        let battery=UIDevice.current.batteryLevel
+        let delta=battery>=0 && batteryStart>=0 ? String(format:"%.1f",(battery-batteryStart)*100) : "unknown"
+        print(String(format:"BlowMagicDev AR fps=%.1f minInstantFps=%.1f targetFps=%d memoryKiB=%@ thermal=%@ batteryDeltaPercent=%@ windowSec=%.1f",Double(frames)/elapsed,1/max(worstGap,0.00001),targetFPS,memory,String(describing:ProcessInfo.processInfo.thermalState),delta,elapsed))
+        started=now;frames=0;worstGap=0;batteryStart=battery
+    }
+}
+#endif
