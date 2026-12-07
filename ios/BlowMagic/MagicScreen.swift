@@ -60,10 +60,10 @@ struct MagicScreen: View {
                 }.padding(12).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:20))
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
-        .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.start() } }) { ARPlacementScreen() }
+        .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.start() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }
         .onAppear { if phase == .active && !showAR && !arOpening { capture.start() } }
-        .onDisappear { capture.stop(); touch=false }
-        .onChange(of:phase) { p in if p == .active && !showAR && !arOpening { capture.start() } else { capture.stop(); touch=false } }
+        .onDisappear { if !showAR && !arOpening {capture.stop()}; touch=false }
+        .onChange(of:phase) { p in guard !showAR && !arOpening else {return}; if p == .active { capture.start() } else { capture.stop(); touch=false } }
     }
 }
 

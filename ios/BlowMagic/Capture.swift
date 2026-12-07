@@ -62,6 +62,9 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         guard !active else { return }; active = true; generation += 1
         requestCamera(); requestMic()
     }
+    func startAudioOnly() {
+        guard !active else { return }; active = true; generation += 1; requestMic()
+    }
     func stop(completion: (() -> Void)? = nil) {
         media.stop(); clearFrame(); active = false; generation += 1; cameraToken += 1; power = 0; mouth = nil
         cameraQueue.async { if self.session.isRunning { self.session.stopRunning() }; self.analysisEnabled = false; if let completion = completion { DispatchQueue.main.async(execute:completion) } }

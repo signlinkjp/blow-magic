@@ -1,0 +1,48 @@
+package jp.signlink.blowmagic
+import kotlin.math.*
+
+/** Pure world-placement simulation, shared behavior with Swift. +X is creature forward. */
+internal class WorldMagicCore {
+    class Bounds(kind:Int) {
+        private val points=CreatureMesh.pose(kind,0.0).flatMap{f->listOf(f.a,f.b,f.c).map{CreatureMesh.transform(kind,it,f.part,f.jaw,0.0,0.0,0.0)}}
+        private val x=((points.minOfOrNull{it.x}?:0.0)+(points.maxOfOrNull{it.x}?:0.0))/2
+        private val y=points.minOfOrNull{it.y}?:0.0
+        private val z=((points.minOfOrNull{it.z}?:0.0)+(points.maxOfOrNull{it.z}?:0.0))/2
+        fun local(p:CreatureMesh.V)=CreatureMesh.V(p.x-x,p.y-y,p.z-z)
+    }
+    data class Particle(val id:Int,val effect:Int,val origin:CreatureMesh.V,val speed:Double,val drift:Double,val rise:Double,val ttl:Double,val radius:Double,var age:Double=0.0){
+        val position get()=CreatureMesh.V(origin.x+speed*age,origin.y+rise*age,origin.z+drift*age)
+        val opacity get()=max(0.0,1-age/ttl)
+    }
+    var time=0.0; private set
+    var power=0.0; private set
+    var afterglow=0.0; private set
+    private val items=mutableListOf<Particle>()
+    val particles:List<Particle> get()=items
+    private var carry=0.0; private var serial=0; private var lastKind=0; private var lastEffect=-1
+    fun clear(){time=0.0;power=0.0;afterglow=0.0;items.clear();carry=0.0;serial=0;lastKind=0;lastEffect=-1}
+    fun step(raw:Double,input:Double,kind:Int,effect:Int,bounds:Bounds,tracking:Boolean){
+        if(!tracking||kind !in 1..2||effect !in 0..5){clear();return}
+        if(kind!=lastKind||effect!=lastEffect){items.clear();carry=0.0;afterglow=0.0;power=0.0;lastKind=kind;lastEffect=effect}
+        val dt=if(raw.isFinite())raw.coerceIn(0.0,.08)else 0.0
+        val target=if(input.isFinite())input.coerceIn(0.0,1.0)else 0.0
+        time+=dt;power+=(target-power)*min(1.0,dt*(if(target>power)18 else 12))
+        if(power<.025)power=0.0
+        afterglow=if(power>.025)1.0 else max(0.0,afterglow-dt/1.1)
+        val it=items.iterator();while(it.hasNext()){val p=it.next();p.age+=dt;if(p.age>=p.ttl)it.remove()}
+        if(target<=.025||power<=.025){carry=0.0;return}
+        carry+=dt*(12+power*44);val count=min(96-items.size,carry.toInt());carry-=carry.toInt()
+        val mouth=bounds.local(CreatureMesh.muzzleLocal(kind,time,power,afterglow))
+        repeat(max(0,count)){
+            serial=(serial+1)%1000000
+            val n=((serial*73)%101)/100.0-.5;val v=((serial*37)%97)/96.0
+            val life=doubleArrayOf(.55,1.65,.7,.8,.65,1.2)[effect]
+            val speed=doubleArrayOf(2.7,.95,3.5,2.1,2.8,1.1)[effect]*(.65+power*.7)
+            val rise=doubleArrayOf(.08,.38,.24,.02,-.48,.28)[effect]+n*.18
+            items.add(Particle(serial,effect,mouth,speed,n*(.55+power*.55),rise,life,(.035+v*.045)*(.8+power*.5)))
+        }
+    }
+    companion object{
+        fun color(effect:Int):FloatArray=arrayOf(floatArrayOf(.74f,.94f,1f),floatArrayOf(.55f,.92f,1f),floatArrayOf(1f,.43f,.08f),floatArrayOf(.38f,.85f,1f),floatArrayOf(.12f,.59f,1f),floatArrayOf(1f,.45f,.68f))[effect.coerceIn(0,5)]
+    }
+}

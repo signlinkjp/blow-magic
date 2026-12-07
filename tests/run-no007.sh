@@ -48,3 +48,9 @@ print("PARITY", "PASS" if ok else "FAIL", "delta=%.9f" % abs(a - b))
 raise SystemExit(0 if ok else 1)
 PY
 echo "== all No.007 checks done"
+
+# AR world simulation (No.010)
+"$SWIFTC" ios/BlowMagic/BreathDetector.swift ios/BlowMagic/WorldMagicCore.swift tests/ar/main.swift -o "$D/ar-swift"
+"$D/ar-swift"
+"$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/BreathDetector.kt android/app/src/main/java/jp/signlink/blowmagic/WorldMagicCore.kt tests/WorldMagicTest.kt -include-runtime -d "$D/ar-kotlin.jar"
+"$JAVA" -jar "$D/ar-kotlin.jar"

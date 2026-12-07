@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
         val top=panel()
         val header=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         header.addView(text("BLOW MAGIC!!  v0.5.0",20f),LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(button("AR").apply { contentDescription="AR空間配置（試作）";setOnClickListener { if(!media.busy){ cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); startActivity(android.content.Intent(this@MainActivity,ARPlacementActivity::class.java)) } } })
+        header.addView(button("AR").apply { contentDescription="AR空間配置（試作）";setOnClickListener { if(!media.busy){ stopMic();cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); startActivity(android.content.Intent(this@MainActivity,ARPlacementActivity::class.java)) } } })
         header.addView(button("🔄").apply { contentDescription="カメラ切替"; setOnClickListener { if(media.busy) return@setOnClickListener; front=!front; particles.setFront(front); track.isChecked=true; track.text=if(front) "口元自動追跡" else "相手の顔を自動追跡"; startCamera() } })
         top.addView(header); cameraStatus=text("カメラ準備中",12f); top.addView(cameraStatus)
         root.addView(top,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
