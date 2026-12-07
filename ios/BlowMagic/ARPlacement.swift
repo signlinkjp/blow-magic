@@ -374,11 +374,11 @@ private struct WorldScene: UIViewRepresentable {
 
 #if DEBUG || BLOWMAGIC_INTERNAL_METRICS
 // Developer console and, for internal TestFlight builds, the device unified log
-// (subsystem jp.signlink.blowmagic, category BlowMagicDev) plus a local text file in
+// (subsystem jp.signlink.BlowMagic, category BlowMagicDev) plus a local text file in
 // Documents that only internal builds expose through the Files app.
 // No persistent telemetry beyond that file, no network requests, no customer UI.
 private final class ARDevMetrics {
-    private let log=Logger(subsystem:"jp.signlink.blowmagic",category:"BlowMagicDev")
+    private let log=Logger(subsystem:"jp.signlink.BlowMagic",category:"BlowMagicDev")
     private static var metricsFileAllowed:Bool{
         #if BLOWMAGIC_INTERNAL_METRICS
         true

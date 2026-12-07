@@ -10,7 +10,8 @@ targets:
       - BlowMagic
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: jp.signlink.blowmagic.prototype
+        PRODUCT_BUNDLE_IDENTIFIER: jp.signlink.BlowMagic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: '5.0'
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: BlowMagic/Info.plist
