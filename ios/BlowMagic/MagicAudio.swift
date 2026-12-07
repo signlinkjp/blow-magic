@@ -39,7 +39,7 @@ final class MagicAudio {
     private func play(_ name:String,strength:Float,loop:Bool=false,limit:Double?=nil,cast:Bool=false){
         guard mode != nil,enabled,!interrupted,volume>0,let p=player(name)else{return}
         jobs.removeValue(forKey:name)?.cancel();p.stop();p.currentTime=0;p.numberOfLoops=loop ? -1:0;p.volume=volume*strength.audioUnit
-        if mic{gate((limit ?? p.duration)+0.2)}
+        if mic && !held{gate((limit ?? p.duration)+0.2)}
         if p.play(){
             if cast{castPlayers.insert(name)}
             if let limit{
@@ -49,6 +49,7 @@ final class MagicAudio {
         }
     }
     private func stopPlayers(){jobs.values.forEach{$0.cancel()};jobs.removeAll();players.values.forEach{$0.stop()};castPlayers.removeAll()}
+    func cancel(mode requested:String){if mode==requested{cancelCast()}}
     func cancelCast(){
         let had=firing || wasTouch || !castPlayers.isEmpty
         for name in castPlayers{jobs.removeValue(forKey:name)?.cancel();players[name]?.stop()}

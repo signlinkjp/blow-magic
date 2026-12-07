@@ -32,7 +32,7 @@ struct ARPlacementScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if ARWorldTrackingConfiguration.isSupported && allowed {
-                WorldScene(media:arMedia,kind:kind, scale:scale, yaw:yaw, reset:reset, effect:effect, input:Double(max(touch ? 0.75:0,capture.power)), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace)
+                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:scale, yaw:yaw, reset:reset, effect:effect, input:Double(max(touch ? 0.75:0,capture.power)), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace)
                     .ignoresSafeArea()
                 GeometryReader { geo in
                     ForEach(Array(faceBoxes.enumerated()),id:\.offset){item in
@@ -61,7 +61,7 @@ struct ARPlacementScreen: View {
                     ProgressView(value:Double(max(touch ? 0.75:0,capture.power))).tint(.mint).accessibilityLabel(tr("息の強さ"))
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:5) {
                         ForEach(Array(Magic.allCases.enumerated()),id:\.offset) { item in
-                            Button { effect=item.offset } label:{Text(tr(item.element.rawValue)).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:44).background(effect==item.offset ? Color.teal:Color.white.opacity(0.12),in:RoundedRectangle(cornerRadius:9))}
+                            Button { capture.sfx.ui("ui_tap");effect=item.offset } label:{Text(tr(item.element.rawValue)).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:44).background(effect==item.offset ? Color.teal:Color.white.opacity(0.12),in:RoundedRectangle(cornerRadius:9))}
                             .buttonStyle(.plain).accessibilityAddTraits(effect==item.offset ? .isSelected:[])
                         }
                     }
@@ -75,6 +75,7 @@ struct ARPlacementScreen: View {
             }.padding(12).buttonStyle(.bordered)
         }.foregroundStyle(.white).preferredColorScheme(.dark)
         .onAppear {
+            arMedia.onSound={[weak capture] name in capture?.sfx.ui(name)}
             if phase == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()}
             if AVCaptureDevice.authorizationStatus(for:.video) == .notDetermined {
                 AVCaptureDevice.requestAccess(for:.video) { ok in DispatchQueue.main.async { allowed=ok;if ok && phase == .active && ARWorldTrackingConfiguration.isSupported {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()} } }
@@ -92,6 +93,8 @@ struct ARPlacementScreen: View {
 
 private struct WorldScene: UIViewRepresentable {
     let media:MagicMedia
+    let sound:MagicAudio
+    let touch:Bool
     let kind:Int
     let scale:Double
     let yaw:Double
@@ -165,7 +168,7 @@ private struct WorldScene: UIViewRepresentable {
         func startTimer(){timer=Timer.scheduledTimer(withTimeInterval:1.0/24,repeats:true){[weak self] _ in self?.refresh()}}
         func resetTarget(){faceGeneration+=1;target.clear();faces=[];lastFaces = -Double.infinity;simulation.cancelEmission();publishTarget(ready:false)}
         func publishTarget(ready:Bool){let boxes=faces,selected=target.selected;DispatchQueue.main.async{[weak self] in guard let self=self else{return};if self.parent.faceBoxes != boxes {self.parent.faceBoxes=boxes};if self.parent.selectedFace != selected {self.parent.selectedFace=selected};if self.parent.targetReady != ready {self.parent.targetReady=ready}}}
-        func suspend(){if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)}
+        func suspend(){parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)}
         func setPlaced(_ value:Bool){if parent.placed != value {parent.placed=value}}
         func clear(){
             if let anchor=anchor {view?.session.remove(anchor:anchor)}
@@ -253,6 +256,7 @@ private struct WorldScene: UIViewRepresentable {
                 if !ready {simulation.cancelEmission()}
             }else{aimYaw=parent.yaw*Double.pi/180;ready=true}
             simulation.step(dt:dt,input:ready ? parent.input:0,kind:renderedKind,effect:parent.effect,bounds:bounds,tracking:true,aimYaw:aimYaw)
+            parent.sound.update(mode:"ar",effect:parent.effect,kind:renderedKind,power:Float(simulation.power),touch:parent.touch,ready:ready)
             let scale=Float(parent.scale)*0.45
             content.scale=SCNVector3(scale,scale,scale)
             content.eulerAngles.y=Float(aimYaw)

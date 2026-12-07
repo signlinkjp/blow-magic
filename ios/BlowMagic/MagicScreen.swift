@@ -22,7 +22,7 @@ struct MagicScreen: View {
         ZStack {
             CameraPreview(session:capture.session,front:capture.front).ignoresSafeArea()
             GeometryReader { geo in
-                MagicParticles(capture:capture, effect:effect, power:max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:capture.front, creature:creature).id(capture.front)
+                MagicParticles(capture:capture, effect:effect, power:max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:capture.front, creature:creature,touch:touch).id(capture.front)
                     .allowsHitTesting(false)
                 Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged { value in
                     if autoTrack && capture.selectFace(at:value.location,in:geo.size) { return }
@@ -41,7 +41,7 @@ struct MagicScreen: View {
                         arOpening = true
                         capture.stop { showAR = true; arOpening = false }
                     }.disabled(capture.media.busy || arOpening).accessibilityLabel(tr("AR空間配置（試作）"))
-                    Button { guard !capture.media.busy else{return}; autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
+                    Button { guard !capture.media.busy else{return}; autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
                 }.padding(12).background(.black.opacity(0.70),in:RoundedRectangle(cornerRadius:18))
                 if !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
                 Spacer()
@@ -54,7 +54,7 @@ struct MagicScreen: View {
                     }.font(.caption)
                     HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{creature = $0 ? creatureChoice : 0})).font(.caption); if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=$0} } }
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Magic.allCases,id:\.self) { m in
-                        Button { effect=m } label: { Text(tr(m.rawValue)).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(effect==m ? Color.teal : Color.white.opacity(0.14),in:RoundedRectangle(cornerRadius:12)) }
+                        Button { capture.sfx.ui("ui_tap");effect=m } label: { Text(tr(m.rawValue)).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(effect==m ? Color.teal : Color.white.opacity(0.14),in:RoundedRectangle(cornerRadius:12)) }
                     }}
                     Text(tr("魔法を放つ")).font(.headline).frame(maxWidth:.infinity,minHeight:48).background(touch ? Color.orange : Color.indigo,in:RoundedRectangle(cornerRadius:14)).gesture(DragGesture(minimumDistance:0).onChanged{ _ in touch=true }.onEnded{ _ in touch=false })
                     MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
@@ -85,7 +85,7 @@ struct MediaControls: View {
 
 struct MagicParticles: View {
     let capture:Capture
-    let effect: Magic; let power: Float; let origin: CGPoint; let mouth: MouthSample?; let front:Bool; let creature:Int
+    let effect: Magic; let power: Float; let origin: CGPoint; let mouth: MouthSample?; let front:Bool; let creature:Int; let touch:Bool
     @Environment(\.scenePhase) private var phase
     @State private var particles: [Particle] = []
     @State private var last: Date?
@@ -102,6 +102,7 @@ struct MagicParticles: View {
         let nowT = ProcessInfo.processInfo.systemUptime
         if power > 0.025 { lastShot = nowT }
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
+        capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:power,touch:touch,ready:size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
         guard power > 0.025, size.width > 0, size.height > 0 else { return }
         let aim = target(size); let layout = placement(size,aim:aim); let t = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
         var start = front ? aim : CGPoint(x:size.width*0.5,y:size.height*0.60)
