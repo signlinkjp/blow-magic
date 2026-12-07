@@ -12,11 +12,13 @@
     120000000000000000000003 = { isa = PBXBuildFile; fileRef = 110000000000000000000003; };
     110000000000000000000004 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicScreen.swift; sourceTree = "<group>"; };
     120000000000000000000004 = { isa = PBXBuildFile; fileRef = 110000000000000000000004; };
+    110000000000000000000005 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ARPlacement.swift; sourceTree = "<group>"; };
+    120000000000000000000005 = { isa = PBXBuildFile; fileRef = 110000000000000000000005; };
     130000000000000000000004 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BlowMagic.app; sourceTree = BUILT_PRODUCTS_DIR; };
     130000000000000000000001 = { isa = PBXGroup; children = (130000000000000000000002, 130000000000000000000003, ); sourceTree = "<group>"; };
-    130000000000000000000002 = { isa = PBXGroup; children = (110000000000000000000001, 110000000000000000000002, 110000000000000000000003, 110000000000000000000004, ); path = BlowMagic; sourceTree = "<group>"; };
+    130000000000000000000002 = { isa = PBXGroup; children = (110000000000000000000001, 110000000000000000000002, 110000000000000000000003, 110000000000000000000004, 110000000000000000000005, ); path = BlowMagic; sourceTree = "<group>"; };
     130000000000000000000003 = { isa = PBXGroup; children = (130000000000000000000004, ); name = Products; sourceTree = "<group>"; };
-    130000000000000000000005 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (120000000000000000000001, 120000000000000000000002, 120000000000000000000003, 120000000000000000000004, ); runOnlyForDeploymentPostprocessing = 0; };
+    130000000000000000000005 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (120000000000000000000001, 120000000000000000000002, 120000000000000000000003, 120000000000000000000004, 120000000000000000000005, ); runOnlyForDeploymentPostprocessing = 0; };
     130000000000000000000006 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
     130000000000000000000007 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
     130000000000000000000008 = { isa = PBXNativeTarget; buildConfigurationList = 13000000000000000000000B; buildPhases = (130000000000000000000005, 130000000000000000000006, 130000000000000000000007, ); buildRules = (); dependencies = (); name = BlowMagic; productName = BlowMagic; productReference = 130000000000000000000004; productType = "com.apple.product-type.application"; };

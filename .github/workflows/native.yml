@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - fix/blow-magic-no008-audit
+      - feat/blow-magic-no009-ar
 permissions:
   contents: read
 concurrency:

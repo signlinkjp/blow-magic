@@ -62,9 +62,9 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         guard !active else { return }; active = true; generation += 1
         requestCamera(); requestMic()
     }
-    func stop() {
+    func stop(completion: (() -> Void)? = nil) {
         media.stop(); clearFrame(); active = false; generation += 1; cameraToken += 1; power = 0; mouth = nil
-        cameraQueue.async { if self.session.isRunning { self.session.stopRunning() }; self.analysisEnabled = false }
+        cameraQueue.async { if self.session.isRunning { self.session.stopRunning() }; self.analysisEnabled = false; if let completion = completion { DispatchQueue.main.async(execute:completion) } }
         stopMic()
     }
     func switchCamera() { guard !media.busy else {return}; cameraStatus="カメラ切替中"; clearFrame(); front.toggle(); mouth = nil; faces=[]; selectedFacePoint=nil; if active { requestCamera() } }

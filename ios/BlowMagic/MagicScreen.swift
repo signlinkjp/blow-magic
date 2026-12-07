@@ -15,6 +15,8 @@ struct MagicScreen: View {
     @State private var creature = 0
     @State private var creatureChoice = 1
     @State private var advanced = false
+    @State private var showAR = false
+    @State private var arOpening = false
     var body: some View {
         ZStack {
             CameraPreview(session:capture.session,front:capture.front).ignoresSafeArea()
@@ -32,6 +34,11 @@ struct MagicScreen: View {
                 HStack {
                     VStack(alignment:.leading) { Text("BLOW MAGIC!!").font(.headline.bold()); Text("v0.5.0 • 息の魔法").font(.caption) }
                     Spacer()
+                    Button("AR") {
+                        guard !capture.media.busy, !arOpening else { return }
+                        arOpening = true
+                        capture.stop { showAR = true; arOpening = false }
+                    }.disabled(capture.media.busy || arOpening).accessibilityLabel("AR空間配置（試作）")
                     Button { guard !capture.media.busy else{return}; autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel("カメラ切替")
                 }.padding(12).background(.black.opacity(0.70),in:RoundedRectangle(cornerRadius:18))
                 if !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
@@ -53,9 +60,10 @@ struct MagicScreen: View {
                 }.padding(12).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:20))
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
-        .onAppear { if phase == .active { capture.start() } }
+        .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.start() } }) { ARPlacementScreen() }
+        .onAppear { if phase == .active && !showAR && !arOpening { capture.start() } }
         .onDisappear { capture.stop(); touch=false }
-        .onChange(of:phase) { p in if p == .active { capture.start() } else { capture.stop(); touch=false } }
+        .onChange(of:phase) { p in if p == .active && !showAR && !arOpening { capture.start() } else { capture.stop(); touch=false } }
     }
 }
 
