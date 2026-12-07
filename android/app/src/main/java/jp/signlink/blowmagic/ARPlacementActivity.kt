@@ -58,7 +58,7 @@ class ARPlacementActivity : ComponentActivity() {
     private lateinit var sfx:MagicAudio
     private val audio=WorldBreath{::sfx.isInitialized && sfx.blocksMic()}
     private val handler=Handler(Looper.getMainLooper())
-    private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=if(sfx.blocksMic())0f else audio.power;sfx.update(renderer.effect,renderer.kind,renderer.soundPower,renderer.touch,renderer.captureReady&&(!renderer.faceMode||renderer.targetReady));meter.progress=(max(audio.power,if(renderer.touch) .75f else 0f)*100).toInt();micStatus.text=if(micEnabled)audio.status else tr("息検知 OFF");targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;cast.text=if(!renderer.placed)tr("床をタップして配置") else if(renderer.faceMode&&!renderer.targetReady)tr("顔をタップして選択") else tr("魔法を放つ（長押し）");faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
+    private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=if(sfx.blocksMic())0f else audio.power;sfx.update(renderer.effect,renderer.kind,renderer.soundPower,renderer.touch,renderer.captureReady&&(!renderer.faceMode||renderer.targetReady));meter.progress=(max(renderer.micPower,if(renderer.touch) .75f else 0f)*100).toInt();micStatus.text=if(micEnabled)audio.status else tr("息検知 OFF");targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;cast.text=if(!renderer.placed)tr("床をタップして配置") else if(renderer.faceMode&&!renderer.targetReady)tr("顔をタップして選択") else tr("魔法を放つ（長押し）");faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         MagicLanguage.load(this)
@@ -82,8 +82,8 @@ class ARPlacementActivity : ComponentActivity() {
         root.addView(top,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
         val bottom=panel()
         val row=LinearLayout(this)
-        val dragon=button(tr("🐉 ドラゴン")){};val rex=button(tr("🦖 恐竜")){};rex.alpha=.65f
-        dragon.setOnClickListener{renderer.kind=1;dragon.alpha=1f;rex.alpha=.65f};rex.setOnClickListener{renderer.kind=2;rex.alpha=1f;dragon.alpha=.65f}
+        val dragon=button(tr("🐉 ドラゴン")){};val rex=button(tr("🦖 恐竜")+(if(MagicEditionAccess.pro(this))"" else " PRO")){}.apply{isEnabled=MagicEditionAccess.pro(this@ARPlacementActivity)};rex.alpha=.65f
+        dragon.setOnClickListener{renderer.kind=1;dragon.alpha=1f;rex.alpha=.65f};rex.setOnClickListener{if(!MagicEditionAccess.pro(this))return@setOnClickListener;renderer.kind=MagicEditionAccess.creature(this,2);rex.alpha=1f;dragon.alpha=.65f}
         row.addView(dragon,LinearLayout.LayoutParams(0,-2,1f));row.addView(rex,LinearLayout.LayoutParams(0,-2,1f))
         bottom.addView(row)
         targetSwitch=Switch(this).apply{text=tr("人物を狙う（顔をタップ）");setTextColor(Color.WHITE);isEnabled=false;setOnCheckedChangeListener{_,on->renderer.faceMode=on;renderer.touch=false;renderer.targetReady=false;renderer.resetTargetRequested=true}};bottom.addView(targetSwitch)
@@ -125,8 +125,8 @@ class ARPlacementActivity : ComponentActivity() {
         if(!::media.isInitialized)return
         val ready=resumed&&renderer.captureReady
         photoButton.isEnabled=ready&&!media.busy
-        videoButton.isEnabled=media.recording||(ready&&!media.busy)
-        videoButton.text=if(media.recording)tr("■ 録画停止") else tr("● 動画")
+        videoButton.isEnabled=media.recording||(ready&&!media.busy&&MagicEditionAccess.video(this))
+        videoButton.text=if(media.recording)tr("■ 録画停止") else if(MagicEditionAccess.video(this))tr("● 動画") else tr("● 動画")+" PRO"
         backButton.isEnabled=!media.busy;clearButton.isEnabled=!media.busy
     }
     private fun copyARFrame(w:Int,h:Int,done:(Bitmap?)->Unit){
@@ -160,6 +160,7 @@ class ARPlacementActivity : ComponentActivity() {
             handler.removeCallbacks(refresh);handler.post(refresh)
         }catch(e:Exception){status.text=tr("ARを開始できません。通常カメラに戻ってください")+" ("+e.javaClass.simpleName+")"}
     }
+    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus&&::renderer.isInitialized){renderer.touch=false;renderer.micPower=0f;sfx.cancelCast()}}
     override fun onPause(){
         sfx.pause();media.pause();renderer.captureReady=false;renderer.running=false;renderer.resetTargetRequested=true;renderer.touch=false;renderer.micPower=0f;handler.removeCallbacks(refresh);audio.stop()
         if(resumed){surface.onPause();session?.pause();resumed=false}

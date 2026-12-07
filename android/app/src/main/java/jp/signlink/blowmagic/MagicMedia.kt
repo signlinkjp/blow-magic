@@ -46,7 +46,7 @@ internal class MagicMedia(private val activity:ComponentActivity, private val ca
         }
     }
     fun start(w:Int,h:Int){
-        if(busy||closing)return
+        if(busy||closing||!MagicEditionAccess.video(activity))return
         val (x,y)=MediaMath.dimensions(w,h,true)?:return
         val token=++generation;width=x;height=y;busy=true;recording=true;onSound?.invoke("rec_start");started=SystemClock.elapsedRealtime();inFlight.set(false);status(tr("● 録画中（最大15秒・無音）"))
         worker.execute{try{encoder=SilentEncoder(temp("mp4"),x,y)}catch(e:Exception){handler.post{if(recording&&generation==token){generation++;handler.removeCallbacks(tick);finish(tr("動画エンコーダー利用不可"))}}}}
