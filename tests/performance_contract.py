@@ -25,6 +25,7 @@ checks={
 'iOS adaptive frame budget': 'ProcessInfo.processInfo.thermalState' in a and 'frameCost*0.9+cost*0.1' in a and 'ARRenderCadence.interval(' in a,
 '60fps only with camera and thermal headroom': 'cameraPeriod < 0.022' in read('ios/BlowMagic/WorldMagicCore.swift') and 'cameraPeriod<22.0' in w and 'THERMAL_STATUS_SEVERE' in ar,
 'Android mesh avoids per-frame vertex lists': 'val points=faces.flatMap' not in ar and 'val needed=faces.size*18' in ar,
+'60fps requires sustained camera frames': 'fastCameraFrames>=8' in ar and 'fastCameraFrames>=8' in a,
 'Android matrices and mesh storage reused': 'val m=modelMatrix;val v=viewMatrix;val p=projectionMatrix' in ar and 'meshScratch.size<needed' in ar,
 'Android palette reused': 'fun color(effect:Int):FloatArray=palette[' in w,
 'Android idle overlay': 'postInvalidateDelayed(if(power>.025f||items.isNotEmpty()||creature!=0)33L else 100L)' in k,
