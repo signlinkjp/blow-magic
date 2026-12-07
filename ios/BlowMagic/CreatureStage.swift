@@ -233,10 +233,13 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
                 ]
                 if canSkin {
                     var weightValues = [Float](repeating: 0, count: vertexCount * 4)
-                    var indexValues = [Float](repeating: 0, count: vertexCount * 4)
+                    // SceneKit only accepts uint8 / uint16 bone indices; a Float source is rejected
+                    // ("SCNSkinner: bone indices must be uint8 or uint16") and the skinned mesh then
+                    // never follows the rig.
+                    var indexValues = [UInt16](repeating: 0, count: vertexCount * 4)
                     for i in 0..<(vertexCount * 4) {
                         weightValues[i] = primitive.weights[i]
-                        indexValues[i] = Float(primitive.joints[i])
+                        indexValues[i] = primitive.joints[i]
                     }
                     let weightData = weightValues.withUnsafeBufferPointer { Data(buffer: $0) }
                     let indexData = indexValues.withUnsafeBufferPointer { Data(buffer: $0) }
@@ -246,8 +249,8 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
                         bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0, dataStride: 16)
                     let indicesSource = SCNGeometrySource(
                         data: indexData, semantic: .boneIndices, vectorCount: vertexCount,
-                        usesFloatComponents: true, componentsPerVector: 4,
-                        bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0, dataStride: 16)
+                        usesFloatComponents: false, componentsPerVector: 4,
+                        bytesPerComponent: MemoryLayout<UInt16>.size, dataOffset: 0, dataStride: 8)
                     let geometry = SCNGeometry(sources: sources, elements: [Self.element(primitive.indices)])
                     let skin = SCNSkinner(baseGeometry: geometry, bones: skinBones,
                                           boneInverseBindTransforms: boneInverse,
