@@ -1,0 +1,40 @@
+name: Native verification (public repository only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-verification
+  cancel-in-progress: true
+jobs:
+  ios-and-core:
+    if: github.event.repository.private == false
+    runs-on: macos-14
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Kotlin compiler
+        run: brew install kotlin
+      - name: Core tests
+        run: bash tests/run.sh
+      - name: iOS simulator build without signing
+        run: xcodebuild -project ios/BlowMagic.xcodeproj -scheme BlowMagic -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+  android:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install compile SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build debug APK and run local unit tests
+        working-directory: android
+        run: gradle --no-daemon assembleDebug testDebugUnitTest
