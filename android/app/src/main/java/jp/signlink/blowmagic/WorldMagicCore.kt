@@ -11,7 +11,17 @@ internal class WorldMagicCore {
         fun local(p:CreatureMesh.V)=CreatureMesh.V(p.x-x,p.y-y,p.z-z)
     }
     data class Particle(val id:Int,val effect:Int,val origin:CreatureMesh.V,val speed:Double,val drift:Double,val rise:Double,val ttl:Double,val radius:Double,var age:Double=0.0,val yaw:Double=0.0){
-        val position get()=CreatureMesh.V(origin.x+speed*age,origin.y+rise*age,origin.z+drift*age)
+        val position get():CreatureMesh.V{
+            val phase=id*2.39996;val travel=speed*age
+            return when(effect){
+                0->{val swirl=.06+.19*age;CreatureMesh.V(origin.x+travel,origin.y+rise*age+sin(phase+age*18)*swirl,origin.z+drift*age+cos(phase+age*18)*swirl)}
+                1->CreatureMesh.V(origin.x+travel,origin.y+rise*age,origin.z+drift*age+sin(phase+age*5)*.08*age)
+                2->CreatureMesh.V(origin.x+travel,origin.y+rise*age+.38*age*age,origin.z+drift*age+sin(phase+age*23)*.045*age)
+                4->CreatureMesh.V(origin.x+travel,origin.y+rise*age-.55*age*age,origin.z+drift*age)
+                5->CreatureMesh.V(origin.x+travel,origin.y+rise*age-.12*age*age+sin(phase+age*7)*.05*age,origin.z+drift*age+sin(phase+age*9)*.16*age)
+                else->CreatureMesh.V(origin.x+travel,origin.y+rise*age,origin.z+drift*age)
+            }
+        }
         val opacity get()=max(0.0,1-age/ttl)
         fun relativeTo(currentYaw:Double):CreatureMesh.V{val p=position;val a=yaw-currentYaw;return CreatureMesh.V(p.x*cos(a)+p.z*sin(a),p.y,-p.x*sin(a)+p.z*cos(a))}
     }
