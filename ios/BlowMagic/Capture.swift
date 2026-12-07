@@ -71,8 +71,9 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         cameraQueue.async { if self.session.isRunning { self.session.stopRunning() }; self.analysisEnabled = false; if let completion = completion { DispatchQueue.main.async(execute:completion) } }
         stopMic()
     }
-    func switchCamera() { guard !media.busy else {return}; cameraStatus=tr("カメラ切替中"); clearFrame(); front.toggle(); mouth = nil; faces=[]; selectedFacePoint=nil; if active { requestCamera() } }
+    func switchCamera() { guard !media.busy else {return}; power=0;sfx.cancelCast();cameraStatus=tr("カメラ切替中"); clearFrame(); front.toggle(); mouth = nil; faces=[]; selectedFacePoint=nil; if active { requestCamera() } }
     func setMic(_ enabled: Bool) {
+        guard micEnabled != enabled else {return}
         micEnabled = enabled;sfx.setMic(enabled);generation += 1; power = 0
         if enabled && active { requestMic() } else { stopMic(); micStatus = tr("息検知 OFF") }
     }
@@ -223,7 +224,7 @@ final class MagicMedia: ObservableObject {
     private var dimensions=CGSize.zero
     private let ci=CIContext()
     func requestPhoto() { guard !busy else{return}; photo=true;onSound?("ui_shutter"); photoToken+=1; let token=photoToken; busy=true; status=tr("写真を準備中"); DispatchQueue.main.asyncAfter(deadline:.now()+2) { if self.photo && self.photoToken==token {self.photo=false; self.busy=false; self.status=tr("カメラ映像を取得できません")} } }
-    func start() { guard !busy else{return}; recording=true; onSound?("rec_start");busy=true; started=ProcessInfo.processInfo.systemUptime; last=0; count=0; status=tr("● 録画中（最大15秒・無音）"); DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} } }
+    func start() { guard !busy,MagicEditionAccess.video else{return}; recording=true; onSound?("rec_start");busy=true; started=ProcessInfo.processInfo.systemUptime; last=0; count=0; status=tr("● 録画中（最大15秒・無音）"); DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} } }
     func wantsFrame(_ now:TimeInterval)->Bool { photo || (recording && now-last>=1.0/15.0) }
     func ingest(camera:UIImage, overlay:UIImage, viewSize:CGSize, now:TimeInterval) {
         guard wantsFrame(now),viewSize.width>0,viewSize.height>0 else{return}

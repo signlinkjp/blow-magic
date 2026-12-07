@@ -38,10 +38,10 @@ struct MagicScreen: View {
                     Spacer()
                     Button("AR") {
                         guard !capture.media.busy, !arOpening else { return }
-                        arOpening = true
+                        arOpening = true;touch=false
                         capture.stop { showAR = true; arOpening = false }
                     }.disabled(capture.media.busy || arOpening).accessibilityLabel(tr("AR空間配置（試作）"))
-                    Button { guard !capture.media.busy else{return}; autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
+                    Button { guard !capture.media.busy else{return}; touch=false;autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
                 }.padding(12).background(.black.opacity(0.70),in:RoundedRectangle(cornerRadius:18))
                 if !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
                 Spacer()
@@ -52,11 +52,11 @@ struct MagicScreen: View {
                     HStack { Text(tr("感度")).font(.caption); Slider(value:$sensitivity,in:0.5...2).onChange(of:sensitivity){ capture.setSensitivity(Float($0)) } }
                     Toggle(capture.front ? tr("口元自動追跡") : tr("相手の顔を自動追跡"), isOn:$autoTrack).font(.caption)
                     }.font(.caption)
-                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{creature = $0 ? creatureChoice : 0})).font(.caption); if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=$0} } }
+                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{creature = $0 ? MagicEditionAccess.creature(creatureChoice) : 0})).font(.caption); if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=MagicEditionAccess.creature($0)} } }
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Magic.allCases,id:\.self) { m in
                         Button { capture.sfx.ui("ui_tap");effect=m } label: { Text(tr(m.rawValue)).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(effect==m ? Color.teal : Color.white.opacity(0.14),in:RoundedRectangle(cornerRadius:12)) }
                     }}
-                    Text(tr("魔法を放つ")).font(.headline).frame(maxWidth:.infinity,minHeight:48).background(touch ? Color.orange : Color.indigo,in:RoundedRectangle(cornerRadius:14)).gesture(DragGesture(minimumDistance:0).onChanged{ _ in touch=true }.onEnded{ _ in touch=false })
+                    HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR && !arOpening,held:$touch)
                     MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
                     if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
                 }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*0.58).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:20))
@@ -76,7 +76,7 @@ struct MediaControls: View {
         VStack(spacing:4){
             HStack {
                 Button {media.requestPhoto()} label:{Label(tr("写真"),systemImage:"camera").frame(maxWidth:.infinity,minHeight:44)}.disabled(media.busy || !cameraReady)
-                Button {if media.recording {media.stop()} else {media.start()}} label:{Label(media.recording ? tr("録画停止") : tr("動画"),systemImage:media.recording ? "stop.circle.fill" : "record.circle").frame(maxWidth:.infinity,minHeight:44)}.disabled(!media.recording && (media.busy || !cameraReady))
+                Button {if media.recording {media.stop()} else {media.start()}} label:{Label(media.recording ? tr("録画停止") : (MagicEditionAccess.video ? tr("動画") : tr("動画")+" PRO"),systemImage:media.recording ? "stop.circle.fill" : "record.circle").frame(maxWidth:.infinity,minHeight:44)}.disabled(!media.recording && (media.busy || !cameraReady || !MagicEditionAccess.video))
             }.buttonStyle(.borderedProminent)
             Text(media.status).font(.caption)
         }
@@ -210,5 +210,24 @@ struct MagicParticles: View {
                 .onChange(of:creature) { _ in particles.removeAll(); lastShot = -10; afterglow = 0 }
             }
         }
+    }
+}
+
+
+// GestureState resets on cancel as well as normal release; no persistent latch.
+struct HoldCastButton:View {
+    let label:String
+    let enabled:Bool
+    @Binding var held:Bool
+    @GestureState private var pressing=false
+    var body:some View{
+        Text(label).font(.headline).multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:48)
+            .background(enabled ? (held ? Color.orange:Color.indigo):Color.gray,in:RoundedRectangle(cornerRadius:14))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance:0).updating($pressing){_,state,_ in state=true},including:enabled ? .all:.none)
+            .onChange(of:pressing){held=$0 && enabled}
+            .onChange(of:enabled){if !$0{held=false}}
+            .onDisappear{held=false}
+            .accessibilityAddTraits(.isButton)
     }
 }

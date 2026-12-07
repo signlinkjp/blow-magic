@@ -17,6 +17,7 @@ struct ARPlacementScreen: View {
     @State private var effect=2
     @State private var touch=false
     @State private var placed=false
+    @State private var screenVisible=false
     @State private var faceMode=false
     @State private var targetReady=false
     @State private var faceBoxes:[ARFaceTarget]=[]
@@ -45,12 +46,12 @@ struct ARPlacementScreen: View {
             }
             VStack(spacing:8) {
                 VStack(spacing:6) {
-                    HStack { Button(backTitle) { touch=false;arMedia.stop();capture.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button(tr("調整")) { settings.toggle() } }
+                    HStack { Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();capture.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button(tr("調整")) { settings.toggle() } }
                     Text(status).font(.caption).frame(maxWidth:.infinity)
                 }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14))
                 Spacer(minLength:12)
                 ScrollView { VStack(spacing:8) {
-                    Picker(tr("キャラクター"),selection:$kind){ Text(tr("🐉 ドラゴン")).tag(1); Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented)
+                    Picker(tr("キャラクター"),selection:$kind){ Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented)
                     HStack { Toggle(tr("人物を狙う"),isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? tr("追跡中"):tr("顔をタップ")) : tr("自由方向")).font(.caption) }
                     if settings {
                         HStack { Text(tr("サイズ")); Slider(value:$scale,in:0.5...2).accessibilityLabel(tr("サイズ")) }
@@ -65,23 +66,21 @@ struct ARPlacementScreen: View {
                             .buttonStyle(.plain).accessibilityAddTraits(effect==item.offset ? .isSelected:[])
                         }
                     }
-                    Text(!placed ? tr("床をタップして配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）")).font(.headline).frame(maxWidth:.infinity,minHeight:48)
-                        .background(placed ? (touch ? Color.orange:Color.indigo):Color.gray,in:RoundedRectangle(cornerRadius:12))
-                        .gesture(DragGesture(minimumDistance:0).onChanged{_ in if placed && (!faceMode || targetReady) {touch=true}}.onEnded{_ in touch=false})
-                        .accessibilityAddTraits(.isButton)
+                    HoldCastButton(label:!placed ? tr("床をタップして配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
                     MediaControls(media:arMedia,cameraReady:placed && phase == .active)
                     HStack { Button(tr("配置を解除")) { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text(tr("最大15秒・無音")).font(.caption2) }
                 }.padding(12) }.frame(maxHeight:UIScreen.main.bounds.height*0.62).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
             }.padding(12).buttonStyle(.bordered)
         }.foregroundStyle(.white).preferredColorScheme(.dark)
         .onAppear {
+            screenVisible=true;kind=MagicEditionAccess.creature(kind)
             arMedia.onSound={[weak capture] name in capture?.sfx.ui(name)}
             if phase == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()}
             if AVCaptureDevice.authorizationStatus(for:.video) == .notDetermined {
-                AVCaptureDevice.requestAccess(for:.video) { ok in DispatchQueue.main.async { allowed=ok;if ok && phase == .active && ARWorldTrackingConfiguration.isSupported {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()} } }
+                AVCaptureDevice.requestAccess(for:.video) { ok in DispatchQueue.main.async { guard screenVisible else{return};allowed=ok;if ok && phase == .active && ARWorldTrackingConfiguration.isSupported {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()} } }
             }
         }
-        .onDisappear { touch=false;arMedia.stop();capture.stop() }
+        .onDisappear { screenVisible=false;touch=false;arMedia.stop();capture.stop() }
         .onChange(of:phase) { p in touch=false;if p == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.startAudioOnly()} else {arMedia.stop();capture.stop()} }
         .onChange(of:mic) {capture.setMic($0)}
         .onChange(of:sensitivity) {capture.setSensitivity(Float($0))}
