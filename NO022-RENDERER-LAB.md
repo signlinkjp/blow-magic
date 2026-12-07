@@ -147,3 +147,16 @@ python3 tools/lab/verify_apk.py android/app/build/outputs/apk/debug/app-debug.ap
 - `downloads/blow-magic-no022/BLOW-MAGIC-No022-source.zip`（復元用ソース、約8.3MB）
 - `downloads/blow-magic-no022/test-results/`（KotlinユニットテストXML＋Swiftライグ結果）
 - 専用CIワークフロー（権限が付与されれば使える完成版）: `/workspace/work-dragon/no022-lab.yml.keep`
+
+## 形の確認画像（アプリ描画ではない）
+
+`tools/lab/preview_render.py` は、**アプリと同じ数式**（待機クリップのサンプリング→骨格→
+顎の実測ヒンジ→スキニング）で頂点を動かし、点で描くオフライン確認ツール。
+生成物: `downloads/blow-magic-no022/offline-shape-check.png`
+
+- T. rex: 顎 0°（左）と 40°（右）で口が開き、口元マーカーが歯の間に乗る。照準線は鼻先方向。
+- Fire Dragon: 顎 0°（左）と 32°（右）で口が開き、口元マーカーが口に乗る。
+- わかったこと: Fire Dragon の `WEIGHTS_0` は 65535=1.0 の正規化整数で入っている
+  （正規化しないとスキニングが破綻する）。アプリ側は Filament/SceneKit が正規化するため影響なし。
+
+**これは Filament / SceneKit の描画結果ではない。** 実画面の証拠は依然として未取得。
