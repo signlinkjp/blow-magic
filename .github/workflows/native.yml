@@ -7,7 +7,7 @@ on:
       - feat/blow-magic-astra-quality
       - feat/blow-magic-no018b-performance
       - feat/blow-magic-no018c-gpu-performance
-      - feat/blow-magic-no018c-gpu-performance
+      - feat/blow-magic-no019-device
 permissions:
   contents: read
 concurrency:
