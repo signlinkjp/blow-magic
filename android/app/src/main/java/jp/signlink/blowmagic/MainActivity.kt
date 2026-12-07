@@ -125,7 +125,11 @@ class MainActivity : ComponentActivity() {
         try {
             val result=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);val canvas=Canvas(result)
             canvas.drawColor(Color.BLACK);canvas.drawBitmap(camera,null,Rect(0,0,w,h),Paint(Paint.FILTER_BITMAP_FLAG))
-            stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.snapshotBitmap(w,h)?.let { layer -> canvas.drawBitmap(layer,0f,0f,null);layer.recycle() }
+            stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.let { view ->
+                val r=CreatureStageCore.fillRect(view.width.toFloat(),view.height.toFloat(),w.toFloat(),h.toFloat())
+                val pw=max(1,r.width.roundToInt());val ph=max(1,r.height.roundToInt())
+                view.snapshotBitmap(pw,ph)?.let { layer -> canvas.drawBitmap(layer,null,Rect(r.x.roundToInt(),r.y.roundToInt(),(r.x+r.width).roundToInt(),(r.y+r.height).roundToInt()),Paint(Paint.FILTER_BITMAP_FLAG));layer.recycle() }
+            }
             canvas.save();canvas.scale(w.toFloat()/particles.width,h.toFloat()/particles.height);particles.snapshot(canvas);canvas.restore();return result
         } finally {camera.recycle()}
     }

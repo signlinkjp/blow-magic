@@ -149,6 +149,24 @@ class CreatureStageCoreTest {
     }
 
     @Test
+    fun theCompositedLayerFollowsTheCameraFill() {
+        val same = CreatureStageCore.fillRect(390f, 844f, 390f, 844f)
+        assertEquals(0f, same.x, 1e-3f)
+        assertEquals(390f, same.width, 1e-3f)
+        // the video capture is 480x960 for a 390x844 view: the layer is cropped, never stretched
+        val video = CreatureStageCore.fillRect(390f, 844f, 480f, 960f)
+        assertEquals(480f, video.width, 1e-3f)
+        assertTrue(video.height >= 960f - 1e-3f)
+        assertEquals((960f - video.height) / 2f, video.y, 1e-3f)
+        val (captureW, captureH) = MediaMath.dimensions(390, 844, true)!!
+        assertEquals(0, captureW % 2)
+        assertEquals(0, captureH % 2)
+        val rect = CreatureStageCore.fillRect(390f, 844f, captureW.toFloat(), captureH.toFloat())
+        assertTrue(rect.width >= captureW - 1f)
+        assertTrue(rect.height >= captureH - 1f)
+    }
+
+    @Test
     fun boneAxesResolveForAnyBoneOrientation() {
         // a bone whose local space is rotated 90 degrees around Y: model up must come back as a
         // bone-local axis, not as the bone's own Y

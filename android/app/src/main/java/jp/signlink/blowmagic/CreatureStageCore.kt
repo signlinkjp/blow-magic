@@ -212,6 +212,25 @@ object CreatureStageCore {
         return Math.pow(sin(PI * u).toDouble(), 1.15).toFloat()
     }
 
+    // ---------------------------------------------------------------- compositing
+
+    /**
+     * Where a rendered layer goes when it is drawn into a capture of a different aspect.
+     * Aspect-fill (centre crop) is what the camera preview uses, so the 3D layer must follow the
+     * same rule or the creature slides away from the real floor line in photos.
+     */
+    data class Rect(val x: Float, val y: Float, val width: Float, val height: Float)
+
+    fun fillRect(contentWidth: Float, contentHeight: Float, intoWidth: Float, intoHeight: Float): Rect {
+        if (contentWidth <= 0f || contentHeight <= 0f || intoWidth <= 0f || intoHeight <= 0f) {
+            return Rect(0f, 0f, intoWidth, intoHeight)
+        }
+        val scale = maxOf(intoWidth / contentWidth, intoHeight / contentHeight)
+        val w = contentWidth * scale
+        val h = contentHeight * scale
+        return Rect((intoWidth - w) * 0.5f, (intoHeight - h) * 0.5f, w, h)
+    }
+
     // ---------------------------------------------------------------- matrices
 
     /** Root matrix of the creature: normalised scale, placement and facing. */
