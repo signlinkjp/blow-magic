@@ -63,3 +63,6 @@ echo "== all No.007 checks done"
 
 # No.012 source contracts; actual camera output and codecs require physical device tests.
 python3 tests/ar_capture_contract.py
+
+# No.013 home/navigation source contracts
+python3 tests/home_settings_contract.py

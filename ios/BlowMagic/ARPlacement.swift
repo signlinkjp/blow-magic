@@ -13,6 +13,7 @@ struct ARPlacementScreen: View {
     @StateObject private var arMedia=MagicMedia()
     @Binding var mic:Bool
     @Binding var sensitivity:Double
+    var backTitle="〈 通常カメラ"
     @State private var effect=2
     @State private var touch=false
     @State private var placed=false
@@ -40,15 +41,15 @@ struct ARPlacementScreen: View {
                     }
                 }.ignoresSafeArea().allowsHitTesting(false)
             } else {
-                Text("AR非対応またはカメラ許可がありません。\n通常カメラへ戻ってください。").multilineTextAlignment(.center).padding()
+                Text("AR非対応またはカメラ許可がありません。\n戻るボタンで前の画面へ戻ってください。").multilineTextAlignment(.center).padding()
             }
             VStack(spacing:8) {
                 VStack(spacing:6) {
-                    HStack { Button("〈 通常カメラ") { touch=false;arMedia.stop();capture.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button("調整") { settings.toggle() } }
+                    HStack { Button(backTitle) { touch=false;arMedia.stop();capture.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button("調整") { settings.toggle() } }
                     Text(status).font(.caption).frame(maxWidth:.infinity)
                 }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14))
                 Spacer(minLength:12)
-                VStack(spacing:8) {
+                ScrollView { VStack(spacing:8) {
                     Picker("キャラクター",selection:$kind){ Text("🐉 ドラゴン").tag(1); Text("🦖 恐竜").tag(2) }.pickerStyle(.segmented)
                     HStack { Toggle("人物を狙う",isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? "追跡中":"顔をタップ") : "自由方向").font(.caption) }
                     if settings {
@@ -70,17 +71,17 @@ struct ARPlacementScreen: View {
                         .accessibilityAddTraits(.isButton)
                     MediaControls(media:arMedia,cameraReady:placed && phase == .active)
                     HStack { Button("配置を解除") { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text("最大15秒・無音").font(.caption2) }
-                }.padding(12).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
+                }.padding(12) }.frame(maxHeight:UIScreen.main.bounds.height*0.62).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
             }.padding(12).buttonStyle(.bordered)
         }.foregroundStyle(.white).preferredColorScheme(.dark)
         .onAppear {
-            if phase == .active && ARWorldTrackingConfiguration.isSupported {capture.startAudioOnly()}
+            if phase == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()}
             if AVCaptureDevice.authorizationStatus(for:.video) == .notDetermined {
-                AVCaptureDevice.requestAccess(for:.video) { ok in DispatchQueue.main.async { allowed=ok } }
+                AVCaptureDevice.requestAccess(for:.video) { ok in DispatchQueue.main.async { allowed=ok;if ok && phase == .active && ARWorldTrackingConfiguration.isSupported {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()} } }
             }
         }
         .onDisappear { touch=false;arMedia.stop();capture.stop() }
-        .onChange(of:phase) { p in touch=false;if p == .active && ARWorldTrackingConfiguration.isSupported {capture.startAudioOnly()} else {arMedia.stop();capture.stop()} }
+        .onChange(of:phase) { p in touch=false;if p == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.startAudioOnly()} else {arMedia.stop();capture.stop()} }
         .onChange(of:mic) {capture.setMic($0)}
         .onChange(of:sensitivity) {capture.setSensitivity(Float($0))}
         .onChange(of:placed) {if !$0 {touch=false}}

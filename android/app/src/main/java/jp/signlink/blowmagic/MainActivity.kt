@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private fun panel()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(8),dp(12),dp(8)); setBackgroundColor(0xDD101823.toInt()) }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this)
+        onBackPressedDispatcher.addCallback(this,object:androidx.activity.OnBackPressedCallback(true){override fun handleOnBackPressed(){if(!media.busy)finish() else if(media.recording)media.stop()}})
         val root=FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         preview=PreviewView(this).apply { implementationMode=PreviewView.ImplementationMode.COMPATIBLE; scaleType=PreviewView.ScaleType.FILL_CENTER }
         root.addView(preview,FrameLayout.LayoutParams(-1,-1))
@@ -57,16 +59,17 @@ class MainActivity : ComponentActivity() {
         root.addView(particles,FrameLayout.LayoutParams(-1,-1))
         val top=panel()
         val header=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-        header.addView(text("BLOW MAGIC!!  v0.5.0",20f),LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(button("⌂").apply{contentDescription="ホームへ戻る";setOnClickListener{if(!media.busy)finish()}})
+        header.addView(text("LIVE MAGIC",16f),LinearLayout.LayoutParams(0,-2,1f))
         header.addView(button("AR").apply { contentDescription="AR空間配置（試作）";setOnClickListener { if(!media.busy){ stopMic();cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); startActivity(android.content.Intent(this@MainActivity,ARPlacementActivity::class.java)) } } })
         header.addView(button("🔄").apply { contentDescription="カメラ切替"; setOnClickListener { if(media.busy) return@setOnClickListener; front=!front; particles.setFront(front); track.isChecked=true; track.text=if(front) "口元自動追跡" else "相手の顔を自動追跡"; startCamera() } })
         top.addView(header); cameraStatus=text("カメラ準備中",12f); top.addView(cameraStatus)
         root.addView(top,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
         val bottom=panel(); val micRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         status=text("マイク準備中",13f); micRow.addView(status,LinearLayout.LayoutParams(0,-2,1f))
-        micRow.addView(Switch(this).apply { text="息検知"; setTextColor(Color.WHITE); isChecked=true; setOnCheckedChangeListener { _,checked -> micEnabled=checked; if(checked && visible){ if(allowed(Manifest.permission.RECORD_AUDIO)) startMic() else permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }else stopMic() } })
+        micRow.addView(Switch(this).apply { text="息検知"; setTextColor(Color.WHITE); isChecked=micEnabled; setOnCheckedChangeListener { _,checked -> micEnabled=checked;MagicPreferences.saveMic(this@MainActivity,checked); if(checked && visible){ if(allowed(Manifest.permission.RECORD_AUDIO)) startMic() else permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }else stopMic() } })
         bottom.addView(micRow); meter=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { max=100 }; bottom.addView(meter,LinearLayout.LayoutParams(-1,dp(10)))
-        val sensitivityRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }; sensitivityRow.addView(text("感度")); sensitivityRow.addView(SeekBar(this).apply { max=150; progress=50; setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s:SeekBar?,p:Int,u:Boolean){sensitivity=0.5f+p/100f}; override fun onStartTrackingTouch(s:SeekBar?){}; override fun onStopTrackingTouch(s:SeekBar?){} }) },LinearLayout.LayoutParams(0,dp(40),1f)); bottom.addView(sensitivityRow);sensitivityRow.visibility=View.GONE
+        val sensitivityRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }; sensitivityRow.addView(text("感度")); sensitivityRow.addView(SeekBar(this).apply { max=150; progress=((sensitivity-.5f)*100).toInt(); setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s:SeekBar?,p:Int,u:Boolean){sensitivity=0.5f+p/100f;MagicPreferences.saveSensitivity(this@MainActivity,sensitivity)}; override fun onStartTrackingTouch(s:SeekBar?){}; override fun onStopTrackingTouch(s:SeekBar?){} }) },LinearLayout.LayoutParams(0,dp(40),1f)); bottom.addView(sensitivityRow);sensitivityRow.visibility=View.GONE
         track=Switch(this).apply { text="相手の顔を自動追跡"; setTextColor(Color.WHITE); isChecked=true; setOnCheckedChangeListener { _,on-> particles.autoTrack=on } }; bottom.addView(track);track.visibility=View.GONE
         val advanced=button("感度・追跡設定 ▾");bottom.addView(advanced);advanced.setOnClickListener{val show=track.visibility!=View.VISIBLE;track.visibility=if(show)View.VISIBLE else View.GONE;sensitivityRow.visibility=if(show)View.VISIBLE else View.GONE;advanced.text=if(show)"感度・追跡設定 ▴" else "感度・追跡設定 ▾"}
         particles.onManualOrigin={track.isChecked=false}
@@ -87,10 +90,10 @@ class MainActivity : ComponentActivity() {
             photoButton.isEnabled=!busy;videoButton.isEnabled=!busy || recording;videoButton.text=if(recording) "■ 録画停止" else "● 動画";mediaStatus.text=message
         }
         photoButton.setOnClickListener {media.photo(preview.width,preview.height)};videoButton.setOnClickListener {if(media.recording)media.stop() else if(preview.previewStreamState.value==PreviewView.StreamState.STREAMING)media.start(preview.width,preview.height) else mediaStatus.text="カメラ映像を取得できません"}
-        bottom.addView(text("画面タッチで手動指定・顔追跡は再ON可能",12f)); root.addView(bottom,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
+        bottom.addView(text("画面タッチで手動指定・顔追跡は再ON可能",12f)); val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,ScrollView.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.60).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
         ViewCompat.setOnApplyWindowInsetsListener(root) { _,i -> val bars=i.getInsets(WindowInsetsCompat.Type.systemBars()); top.setPadding(dp(12),bars.top+dp(8),dp(12),dp(8)); bottom.setPadding(dp(12),dp(8),dp(12),bars.bottom+dp(8)); i }
         setContentView(root)
-        val missing=listOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO).filterNot(::allowed)
+        val missing=(if(micEnabled)listOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO)else listOf(Manifest.permission.CAMERA)).filterNot(::allowed)
         if(missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
     }
     override fun onStart(){ super.onStart(); visible=true; media.resume(); particles.resume(); startCamera(); startMic() }
@@ -222,5 +225,66 @@ private class MagicView(context:android.content.Context):View(context){
                 else->Unit
             }
         }
+    }
+}
+
+
+internal object MagicPreferences{
+    fun store(c:android.content.Context)=c.getSharedPreferences("blow_magic_settings",android.content.Context.MODE_PRIVATE)
+    fun mic(c:android.content.Context)=store(c).getBoolean("mic",true)
+    fun sensitivity(c:android.content.Context)=store(c).getFloat("sensitivity",1f).coerceIn(.5f,2f)
+    fun saveMic(c:android.content.Context,v:Boolean){store(c).edit().putBoolean("mic",v).apply()}
+    fun saveSensitivity(c:android.content.Context,v:Float){store(c).edit().putFloat("sensitivity",v.coerceIn(.5f,2f)).apply()}
+}
+class HomeActivity:ComponentActivity(){
+    private var pendingAR=false
+    private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){result->
+        if(ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)launchCamera(pendingAR)
+        else Toast.makeText(this,"カメラ許可が必要です。設定から変更できます。",Toast.LENGTH_LONG).show()
+    }
+    private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
+    private fun label(s:String,size:Float)=TextView(this).apply{text=s;textSize=size;setTextColor(Color.WHITE)}
+    private fun action(s:String,fn:()->Unit)=Button(this).apply{text=s;isAllCaps=false;minHeight=dp(56);setOnClickListener{fn()}}
+    private fun screen():LinearLayout{
+        val scroll=ScrollView(this).apply{isFillViewport=true;setBackgroundColor(0xff10192e.toInt())}
+        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(24),dp(24),dp(24))}
+        scroll.addView(panel,ScrollView.LayoutParams(-1,-2))
+        ViewCompat.setOnApplyWindowInsetsListener(scroll){_,i->val b=i.getInsets(WindowInsetsCompat.Type.systemBars());panel.setPadding(dp(24)+b.left,dp(24)+b.top,dp(24)+b.right,dp(24)+b.bottom);i}
+        setContentView(scroll);return panel
+    }
+    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);pendingAR=savedInstanceState?.getBoolean("pendingAR")?:false;showHome()}
+    override fun onSaveInstanceState(outState:Bundle){outState.putBoolean("pendingAR",pendingAR);super.onSaveInstanceState(outState)}
+    private fun openCamera(ar:Boolean){
+        pendingAR=ar
+        val required=mutableListOf(Manifest.permission.CAMERA)
+        if(MagicPreferences.mic(this))required.add(Manifest.permission.RECORD_AUDIO)
+        val missing=required.filter{ContextCompat.checkSelfPermission(this,it)!=PackageManager.PERMISSION_GRANTED}
+        if(missing.isEmpty())launchCamera(ar) else permissions.launch(missing.toTypedArray())
+    }
+    private fun launchCamera(ar:Boolean){
+        val dest=if(ar)ARPlacementActivity::class.java else MainActivity::class.java
+        startActivity(android.content.Intent(this,dest).putExtra("fromHome",true))
+    }
+    private fun showHome(){
+        val p=screen();p.addView(action("⚙ 設定"){showSettings()})
+        p.addView(label("✦ 息で、世界に魔法を。",16f).apply{setTextColor(0xff79e9c5.toInt());setPadding(0,dp(24),0,dp(8))})
+        p.addView(label("BLOW\nMAGIC!!",44f).apply{setTypeface(null,Typeface.BOLD)})
+        p.addView(label("いつもの景色が、魔法の世界に。",18f).apply{setPadding(0,dp(8),0,dp(20))})
+        p.addView(action("📷 LIVE MAGIC\n通常カメラ・自撮り・魔法"){openCamera(false)})
+        p.addView(action("🐉 AR MAGIC\n現実空間にドラゴン・恐竜を配置"){openCamera(true)})
+        p.addView(label("🌪️  🫧  🔥  🧊  💧  🌸",22f).apply{setPadding(0,dp(24),0,dp(8))})
+        p.addView(label("写真・動画を保存して楽しもう。",15f))
+        p.addView(label("AR非対応端末は通常カメラで遊べます。\nv0.5.0 • 開発版",13f))
+    }
+    private fun showSettings(){
+        val p=screen();p.addView(action("〈 ホーム"){showHome()});p.addView(label("設定",28f))
+        p.addView(Switch(this).apply{text="息検知";setTextColor(Color.WHITE);isChecked=MagicPreferences.mic(this@HomeActivity);setOnCheckedChangeListener{_,on->MagicPreferences.saveMic(this@HomeActivity,on)}})
+        val value=label("感度 "+String.format(java.util.Locale.US,"%.2f",MagicPreferences.sensitivity(this)),16f);p.addView(value)
+        p.addView(SeekBar(this).apply{max=150;progress=((MagicPreferences.sensitivity(this@HomeActivity)-.5f)*100).toInt();setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(s:SeekBar?,n:Int,u:Boolean){val v=.5f+n/100f;MagicPreferences.saveSensitivity(this@HomeActivity,v);value.text="感度 "+String.format(java.util.Locale.US,"%.2f",v)};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){}})})
+        p.addView(action("操作設定を初期値へ戻す"){MagicPreferences.saveMic(this,true);MagicPreferences.saveSensitivity(this,1f);showSettings()})
+        p.addView(label("遊び方\n通常カメラ：魔法を選び、息を吹くか長押しで発射。\nAR：床をタップして配置。人物を狙うときは顔を選択。調整からサイズ・向きを変更。\n動画は最大15秒・無音。",16f))
+        p.addView(label("プライバシー・権限\n顔の位置と息は端末内で処理します。顔による個人識別は行いません。音声は保存しません。作品は撮影操作で保存します。",16f).apply{setPadding(0,dp(20),0,0)})
+        p.addView(action("端末のアプリ設定を開く"){startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName")))})
+        p.addView(label("BLOW MAGIC!! v0.5.0（開発版）\n現在は日本語UIです。",14f))
     }
 }

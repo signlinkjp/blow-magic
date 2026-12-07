@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feat/blow-magic-no012-ar-capture
+      - feat/blow-magic-no013-home-settings
 permissions:
   contents: read
 concurrency:

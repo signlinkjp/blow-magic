@@ -5,11 +5,12 @@ enum Magic: String, CaseIterable { case wind="🌪️ 風", bubble="🫧 泡", f
 
 struct MagicScreen: View {
     @StateObject private var capture = Capture()
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var effect: Magic = .bubble
-    @State private var mic = true
+    @AppStorage("magic.mic") private var mic = true
     @State private var touch = false
-    @State private var sensitivity = 1.0
+    @AppStorage("magic.sensitivity") private var sensitivity = 1.0
     @State private var autoTrack = true
     @State private var origin = CGPoint(x:0.5,y:0.32)
     @State private var creature = 0
@@ -32,7 +33,8 @@ struct MagicScreen: View {
             .ignoresSafeArea()
             VStack(spacing:12) {
                 HStack {
-                    VStack(alignment:.leading) { Text("BLOW MAGIC!!").font(.headline.bold()); Text("v0.5.0 • 息の魔法").font(.caption) }
+                    Button {guard !capture.media.busy,!arOpening else{return};touch=false;capture.stop();dismiss()} label:{Image(systemName:"house").frame(width:44,height:44)}.accessibilityLabel("ホームへ戻る")
+                    VStack(alignment:.leading) { Text("LIVE MAGIC").font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.7); Text("通常カメラ").font(.caption) }
                     Spacer()
                     Button("AR") {
                         guard !capture.media.busy, !arOpening else { return }
@@ -43,7 +45,7 @@ struct MagicScreen: View {
                 }.padding(12).background(.black.opacity(0.70),in:RoundedRectangle(cornerRadius:18))
                 if !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
                 Spacer()
-                VStack(spacing:10) {
+                ScrollView { VStack(spacing:10) {
                     HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle("息検知",isOn:$mic).labelsHidden().onChange(of:mic){ capture.setMic($0) } }
                     ProgressView(value:Double(max(touch ? 0.75 : 0,capture.power))).tint(.mint).accessibilityLabel("息の強さ")
                     DisclosureGroup("感度・追跡設定",isExpanded:$advanced) {
@@ -57,11 +59,11 @@ struct MagicScreen: View {
                     Text("魔法を放つ").font(.headline).frame(maxWidth:.infinity,minHeight:48).background(touch ? Color.orange : Color.indigo,in:RoundedRectangle(cornerRadius:14)).gesture(DragGesture(minimumDistance:0).onChanged{ _ in touch=true }.onEnded{ _ in touch=false })
                     MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
                     if advanced {Text("画面タッチで手動指定・顔追跡は再ON可能").font(.caption2)}
-                }.padding(12).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:20))
+                }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*0.58).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:20))
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
         .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.start() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }
-        .onAppear { if phase == .active && !showAR && !arOpening { capture.start() } }
+        .onAppear { if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() } }
         .onDisappear { if !showAR && !arOpening {capture.stop()}; touch=false }
         .onChange(of:phase) { p in guard !showAR && !arOpening else {return}; if p == .active { capture.start() } else { capture.stop(); touch=false } }
     }

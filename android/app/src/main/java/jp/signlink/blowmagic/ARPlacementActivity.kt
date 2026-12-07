@@ -60,6 +60,8 @@ class ARPlacementActivity : ComponentActivity() {
     private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=audio.power;meter.progress=(max(audio.power,if(renderer.touch) .75f else 0f)*100).toInt();micStatus.text=if(micEnabled)audio.status else "息検知 OFF";targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;cast.text=if(!renderer.placed)"床をタップして配置" else if(renderer.faceMode&&!renderer.targetReady)"顔をタップして選択" else "魔法を放つ（長押し）";faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        micEnabled=MagicPreferences.mic(this);audio.sensitivity=MagicPreferences.sensitivity(this)
+        onBackPressedDispatcher.addCallback(this,object:androidx.activity.OnBackPressedCallback(true){override fun handleOnBackPressed(){if(!media.busy)finish() else if(media.recording)media.stop()}})
         val root=FrameLayout(this)
         surface=GLSurfaceView(this)
         surface.setEGLContextClientVersion(2)
@@ -73,7 +75,7 @@ class ARPlacementActivity : ComponentActivity() {
         faceOverlay=FaceOverlay(this);root.addView(faceOverlay,FrameLayout.LayoutParams(-1,-1))
         fun button(label:String,action:()->Unit)=Button(this).apply{text=label;setOnClickListener{action()}}
         fun panel()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(12,12,12,12);setBackgroundColor(0xcc101823.toInt())}
-        val top=panel();val header=LinearLayout(this);backButton=button("〈 通常カメラ"){if(!media.busy)finish()};header.addView(backButton,LinearLayout.LayoutParams(0,-2,1f));val settingsButton=button("調整"){};header.addView(settingsButton);top.addView(header);top.addView(status)
+        val top=panel();val header=LinearLayout(this);backButton=button(if(intent.getBooleanExtra("fromHome",false))"〈 ホーム" else "〈 通常カメラ"){if(!media.busy)finish()};header.addView(backButton,LinearLayout.LayoutParams(0,-2,1f));val settingsButton=button("調整"){};header.addView(settingsButton);top.addView(header);top.addView(status)
         root.addView(top,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
         val bottom=panel()
         val row=LinearLayout(this)
@@ -94,10 +96,10 @@ class ARPlacementActivity : ComponentActivity() {
         }
         slider("サイズ",150,50){renderer.scale=.5f+it/100f}
         slider("向き",360,180){renderer.yaw=it-180f}
-        slider("感度",150,50){audio.sensitivity=.5f+it/100f}
+        slider("感度",150,((audio.sensitivity-.5f)*100).toInt()){audio.sensitivity=.5f+it/100f;MagicPreferences.saveSensitivity(this,audio.sensitivity)}
         val micRow=LinearLayout(this);micStatus=TextView(this).apply{text="息検知 準備中";setTextColor(Color.WHITE)}
         micRow.addView(micStatus,LinearLayout.LayoutParams(0,-2,1f))
-        micRow.addView(Switch(this).apply{text="息検知";setTextColor(Color.WHITE);isChecked=true;setOnCheckedChangeListener{_,on->micEnabled=on;if(on&&resumed){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),41)}else audio.stop()}})
+        micRow.addView(Switch(this).apply{text="息検知";setTextColor(Color.WHITE);isChecked=micEnabled;setOnCheckedChangeListener{_,on->micEnabled=on;MagicPreferences.saveMic(this@ARPlacementActivity,on);if(on&&resumed){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),41)}else audio.stop()}})
         bottom.addView(micRow);meter=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100};bottom.addView(meter)
         val names=listOf("🌪️ 風","🫧 泡","🔥 炎","🧊 氷","💧 水","🌸 花");val choices=mutableListOf<Button>()
         for(group in 0..1){val line=LinearLayout(this);for(i in group*3 until group*3+3){val b=button(names[i]){renderer.effect=i;choices.forEachIndexed{j,v->v.alpha=if(i==j)1f else .65f}};b.alpha=if(i==2)1f else .65f;choices.add(b);line.addView(b,LinearLayout.LayoutParams(0,-2,1f))};bottom.addView(line)}
@@ -111,7 +113,7 @@ class ARPlacementActivity : ComponentActivity() {
         media=MagicMedia(this,{_,_->null},asyncCapture={w,h,done->copyARFrame(w,h,done)}){_,_,message->mediaStatus.text=message;updateMediaControls()}
         updateMediaControls()
 
-        root.addView(bottom,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
+        val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,ScrollView.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.64).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
         root.setOnApplyWindowInsetsListener{_,insets->top.setPadding(12,insets.systemWindowInsetTop+12,12,12);bottom.setPadding(12,12,12,insets.systemWindowInsetBottom+12);insets}
         setContentView(root)
         surface.onPause()
@@ -160,7 +162,7 @@ class ARPlacementActivity : ComponentActivity() {
         if(resumed){surface.onPause();session?.pause();resumed=false}
         super.onPause()
     }
-    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==41&&resumed&&micEnabled&&grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)audio.start()}
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==41&&resumed&&micEnabled&&grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)audio.start()}
     override fun onDestroy(){handler.removeCallbacks(refresh);media.close();audio.stop();renderer.running=false;renderer.session=null;renderer.closeFaces();session?.close();session=null;super.onDestroy()}
 }
 private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLSurfaceView.Renderer{
