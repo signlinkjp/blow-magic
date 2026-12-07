@@ -3,6 +3,7 @@ import ARKit
 import SceneKit
 import AVFoundation
 import Vision
+import os
 import simd
 
 // Separate experimental world-placement mode. Normal Capture is stopped before entry.
@@ -152,7 +153,7 @@ private struct WorldScene: UIViewRepresentable {
         var timer:Timer?
         var frameInterval=1.0/25
         var frameCost=0.0
-        #if DEBUG
+        #if DEBUG || BLOWMAGIC_INTERNAL_METRICS
         let devMetrics=ARDevMetrics()
         #endif
         var lastCameraTimestamp=0.0
@@ -194,7 +195,7 @@ private struct WorldScene: UIViewRepresentable {
         func resetTarget(){faceGeneration+=1;target.clear();faces=[];lastFaces = -Double.infinity;simulation.cancelEmission();publishTarget(ready:false)}
         func publishTarget(ready:Bool){let boxes=faces,selected=target.selected;DispatchQueue.main.async{[weak self] in guard let self=self else{return};if self.parent.faceBoxes != boxes {self.parent.faceBoxes=boxes};if self.parent.selectedFace != selected {self.parent.selectedFace=selected};if self.parent.targetReady != ready {self.parent.targetReady=ready}}}
         func suspend(){guard !suspended || parent.media.recording || parent.placed else{return};suspended=true;parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;fastCameraFrames=0;lastCameraTimestamp=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)
-            #if DEBUG
+            #if DEBUG || BLOWMAGIC_INTERNAL_METRICS
             devMetrics.reset()
             #endif
         }
@@ -263,7 +264,7 @@ private struct WorldScene: UIViewRepresentable {
             guard running,let content=content,let frame=view?.session.currentFrame,case .normal=frame.camera.trackingState else {suspend();return}
             let frameStart=ProcessInfo.processInfo.systemUptime
             defer {updateFrameBudget(frameStart)}
-            #if DEBUG
+            #if DEBUG || BLOWMAGIC_INTERNAL_METRICS
             devMetrics.frame(now:frameStart,targetFPS:Int((1.0/frameInterval).rounded()))
             #endif
             if frame.timestamp>0,frame.timestamp != lastCameraTimestamp {
@@ -371,9 +372,12 @@ private struct WorldScene: UIViewRepresentable {
     }
 }
 
-#if DEBUG
-// Developer console only. No persistent telemetry, network requests or customer UI.
+#if DEBUG || BLOWMAGIC_INTERNAL_METRICS
+// Developer console and, for internal TestFlight builds, the device unified log
+// (subsystem jp.signlink.blowmagic, category BlowMagicDev). No persistent telemetry,
+// network requests or customer UI.
 private final class ARDevMetrics {
+    private let log=Logger(subsystem:"jp.signlink.blowmagic",category:"BlowMagicDev")
     private var started=0.0
     private var previous=0.0
     private var frames=0
@@ -396,7 +400,9 @@ private final class ARDevMetrics {
         let memory=result==KERN_SUCCESS ? String(info.resident_size/1024) : "unknown"
         let battery=UIDevice.current.batteryLevel
         let delta=battery>=0 && batteryStart>=0 ? String(format:"%.1f",(battery-batteryStart)*100) : "unknown"
-        print(String(format:"BlowMagicDev AR fps=%.1f minInstantFps=%.1f targetFps=%d memoryKiB=%@ thermal=%@ batteryDeltaPercent=%@ windowSec=%.1f",Double(frames)/elapsed,1/max(worstGap,0.00001),targetFPS,memory,String(describing:ProcessInfo.processInfo.thermalState),delta,elapsed))
+        let line=String(format:"BlowMagicDev AR fps=%.1f minInstantFps=%.1f targetFps=%d memoryKiB=%@ thermal=%@ batteryDeltaPercent=%@ windowSec=%.1f",Double(frames)/elapsed,1/max(worstGap,0.00001),targetFPS,memory,String(describing:ProcessInfo.processInfo.thermalState),delta,elapsed)
+        print(line)
+        log.notice("\(line, privacy: .public)")
         started=now;frames=0;worstGap=0;batteryStart=battery
     }
 }
