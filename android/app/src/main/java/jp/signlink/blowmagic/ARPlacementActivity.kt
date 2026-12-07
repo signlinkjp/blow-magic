@@ -58,7 +58,7 @@ class ARPlacementActivity : ComponentActivity() {
     private lateinit var sfx:MagicAudio
     private val audio=WorldBreath{::sfx.isInitialized && sfx.blocksMic()}
     private val handler=Handler(Looper.getMainLooper())
-    private val renderTick=object:Runnable{override fun run(){if(!resumed)return;surface.requestRender();handler.postDelayed(this,40)}}
+    private val renderTick=object:Runnable{override fun run(){if(!resumed)return;surface.requestRender();handler.postDelayed(this,renderer.frameIntervalMs)}}
     private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=if(sfx.blocksMic())0f else audio.power;sfx.update(renderer.effect,renderer.kind,renderer.soundPower,renderer.touch,renderer.captureReady&&(!renderer.faceMode||renderer.targetReady));meter.progress=(max(renderer.micPower,if(renderer.touch) .75f else 0f)*100).toInt();val micLabel=if(micEnabled)audio.status else tr("息検知 OFF");if(micStatus.text.toString()!=micLabel)micStatus.text=micLabel;targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;val castLabel=if(!renderer.placed)tr("床をタップして配置") else if(renderer.faceMode&&!renderer.targetReady)tr("顔をタップして選択") else tr("魔法を放つ（長押し）");if(cast.text.toString()!=castLabel)cast.text=castLabel;faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -187,6 +187,9 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
     @Volatile var faceMode=false
     @Volatile var targetReady=false
     @Volatile var resetTargetRequested=false
+    // Adapt update cadence without reducing geometry, particle count or capture resolution.
+    @Volatile var frameIntervalMs=40L
+    private var frameCostMs=0.0
     @Volatile var displayFaces:List<ARFaceTarget> = emptyList()
     @Volatile var displaySelected:ARFaceTarget?=null
     private val target=ARTargetLock()
@@ -215,7 +218,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
     private fun buffer(a:FloatArray):FloatBuffer=ByteBuffer.allocateDirect(a.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply{put(a);position(0)}
     private val quad=buffer(floatArrayOf(-1f,-1f,1f,-1f,-1f,1f,1f,1f))
     private val uv=buffer(FloatArray(8))
-    private val particleBuffer=buffer(FloatArray(96*8))
+    private val particleBuffer=buffer(FloatArray(96*15))
     private var meshScratch=FloatArray(0)
     private val modelMatrix=FloatArray(16);private val viewMatrix=FloatArray(16);private val projectionMatrix=FloatArray(16);private val viewModelMatrix=FloatArray(16);private val mvpMatrix=FloatArray(16)
     private fun program(vertex:String,fragment:String):Int{
@@ -242,7 +245,35 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
                 "#extension GL_OES_EGL_image_external : require\nprecision mediump float; uniform samplerExternalOES image; varying vec2 uv; void main(){gl_FragColor=texture2D(image,uv);}")
             meshProgram=program("attribute vec3 p; attribute vec3 c; uniform mat4 mvp; varying vec3 color; void main(){gl_Position=mvp*vec4(p,1.);color=c;}",
                 "precision mediump float; varying vec3 color; uniform float light; void main(){gl_FragColor=vec4(clamp(color*light,0.,1.),1.);}")
-            particleProgram=program("attribute vec3 p;attribute vec4 c;attribute float radius;uniform mat4 mvp;uniform float pixels;varying vec4 color;void main(){gl_Position=mvp*vec4(p,1.);gl_PointSize=clamp(radius*pixels/max(0.05,gl_Position.w),2.,64.);color=c;}", "precision mediump float;varying vec4 color;void main(){float r=length(gl_PointCoord-vec2(.5))*2.;if(r>1.)discard;gl_FragColor=vec4(color.rgb,color.a*(1.-smoothstep(.65,1.,r)));}")
+            particleProgram=program("""
+                attribute vec3 origin; attribute vec3 motion; attribute vec4 dynamics;
+                attribute vec4 c; attribute float radius;
+                uniform mat4 mvp; uniform float pixels;
+                varying vec4 color;
+                void main(){
+                    float age=dynamics.x, phase=dynamics.y, effect=dynamics.z;
+                    float yaw=dynamics.w;
+                    vec3 point=origin+motion*age;
+                    if(effect<0.5){
+                        float swirl=0.06+0.19*age;
+                        point.y+=sin(phase+age*18.0)*swirl;
+                        point.z+=cos(phase+age*18.0)*swirl;
+                    }else if(effect<1.5){point.z+=sin(phase+age*5.0)*0.08*age;
+                    }else if(effect<2.5){
+                        point.y+=0.38*age*age;
+                        point.z+=sin(phase+age*23.0)*0.045*age;
+                    }else if(effect>3.5 && effect<4.5){point.y-=0.55*age*age;
+                    }else if(effect>4.5){
+                        point.y+=-0.12*age*age+sin(phase+age*7.0)*0.05*age;
+                        point.z+=sin(phase+age*9.0)*0.16*age;
+                    }
+                    float x=point.x*cos(yaw)+point.z*sin(yaw);
+                    point.z=-point.x*sin(yaw)+point.z*cos(yaw);point.x=x;
+                    gl_Position=mvp*vec4(point,1.0);
+                    gl_PointSize=clamp(radius*pixels/max(0.05,gl_Position.w),2.0,64.0);
+                    color=c;
+                }
+            """.trimIndent(), "precision mediump float;varying vec4 color;void main(){float r=length(gl_PointCoord-vec2(.5))*2.;if(r>1.)discard;gl_FragColor=vec4(color.rgb,color.a*(1.-smoothstep(.65,1.,r)));}")
         }catch(e:Exception){cameraProgram=0;meshProgram=0;particleProgram=0;tell(tr("AR描画を開始できません。通常カメラへ戻ってください"))}
     }
     override fun onSurfaceChanged(gl:GL10?,w:Int,h:Int){width=max(1,w);height=max(1,h);GL.glViewport(0,0,width,height)}
@@ -313,19 +344,34 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
     private fun drawParticles(mvp:FloatArray,projection:FloatArray,size:Float){
         if(simulation.particles.isEmpty()||particleProgram==0)return
         val b=particleBuffer;b.clear()
-        for(p in simulation.particles){val v=p.relativeTo(aimYaw);val c=WorldMagicCore.color(p.effect)
-            b.put(v.x.toFloat());b.put(v.y.toFloat());b.put(v.z.toFloat());b.put(c[0]);b.put(c[1]);b.put(c[2]);b.put((p.opacity*(if(p.effect==1).58 else .9)).toFloat());b.put((p.radius*(if(p.effect==2)1+p.age else 1.0)).toFloat())}
+        for(p in simulation.particles){val c=WorldMagicCore.color(p.effect)
+            b.put(p.origin.x.toFloat());b.put(p.origin.y.toFloat());b.put(p.origin.z.toFloat())
+            b.put(p.speed.toFloat());b.put(p.rise.toFloat());b.put(p.drift.toFloat())
+            b.put(p.age.toFloat());b.put((p.id*2.39996).toFloat());b.put(p.effect.toFloat());b.put((p.yaw-aimYaw).toFloat())
+            b.put(c[0]);b.put(c[1]);b.put(c[2]);b.put((p.opacity*(if(p.effect==1).58 else .9)).toFloat())
+            b.put((p.radius*(if(p.effect==2)1+p.age else 1.0)).toFloat())}
         b.position(0);GL.glUseProgram(particleProgram);GL.glEnable(GL.GL_BLEND);GL.glBlendFunc(GL.GL_SRC_ALPHA,GL.GL_ONE_MINUS_SRC_ALPHA);GL.glDepthMask(false)
         GL.glUniformMatrix4fv(GL.glGetUniformLocation(particleProgram,"mvp"),1,false,mvp,0)
         GL.glUniform1f(GL.glGetUniformLocation(particleProgram,"pixels"),height*abs(projection[5])*size)
-        val pos=GL.glGetAttribLocation(particleProgram,"p");val col=GL.glGetAttribLocation(particleProgram,"c");val rad=GL.glGetAttribLocation(particleProgram,"radius")
-        b.position(0);GL.glEnableVertexAttribArray(pos);GL.glVertexAttribPointer(pos,3,GL.GL_FLOAT,false,32,b)
-        b.position(3);GL.glEnableVertexAttribArray(col);GL.glVertexAttribPointer(col,4,GL.GL_FLOAT,false,32,b)
-        b.position(7);GL.glEnableVertexAttribArray(rad);GL.glVertexAttribPointer(rad,1,GL.GL_FLOAT,false,32,b)
+        val origin=GL.glGetAttribLocation(particleProgram,"origin");val motion=GL.glGetAttribLocation(particleProgram,"motion")
+        val dynamics=GL.glGetAttribLocation(particleProgram,"dynamics");val col=GL.glGetAttribLocation(particleProgram,"c");val rad=GL.glGetAttribLocation(particleProgram,"radius")
+        b.position(0);GL.glEnableVertexAttribArray(origin);GL.glVertexAttribPointer(origin,3,GL.GL_FLOAT,false,60,b)
+        b.position(3);GL.glEnableVertexAttribArray(motion);GL.glVertexAttribPointer(motion,3,GL.GL_FLOAT,false,60,b)
+        b.position(6);GL.glEnableVertexAttribArray(dynamics);GL.glVertexAttribPointer(dynamics,4,GL.GL_FLOAT,false,60,b)
+        b.position(10);GL.glEnableVertexAttribArray(col);GL.glVertexAttribPointer(col,4,GL.GL_FLOAT,false,60,b)
+        b.position(14);GL.glEnableVertexAttribArray(rad);GL.glVertexAttribPointer(rad,1,GL.GL_FLOAT,false,60,b)
         GL.glDrawArrays(GL.GL_POINTS,0,simulation.particles.size)
-        GL.glDisableVertexAttribArray(pos);GL.glDisableVertexAttribArray(col);GL.glDisableVertexAttribArray(rad);GL.glDepthMask(true);GL.glDisable(GL.GL_BLEND)
+        GL.glDisableVertexAttribArray(origin);GL.glDisableVertexAttribArray(motion);GL.glDisableVertexAttribArray(dynamics);GL.glDisableVertexAttribArray(col);GL.glDisableVertexAttribArray(rad);GL.glDepthMask(true);GL.glDisable(GL.GL_BLEND)
     }
     override fun onDrawFrame(gl:GL10?){
+        val drawStarted=android.os.SystemClock.elapsedRealtimeNanos()
+        try{drawFrame()}finally{
+            val cost=(android.os.SystemClock.elapsedRealtimeNanos()-drawStarted)/1_000_000.0
+            frameCostMs=if(frameCostMs==0.0)cost else frameCostMs*.9+cost*.1
+            frameIntervalMs=if(frameCostMs>30.0)40L else if(frameCostMs<22.0)33L else frameIntervalMs
+        }
+    }
+    private fun drawFrame(){
         GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
         val s=session ?: return
         if(!running || cameraProgram==0 || meshProgram==0){captureReady=false;return}
@@ -353,7 +399,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
             val model=kind;val now=android.os.SystemClock.elapsedRealtime()
             if(modelKind!=model){bounds=WorldMagicCore.Bounds(model);simulation.clear();lastTick=0}
             if(lastScale!=scale||lastYaw!=yaw){simulation.clear();lastTick=0;lastScale=scale;lastYaw=yaw}
-            if(lastTick==0L||now-lastTick>=38){val dt=if(lastTick==0L)1.0/24 else (now-lastTick)/1000.0;lastTick=now
+            if(lastTick==0L||now-lastTick>=frameIntervalMs-2){val dt=if(lastTick==0L)1.0/25 else (now-lastTick)/1000.0;lastTick=now
                 var ready=true
                 if(faceMode){val f=target.fresh(faceNow);if(f!=null){val p=a.pose.inverse().transformPoint(floatArrayOf(f.wx.toFloat(),f.wy.toFloat(),f.wz.toFloat()));val desired=atan2(-p[2].toDouble(),p[0].toDouble());aimYaw=ARTargetLock.turn(aimYaw,desired,dt);ready=hypot(p[0].toDouble(),p[2].toDouble())>.15&&abs(ARTargetLock.delta(aimYaw,desired))<.30}else ready=false
                     if(!ready){simulation.cancelEmission();touch=false}
