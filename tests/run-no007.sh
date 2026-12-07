@@ -60,3 +60,6 @@ echo "== all No.007 checks done"
 "$D/ar-target-swift"
 "$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/BreathDetector.kt android/app/src/main/java/jp/signlink/blowmagic/WorldMagicCore.kt tests/ARTargetTest.kt -include-runtime -d "$D/ar-target.jar"
 "$JAVA" -jar "$D/ar-target.jar"
+
+# No.012 source contracts; actual camera output and codecs require physical device tests.
+python3 tests/ar_capture_contract.py

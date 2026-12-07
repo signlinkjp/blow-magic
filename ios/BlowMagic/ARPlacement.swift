@@ -10,6 +10,7 @@ struct ARPlacementScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @ObservedObject var capture:Capture
+    @StateObject private var arMedia=MagicMedia()
     @Binding var mic:Bool
     @Binding var sensitivity:Double
     @State private var effect=2
@@ -30,7 +31,7 @@ struct ARPlacementScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if ARWorldTrackingConfiguration.isSupported && allowed {
-                WorldScene(kind:kind, scale:scale, yaw:yaw, reset:reset, effect:effect, input:Double(max(touch ? 0.75:0,capture.power)), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace)
+                WorldScene(media:arMedia,kind:kind, scale:scale, yaw:yaw, reset:reset, effect:effect, input:Double(max(touch ? 0.75:0,capture.power)), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace)
                     .ignoresSafeArea()
                 GeometryReader { geo in
                     ForEach(Array(faceBoxes.enumerated()),id:\.offset){item in
@@ -43,7 +44,7 @@ struct ARPlacementScreen: View {
             }
             VStack(spacing:8) {
                 VStack(spacing:6) {
-                    HStack { Button("〈 通常カメラ") { touch=false; capture.stop(); dismiss() }; Spacer(); Text("AR MAGIC").font(.headline); Button("調整") { settings.toggle() } }
+                    HStack { Button("〈 通常カメラ") { touch=false;arMedia.stop();capture.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button("調整") { settings.toggle() } }
                     Text(status).font(.caption).frame(maxWidth:.infinity)
                 }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14))
                 Spacer(minLength:12)
@@ -67,7 +68,8 @@ struct ARPlacementScreen: View {
                         .background(placed ? (touch ? Color.orange:Color.indigo):Color.gray,in:RoundedRectangle(cornerRadius:12))
                         .gesture(DragGesture(minimumDistance:0).onChanged{_ in if placed && (!faceMode || targetReady) {touch=true}}.onEnded{_ in touch=false})
                         .accessibilityAddTraits(.isButton)
-                    HStack { Button("配置を解除") { touch=false;faceMode=false;reset += 1 }; Spacer(); Text("撮影は通常カメラで").font(.caption2) }
+                    MediaControls(media:arMedia,cameraReady:placed && phase == .active)
+                    HStack { Button("配置を解除") { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text("最大15秒・無音").font(.caption2) }
                 }.padding(12).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
             }.padding(12).buttonStyle(.bordered)
         }.foregroundStyle(.white).preferredColorScheme(.dark)
@@ -77,8 +79,8 @@ struct ARPlacementScreen: View {
                 AVCaptureDevice.requestAccess(for:.video) { ok in DispatchQueue.main.async { allowed=ok } }
             }
         }
-        .onDisappear { touch=false;capture.stop() }
-        .onChange(of:phase) { p in touch=false;if p == .active && ARWorldTrackingConfiguration.isSupported {capture.startAudioOnly()} else {capture.stop()} }
+        .onDisappear { touch=false;arMedia.stop();capture.stop() }
+        .onChange(of:phase) { p in touch=false;if p == .active && ARWorldTrackingConfiguration.isSupported {capture.startAudioOnly()} else {arMedia.stop();capture.stop()} }
         .onChange(of:mic) {capture.setMic($0)}
         .onChange(of:sensitivity) {capture.setSensitivity(Float($0))}
         .onChange(of:placed) {if !$0 {touch=false}}
@@ -88,6 +90,7 @@ struct ARPlacementScreen: View {
 }
 
 private struct WorldScene: UIViewRepresentable {
+    let media:MagicMedia
     let kind:Int
     let scale:Double
     let yaw:Double
@@ -132,7 +135,7 @@ private struct WorldScene: UIViewRepresentable {
     }
     static func dismantleUIView(_ view:ARSCNView,coordinator:Coordinator) {
         view.session.pause(); view.delegate=nil; view.session.delegate=nil
-        coordinator.running=false;coordinator.timer?.invalidate();coordinator.timer=nil;coordinator.suspend()
+        coordinator.parent.media.stop();coordinator.running=false;coordinator.timer?.invalidate();coordinator.timer=nil;coordinator.suspend()
     }
     final class Coordinator:NSObject,ARSCNViewDelegate,ARSessionDelegate {
         var parent:WorldScene
@@ -161,7 +164,7 @@ private struct WorldScene: UIViewRepresentable {
         func startTimer(){timer=Timer.scheduledTimer(withTimeInterval:1.0/24,repeats:true){[weak self] _ in self?.refresh()}}
         func resetTarget(){faceGeneration+=1;target.clear();faces=[];lastFaces = -Double.infinity;simulation.cancelEmission();publishTarget(ready:false)}
         func publishTarget(ready:Bool){let boxes=faces,selected=target.selected;DispatchQueue.main.async{[weak self] in guard let self=self else{return};if self.parent.faceBoxes != boxes {self.parent.faceBoxes=boxes};if self.parent.selectedFace != selected {self.parent.selectedFace=selected};if self.parent.targetReady != ready {self.parent.targetReady=ready}}}
-        func suspend(){if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)}
+        func suspend(){if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)}
         func setPlaced(_ value:Bool){if parent.placed != value {parent.placed=value}}
         func clear(){
             if let anchor=anchor {view?.session.remove(anchor:anchor)}
@@ -172,6 +175,7 @@ private struct WorldScene: UIViewRepresentable {
             guard running, let view=view, let frame=view.session.currentFrame,
                   case .normal=frame.camera.trackingState else {message("空間を認識中です");return}
             let point=gesture.location(in:view)
+            if parent.media.busy && !parent.faceMode {return}
             if parent.faceMode && content != nil {
                 let now=ProcessInfo.processInfo.systemUptime
                 guard now-lastFaces<=0.5,view.bounds.width>0,view.bounds.height>0 else{resetTarget();message("顔を認識中です");return}
@@ -267,6 +271,11 @@ private struct WorldScene: UIViewRepresentable {
                 node.position=SCNVector3(Float(v.x),Float(v.y),Float(v.z))
                 node.scale=SCNVector3(radius*(p.effect==0 ? 2.4:1),radius,radius)
                 node.opacity=CGFloat(p.opacity*(p.effect==1 ? 0.58:0.9))
+            }
+            // ARSCNView only: SwiftUI controls and face boxes are separate siblings.
+            if let view=view,frame.timestamp>0,parent.media.wantsFrame(now),view.bounds.width>0,view.bounds.height>0 {
+                let image=view.snapshot()
+                parent.media.ingestComposite(image,viewSize:view.bounds.size,now:now)
             }
         }
         func session(_ session:ARSession,didFailWithError error:Error){message("ARを開始できません。通常カメラに戻ってください");DispatchQueue.main.async{[weak self] in self?.running=false;self?.suspend()}}

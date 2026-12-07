@@ -238,6 +238,23 @@ final class MagicMedia: ObservableObject {
             camera.draw(in:CGRect(x:(viewSize.width-w)/2*sx,y:(viewSize.height-h)/2*sy,width:w*sx,height:h*sy))
             overlay.draw(in:CGRect(origin:.zero,size:size))
         }
+        acceptImage(image,size:size,now:now)
+    }
+    // AR renders camera + virtual objects in one view. No interface or microphone track.
+    func ingestComposite(_ image:UIImage,viewSize:CGSize,now:TimeInterval) {
+        guard wantsFrame(now),viewSize.width>0,viewSize.height>0,image.size.width>0,image.size.height>0 else{return}
+        let size:CGSize
+        if recording && writer != nil {size=dimensions} else {
+            guard let (w,h)=MediaMath.dimensions(width:Double(viewSize.width),height:Double(viewSize.height),video:!photo) else{return}
+            size=CGSize(width:w,height:h)
+        }
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
+        let scaled=UIGraphicsImageRenderer(size:size,format:format).image{_ in
+            UIColor.black.setFill();UIRectFill(CGRect(origin:.zero,size:size));image.draw(in:CGRect(origin:.zero,size:size))
+        }
+        acceptImage(scaled,size:size,now:now)
+    }
+    private func acceptImage(_ image:UIImage,size:CGSize,now:TimeInterval) {
         if photo {photo=false; savePhoto(image); return}
         guard recording else{return}; last=now
         do {
