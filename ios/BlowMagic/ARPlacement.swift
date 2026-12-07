@@ -117,7 +117,7 @@ private struct WorldScene: UIViewRepresentable {
         view.session.delegate=context.coordinator
         view.addGestureRecognizer(UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.place(_:))))
         context.coordinator.view=view
-        view.preferredFramesPerSecond=30
+        view.preferredFramesPerSecond=60
         return view
     }
     func updateUIView(_ view:ARSCNView,context:Context) {
@@ -152,6 +152,8 @@ private struct WorldScene: UIViewRepresentable {
         var timer:Timer?
         var frameInterval=1.0/25
         var frameCost=0.0
+        var lastCameraTimestamp=0.0
+        var cameraPeriod=0.0
         var simulation=WorldMagicCore()
         var bounds=WorldMagicCore.Bounds(kind:1)
         var meshNode:SCNNode?
@@ -176,8 +178,13 @@ private struct WorldScene: UIViewRepresentable {
             let cost=ProcessInfo.processInfo.systemUptime-started
             frameCost=frameCost==0 ? cost : frameCost*0.9+cost*0.1
             let thermal=ProcessInfo.processInfo.thermalState
-            let desired=thermal == .serious || thermal == .critical || frameCost>0.030 ? 1.0/25 : (frameCost<0.022 ? 1.0/30 : frameInterval)
-            if abs(desired-frameInterval)>0.001 {frameInterval=desired;stopTimer();startTimer()}
+            let idle=simulation.power<0.025 && simulation.particles.isEmpty && !parent.touch && !parent.faceMode && !parent.media.recording
+            let desired=ARRenderCadence.interval(cost:frameCost,cameraPeriod:cameraPeriod,thermalLimited:thermal == .serious || thermal == .critical,idle:idle)
+            if abs(desired-frameInterval)>0.001 {
+                frameInterval=desired
+                view?.preferredFramesPerSecond=Int((1.0/desired).rounded())
+                stopTimer();startTimer()
+            }
         }
         func stopTimer(){timer?.invalidate();timer=nil}
         func resetTarget(){faceGeneration+=1;target.clear();faces=[];lastFaces = -Double.infinity;simulation.cancelEmission();publishTarget(ready:false)}
@@ -248,6 +255,10 @@ private struct WorldScene: UIViewRepresentable {
             guard running,let content=content,let frame=view?.session.currentFrame,case .normal=frame.camera.trackingState else {suspend();return}
             let frameStart=ProcessInfo.processInfo.systemUptime
             defer {updateFrameBudget(frameStart)}
+            if frame.timestamp>0,frame.timestamp != lastCameraTimestamp {
+                if lastCameraTimestamp>0 {cameraPeriod=frame.timestamp-lastCameraTimestamp}
+                lastCameraTimestamp=frame.timestamp
+            }
             suspended=false;content.isHidden=false;setPlaced(true)
             let now=ProcessInfo.processInfo.systemUptime,dt=lastTick==0 ? 1.0/24:now-lastTick;lastTick=now
             if renderedKind != parent.kind {
@@ -313,16 +324,26 @@ private struct WorldScene: UIViewRepresentable {
         private static let meshMaterial:SCNMaterial={let m=SCNMaterial();m.diffuse.contents=UIColor.white;m.isDoubleSided=true;m.lightingModel = .lambert;return m}()
         static func model(_ kind:Int,time:Double,power:Double,afterglow:Double,bounds:WorldMagicCore.Bounds)->SCNNode {
             let faces=CreatureMesh.pose(kind:kind,time:time)+CreatureMesh.mouth(kind,time:time,power:power,afterglow:afterglow)+CreatureMesh.eyelids(kind,time:time)
-            let points=faces.flatMap{ face in [face.a,face.b,face.c].map{bounds.local(CreatureMesh.transform(kind,$0,face.part,face.jaw,time,power,afterglow))}}
-            guard !points.isEmpty else{return SCNNode()}
-            let vertices=points.map{SCNVector3(Float($0.x),Float($0.y),Float($0.z))}
-            var rgba=[Float]();rgba.reserveCapacity(vertices.count*4);var normals=[SCNVector3]();normals.reserveCapacity(vertices.count)
-            for (i,face) in faces.enumerated(){
-                let a=vertices[i*3],b=vertices[i*3+1],c=vertices[i*3+2]
+            guard !faces.isEmpty else{return SCNNode()}
+            var vertices=[SCNVector3]();vertices.reserveCapacity(faces.count*3)
+            var rgba=[Float]();rgba.reserveCapacity(faces.count*12)
+            var normals=[SCNVector3]();normals.reserveCapacity(faces.count*3)
+            for face in faces {
+                let a0=bounds.local(CreatureMesh.transform(kind,face.a,face.part,face.jaw,time,power,afterglow))
+                let b0=bounds.local(CreatureMesh.transform(kind,face.b,face.part,face.jaw,time,power,afterglow))
+                let c0=bounds.local(CreatureMesh.transform(kind,face.c,face.part,face.jaw,time,power,afterglow))
+                let a=SCNVector3(Float(a0.x),Float(a0.y),Float(a0.z))
+                let b=SCNVector3(Float(b0.x),Float(b0.y),Float(b0.z))
+                let c=SCNVector3(Float(c0.x),Float(c0.y),Float(c0.z))
+                vertices.append(a);vertices.append(b);vertices.append(c)
                 let u=SCNVector3(b.x-a.x,b.y-a.y,b.z-a.z),v=SCNVector3(c.x-a.x,c.y-a.y,c.z-a.z)
                 let x=u.y*v.z-u.z*v.y,y=u.z*v.x-u.x*v.z,z=u.x*v.y-u.y*v.x
                 let length=max(Float(0.00001),sqrt(x*x+y*y+z*z))
-                for _ in 0..<3 { normals.append(SCNVector3(x/length,y/length,z/length));rgba += [Float((face.color>>16)&255)/255,Float((face.color>>8)&255)/255,Float(face.color&255)/255,1] }
+                let normal=SCNVector3(x/length,y/length,z/length)
+                let red=Float((face.color>>16)&255)/255
+                let green=Float((face.color>>8)&255)/255
+                let blue=Float(face.color&255)/255
+                for _ in 0..<3 { normals.append(normal);rgba.append(red);rgba.append(green);rgba.append(blue);rgba.append(1) }
             }
             let color=rgba.withUnsafeBufferPointer{ Data(buffer:$0) }
             let colors=SCNGeometrySource(data:color,semantic:.color,vectorCount:vertices.count,usesFloatComponents:true,componentsPerVector:4,bytesPerComponent:4,dataOffset:0,dataStride:16)
