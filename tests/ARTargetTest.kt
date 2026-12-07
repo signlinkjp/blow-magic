@@ -15,7 +15,7 @@ fun main(){
  t.update(listOf(face(.28),face(.32)),3.1);verify(t.selected==null,"ambiguity")
  verify(abs(ARTargetLock.delta(3.13,-3.13))<.03,"wrap")
  verify(abs(ARTargetLock.turn(0.0,2.0,.04)-.128)<.00001,"turn cap")
- val p=WorldMagicCore.Particle(1,2,CreatureMesh.V(1.0,0.0,0.0),1.0,0.0,0.0,2.0,.1,1.0,0.0)
+ val p=WorldMagicCore.Particle(1,3,CreatureMesh.V(1.0,0.0,0.0),1.0,0.0,0.0,2.0,.1,1.0,0.0)
  val q=p.relativeTo(PI/2);verify(abs(q.x)<.00001&&abs(q.z-2)<.00001,"anchor-stable particle")
  val origin=CreatureMesh.V(0.0,0.0,0.0)
  fun particle(effect:Int)=WorldMagicCore.Particle(3,effect,origin,1.0,0.0,0.0,2.0,.1,.5)
