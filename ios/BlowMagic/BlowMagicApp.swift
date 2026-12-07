@@ -34,7 +34,7 @@ struct MagicHome:View {
                     Text(tr("✦  息で、世界に魔法を。")).font(.subheadline.bold()).foregroundStyle(.mint)
                     Text("BLOW\nMAGIC!!").font(.system(size:52,weight:.black,design:.rounded)).minimumScaleFactor(0.6).accessibilityLabel("BLOW MAGIC")
                     Text(tr("いつもの景色が、魔法の世界に。")).font(.headline)
-                    Text(MagicEditionAccess.debug && previewPro ? tr("開発用PROプレビュー"):tr("無料版")).font(.caption.bold()).foregroundStyle(.mint)
+                    Text(MagicEditionAccess.debug && previewPro || MagicEditionAccess.internalBuild ? tr("開発用PROプレビュー"):tr("無料版")).font(.caption.bold()).foregroundStyle(.mint)
                 }
                 mode("LIVE MAGIC",detail:tr("通常カメラ • 自撮り・相手の顔・6種類の魔法"),icon:"camera.fill",color:.teal){route = .live}
                 if ARWorldTrackingConfiguration.isSupported {
