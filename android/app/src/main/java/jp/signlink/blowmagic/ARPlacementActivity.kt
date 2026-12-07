@@ -58,6 +58,7 @@ class ARPlacementActivity : ComponentActivity() {
     private lateinit var sfx:MagicAudio
     private val audio=WorldBreath{::sfx.isInitialized && sfx.blocksMic()}
     private val handler=Handler(Looper.getMainLooper())
+    private val renderTick=object:Runnable{override fun run(){if(!resumed)return;surface.requestRender();handler.postDelayed(this,33)}}
     private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=if(sfx.blocksMic())0f else audio.power;sfx.update(renderer.effect,renderer.kind,renderer.soundPower,renderer.touch,renderer.captureReady&&(!renderer.faceMode||renderer.targetReady));meter.progress=(max(renderer.micPower,if(renderer.touch) .75f else 0f)*100).toInt();micStatus.text=if(micEnabled)audio.status else tr("息検知 OFF");targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;cast.text=if(!renderer.placed)tr("床をタップして配置") else if(renderer.faceMode&&!renderer.targetReady)tr("顔をタップして選択") else tr("魔法を放つ（長押し）");faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +74,7 @@ class ARPlacementActivity : ComponentActivity() {
         status=TextView(this).apply { text=tr("床にカメラを向け、ゆっくり動かしてタップ");setTextColor(Color.WHITE) }
         renderer=WorldRenderer({msg->runOnUiThread{status.text=msg}},{windowManager.defaultDisplay.rotation})
         surface.setRenderer(renderer)
+        surface.renderMode=GLSurfaceView.RENDERMODE_WHEN_DIRTY
         surface.setOnTouchListener { _,e-> if(e.actionMasked==MotionEvent.ACTION_UP){renderer.tap.set(Pair(e.x,e.y));surface.performClick()};true }
         root.addView(surface,FrameLayout.LayoutParams(-1,-1))
         faceOverlay=FaceOverlay(this);root.addView(faceOverlay,FrameLayout.LayoutParams(-1,-1))
@@ -157,17 +159,17 @@ class ARPlacementActivity : ComponentActivity() {
             val s=session ?: return
             s.resume();renderer.session=s;renderer.running=true;surface.onResume();resumed=true;sfx.start(micEnabled);media.resume()
             if(micEnabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else if(micEnabled)audio.status=tr("マイク許可なし・タッチ操作")
-            handler.removeCallbacks(refresh);handler.post(refresh)
+            handler.removeCallbacks(refresh);handler.post(refresh);handler.removeCallbacks(renderTick);handler.post(renderTick)
         }catch(e:Exception){status.text=tr("ARを開始できません。通常カメラに戻ってください")+" ("+e.javaClass.simpleName+")"}
     }
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus&&::renderer.isInitialized){renderer.touch=false;renderer.micPower=0f;sfx.cancelCast()}}
     override fun onPause(){
-        sfx.pause();media.pause();renderer.captureReady=false;renderer.running=false;renderer.resetTargetRequested=true;renderer.touch=false;renderer.micPower=0f;handler.removeCallbacks(refresh);audio.stop()
+        sfx.pause();media.pause();renderer.captureReady=false;renderer.running=false;renderer.resetTargetRequested=true;renderer.touch=false;renderer.micPower=0f;handler.removeCallbacks(refresh);handler.removeCallbacks(renderTick);audio.stop()
         if(resumed){surface.onPause();session?.pause();resumed=false}
         super.onPause()
     }
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==41&&resumed&&micEnabled&&grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)audio.start()}
-    override fun onDestroy(){handler.removeCallbacks(refresh);sfx.release();media.close();audio.stop();renderer.running=false;renderer.session=null;renderer.closeFaces();session?.close();session=null;super.onDestroy()}
+    override fun onDestroy(){handler.removeCallbacks(refresh);handler.removeCallbacks(renderTick);sfx.release();media.close();audio.stop();renderer.running=false;renderer.session=null;renderer.closeFaces();session?.close();session=null;super.onDestroy()}
 }
 private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLSurfaceView.Renderer{
     @Volatile var session:Session?=null
@@ -213,6 +215,9 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
     private fun buffer(a:FloatArray):FloatBuffer=ByteBuffer.allocateDirect(a.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply{put(a);position(0)}
     private val quad=buffer(floatArrayOf(-1f,-1f,1f,-1f,-1f,1f,1f,1f))
     private val uv=buffer(FloatArray(8))
+    private val particleBuffer=buffer(FloatArray(96*8))
+    private var meshScratch=FloatArray(0)
+    private val modelMatrix=FloatArray(16);private val viewMatrix=FloatArray(16);private val projectionMatrix=FloatArray(16);private val viewModelMatrix=FloatArray(16);private val mvpMatrix=FloatArray(16)
     private fun program(vertex:String,fragment:String):Int{
         fun shader(type:Int,source:String):Int{
             val s=GL.glCreateShader(type);GL.glShaderSource(s,source);GL.glCompileShader(s)
@@ -292,7 +297,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
         val faces=CreatureMesh.pose(model,t)+CreatureMesh.mouth(model,t,p,glow)+CreatureMesh.eyelids(model,t)
         val points=faces.flatMap{f->listOf(f.a,f.b,f.c).map{bounds.local(CreatureMesh.transform(model,it,f.part,f.jaw,t,p,glow))}}
         if(points.isEmpty()){count=0;return}
-        val a=FloatArray(points.size*6);var j=0
+        val needed=points.size*6;if(meshScratch.size<needed)meshScratch=FloatArray(needed);val a=meshScratch;var j=0
         faces.forEachIndexed{i,f->
             val p=points[i*3];val q=points[i*3+1];val r=points[i*3+2]
             val ux=q.x-p.x;val uy=q.y-p.y;val uz=q.z-p.z;val vx=r.x-p.x;val vy=r.y-p.y;val vz=r.z-p.z
@@ -301,16 +306,16 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
             for(v in listOf(p,q,r)){a[j++]=v.x.toFloat();a[j++]=v.y.toFloat();a[j++]=v.z.toFloat();a[j++]=((f.color shr 16) and 255)/255f*shade;a[j++]=((f.color shr 8) and 255)/255f*shade;a[j++]=(f.color and 255)/255f*shade}
         }
         val existing=vertices
-        vertices=if(existing!=null&&existing.capacity()>=a.size){existing.clear();existing.put(a);existing.position(0);existing}else buffer(a)
+        vertices=if(existing!=null&&existing.capacity()>=needed){existing.clear();existing.put(a,0,needed);existing.position(0);existing}else buffer(a)
         count=points.size;modelKind=model
     }
     private fun clearSimulation(){captureReady=false;soundPower=0f;simulation.clear();lastTick=0;placed=false;touch=false}
     private fun drawParticles(mvp:FloatArray,projection:FloatArray,size:Float){
         if(simulation.particles.isEmpty()||particleProgram==0)return
-        val a=FloatArray(simulation.particles.size*8);var i=0
+        val b=particleBuffer;b.clear()
         for(p in simulation.particles){val v=p.relativeTo(aimYaw);val c=WorldMagicCore.color(p.effect)
-            a[i++]=v.x.toFloat();a[i++]=v.y.toFloat();a[i++]=v.z.toFloat();a[i++]=c[0];a[i++]=c[1];a[i++]=c[2];a[i++]=(p.opacity*(if(p.effect==1).58 else .9)).toFloat();a[i++]=(p.radius*(if(p.effect==2)1+p.age else 1.0)).toFloat()}
-        val b=buffer(a);GL.glUseProgram(particleProgram);GL.glEnable(GL.GL_BLEND);GL.glBlendFunc(GL.GL_SRC_ALPHA,GL.GL_ONE_MINUS_SRC_ALPHA);GL.glDepthMask(false)
+            b.put(v.x.toFloat());b.put(v.y.toFloat());b.put(v.z.toFloat());b.put(c[0]);b.put(c[1]);b.put(c[2]);b.put((p.opacity*(if(p.effect==1).58 else .9)).toFloat());b.put((p.radius*(if(p.effect==2)1+p.age else 1.0)).toFloat())}
+        b.position(0);GL.glUseProgram(particleProgram);GL.glEnable(GL.GL_BLEND);GL.glBlendFunc(GL.GL_SRC_ALPHA,GL.GL_ONE_MINUS_SRC_ALPHA);GL.glDepthMask(false)
         GL.glUniformMatrix4fv(GL.glGetUniformLocation(particleProgram,"mvp"),1,false,mvp,0)
         GL.glUniform1f(GL.glGetUniformLocation(particleProgram,"pixels"),height*abs(projection[5])*size)
         val pos=GL.glGetAttribLocation(particleProgram,"p");val col=GL.glGetAttribLocation(particleProgram,"c");val rad=GL.glGetAttribLocation(particleProgram,"radius")
@@ -348,14 +353,14 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
             val model=kind;val now=android.os.SystemClock.elapsedRealtime()
             if(modelKind!=model){bounds=WorldMagicCore.Bounds(model);simulation.clear();lastTick=0}
             if(lastScale!=scale||lastYaw!=yaw){simulation.clear();lastTick=0;lastScale=scale;lastYaw=yaw}
-            if(lastTick==0L||now-lastTick>=40){val dt=if(lastTick==0L)1.0/24 else (now-lastTick)/1000.0;lastTick=now
+            if(lastTick==0L||now-lastTick>=30){val dt=if(lastTick==0L)1.0/24 else (now-lastTick)/1000.0;lastTick=now
                 var ready=true
                 if(faceMode){val f=target.fresh(faceNow);if(f!=null){val p=a.pose.inverse().transformPoint(floatArrayOf(f.wx.toFloat(),f.wy.toFloat(),f.wz.toFloat()));val desired=atan2(-p[2].toDouble(),p[0].toDouble());aimYaw=ARTargetLock.turn(aimYaw,desired,dt);ready=hypot(p[0].toDouble(),p[2].toDouble())>.15&&abs(ARTargetLock.delta(aimYaw,desired))<.30}else ready=false
                     if(!ready){simulation.cancelEmission();touch=false}
                 }else aimYaw=yaw.toDouble()*PI/180
                 targetReady=ready;simulation.step(dt,if(ready)max(micPower,if(touch).75f else 0f).toDouble() else 0.0,model,effect,bounds,true,aimYaw);soundPower=if(ready)simulation.power.toFloat() else 0f;mesh(model)}
             val b=vertices ?: run{captureReady=false;return};if(count==0){captureReady=false;return}
-            val m=FloatArray(16);val v=FloatArray(16);val p=FloatArray(16);val vm=FloatArray(16);val mvp=FloatArray(16)
+            val m=modelMatrix;val v=viewMatrix;val p=projectionMatrix;val vm=viewModelMatrix;val mvp=mvpMatrix
             a.pose.toMatrix(m,0);Matrix.rotateM(m,0,(aimYaw*180/PI).toFloat(),0f,1f,0f)
             val size=.45f*scale;Matrix.scaleM(m,0,size,size,size)
             frame.camera.getViewMatrix(v,0);frame.camera.getProjectionMatrix(p,0,.05f,100f)

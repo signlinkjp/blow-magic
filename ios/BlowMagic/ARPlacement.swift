@@ -117,7 +117,7 @@ private struct WorldScene: UIViewRepresentable {
         view.session.delegate=context.coordinator
         view.addGestureRecognizer(UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.place(_:))))
         context.coordinator.view=view
-        context.coordinator.startTimer()
+        view.preferredFramesPerSecond=30
         return view
     }
     func updateUIView(_ view:ARSCNView,context:Context) {
@@ -131,8 +131,9 @@ private struct WorldScene: UIViewRepresentable {
             config.isLightEstimationEnabled=true
             view.session.run(config)
             c.running=true
+            if c.content != nil {c.startTimer()}
         } else if !active && c.running {
-            view.session.pause(); c.running=false;c.suspend()
+            view.session.pause(); c.running=false;c.stopTimer();c.suspend()
         }
         if reset != c.lastReset { c.clear(); c.lastReset=reset }
     }
@@ -153,6 +154,8 @@ private struct WorldScene: UIViewRepresentable {
         var bounds=WorldMagicCore.Bounds(kind:1)
         var meshNode:SCNNode?
         var particleNodes:[Int:SCNNode]=[:]
+        var particleShapes:[Int:SCNGeometry]=[:]
+        var suspended=true
         var lastTick=0.0
         var lastScale=1.0,lastYaw=0.0
         var aimYaw=0.0
@@ -164,12 +167,14 @@ private struct WorldScene: UIViewRepresentable {
         let faceQueue=DispatchQueue(label:"magic.ar.faces",qos:.userInitiated)
         init(_ parent:WorldScene){self.parent=parent}
         func message(_ value:String){DispatchQueue.main.async { [weak self] in self?.parent.status=value }}
-        func startTimer(){timer=Timer.scheduledTimer(withTimeInterval:1.0/24,repeats:true){[weak self] _ in self?.refresh()}}
+        func startTimer(){guard running,content != nil,timer==nil else{return};timer=Timer.scheduledTimer(withTimeInterval:1.0/24,repeats:true){[weak self] _ in self?.refresh()}}
+        func stopTimer(){timer?.invalidate();timer=nil}
         func resetTarget(){faceGeneration+=1;target.clear();faces=[];lastFaces = -Double.infinity;simulation.cancelEmission();publishTarget(ready:false)}
         func publishTarget(ready:Bool){let boxes=faces,selected=target.selected;DispatchQueue.main.async{[weak self] in guard let self=self else{return};if self.parent.faceBoxes != boxes {self.parent.faceBoxes=boxes};if self.parent.selectedFace != selected {self.parent.selectedFace=selected};if self.parent.targetReady != ready {self.parent.targetReady=ready}}}
-        func suspend(){parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)}
+        func suspend(){guard !suspended || parent.media.recording || parent.placed else{return};suspended=true;parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)}
         func setPlaced(_ value:Bool){if parent.placed != value {parent.placed=value}}
         func clear(){
+            stopTimer()
             if let anchor=anchor {view?.session.remove(anchor:anchor)}
             suspend();content?.removeFromParentNode(); content=nil; anchor=nil; renderedKind=0;meshNode=nil
             message(tr("床にカメラを向け、ゆっくり動かしてタップ"))
@@ -197,7 +202,7 @@ private struct WorldScene: UIViewRepresentable {
         func renderer(_ renderer:SCNSceneRenderer,didAdd node:SCNNode,for anchor:ARAnchor){
             DispatchQueue.main.async { [weak self, weak node] in
                 guard let self=self, let node=node, self.anchor?.identifier==anchor.identifier else{return}
-                let content=SCNNode();node.addChildNode(content);self.content=content;self.refresh()
+                let content=SCNNode();node.addChildNode(content);self.content=content;self.startTimer();self.refresh()
             }
         }
         func scanFaces(_ frame:ARFrame,view:ARSCNView,now:Double){
@@ -230,7 +235,7 @@ private struct WorldScene: UIViewRepresentable {
         }
         func refresh(){
             guard running,let content=content,let frame=view?.session.currentFrame,case .normal=frame.camera.trackingState else {suspend();return}
-            content.isHidden=false;setPlaced(true)
+            suspended=false;content.isHidden=false;setPlaced(true)
             let now=ProcessInfo.processInfo.systemUptime,dt=lastTick==0 ? 1.0/24:now-lastTick;lastTick=now
             if renderedKind != parent.kind {
                 content.childNodes.forEach{$0.removeFromParentNode()};particleNodes.removeAll()
@@ -265,11 +270,15 @@ private struct WorldScene: UIViewRepresentable {
             for p in simulation.particles {
                 let node:SCNNode
                 if let old=particleNodes[p.id] {node=old} else {
-                    let shape=SCNSphere(radius:1);shape.segmentCount=8
-                    let mat=SCNMaterial(),rgb=WorldMagicCore.color(p.effect)
-                    let color=UIColor(red:rgb.0,green:rgb.1,blue:rgb.2,alpha:1)
-                    mat.diffuse.contents=color;mat.emission.contents=color;mat.lightingModel = .constant;mat.writesToDepthBuffer=false
-                    shape.materials=[mat];node=SCNNode(geometry:shape);content.addChildNode(node);particleNodes[p.id]=node
+                    let shape:SCNGeometry
+                    if let cached=particleShapes[p.effect]{shape=cached}else{
+                        let sphere=SCNSphere(radius:1);sphere.segmentCount=8
+                        let mat=SCNMaterial(),rgb=WorldMagicCore.color(p.effect)
+                        let color=UIColor(red:rgb.0,green:rgb.1,blue:rgb.2,alpha:1)
+                        mat.diffuse.contents=color;mat.emission.contents=color;mat.lightingModel = .constant;mat.writesToDepthBuffer=false
+                        sphere.materials=[mat];particleShapes[p.effect]=sphere;shape=sphere
+                    }
+                    node=SCNNode(geometry:shape);content.addChildNode(node);particleNodes[p.id]=node
                 }
                 let v=p.position(relativeTo:aimYaw), radius=Float(p.radius*(p.effect==2 ? 1+p.age:1))
                 node.position=SCNVector3(Float(v.x),Float(v.y),Float(v.z))
@@ -282,15 +291,16 @@ private struct WorldScene: UIViewRepresentable {
                 parent.media.ingestComposite(image,viewSize:view.bounds.size,now:now)
             }
         }
-        func session(_ session:ARSession,didFailWithError error:Error){message(tr("ARを開始できません。通常カメラに戻ってください"));DispatchQueue.main.async{[weak self] in self?.running=false;self?.suspend()}}
+        func session(_ session:ARSession,didFailWithError error:Error){message(tr("ARを開始できません。通常カメラに戻ってください"));DispatchQueue.main.async{[weak self] in self?.running=false;self?.stopTimer();self?.suspend()}}
         func sessionWasInterrupted(_ session:ARSession){message(tr("ARが中断されました"));DispatchQueue.main.async{[weak self] in self?.resetTarget();self?.suspend()}}
         func sessionInterruptionEnded(_ session:ARSession){message(tr("床を再認識して配置してください"));DispatchQueue.main.async{[weak self] in self?.clear()}}
+        private static let meshMaterial:SCNMaterial={let m=SCNMaterial();m.diffuse.contents=UIColor.white;m.isDoubleSided=true;m.lightingModel = .lambert;return m}()
         static func model(_ kind:Int,time:Double,power:Double,afterglow:Double,bounds:WorldMagicCore.Bounds)->SCNNode {
             let faces=CreatureMesh.pose(kind:kind,time:time)+CreatureMesh.mouth(kind,time:time,power:power,afterglow:afterglow)+CreatureMesh.eyelids(kind,time:time)
             let points=faces.flatMap{ face in [face.a,face.b,face.c].map{bounds.local(CreatureMesh.transform(kind,$0,face.part,face.jaw,time,power,afterglow))}}
             guard !points.isEmpty else{return SCNNode()}
             let vertices=points.map{SCNVector3(Float($0.x),Float($0.y),Float($0.z))}
-            var rgba=[Float]();var normals=[SCNVector3]()
+            var rgba=[Float]();rgba.reserveCapacity(vertices.count*4);var normals=[SCNVector3]();normals.reserveCapacity(vertices.count)
             for (i,face) in faces.enumerated(){
                 let a=vertices[i*3],b=vertices[i*3+1],c=vertices[i*3+2]
                 let u=SCNVector3(b.x-a.x,b.y-a.y,b.z-a.z),v=SCNVector3(c.x-a.x,c.y-a.y,c.z-a.z)
@@ -304,8 +314,7 @@ private struct WorldScene: UIViewRepresentable {
             let indexData=indices.withUnsafeBufferPointer{Data(buffer:$0)}
             let element=SCNGeometryElement(data:indexData,primitiveType:.triangles,primitiveCount:faces.count,bytesPerIndex:4)
             let geometry=SCNGeometry(sources:[SCNGeometrySource(vertices:vertices),SCNGeometrySource(normals:normals),colors],elements:[element])
-            let material=SCNMaterial();material.diffuse.contents=UIColor.white;material.isDoubleSided=true;material.lightingModel = .lambert
-            geometry.materials=[material]
+            geometry.materials=[meshMaterial]
             return SCNNode(geometry:geometry)
         }
     }

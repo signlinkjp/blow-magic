@@ -26,6 +26,7 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     }
     private let cameraQueue = DispatchQueue(label:"magic.camera")
     private let audioQueue = DispatchQueue(label:"magic.audio")
+    private let audioSlot=DispatchSemaphore(value:1)
     private let engine = AVAudioEngine()
     private var tapInstalled = false
     private var detector = EnhancedBreathDetector()
@@ -163,11 +164,13 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
                         self.detector.reset()
                         node.installTap(onBus:0, bufferSize:1024, format:format) { [weak self] buffer,_ in
                             guard let self, let data = buffer.floatChannelData?[0] else { return }
+                            guard self.audioSlot.wait(timeout:.now()) == .success else{return}
                             let pcm = Array(UnsafeBufferPointer(start:data,count:Int(buffer.frameLength)))
                             self.audioQueue.async {
+                                defer{self.audioSlot.signal()}
                                 guard self.engine.isRunning else { return }
                                 let p = self.detector.process(pcm, sensitivity:self.sensitivity,sampleRate:format.sampleRate,suppressed:self.sfx.blocksMic())
-                                DispatchQueue.main.async { if self.active && self.micEnabled && self.generation == token { self.power = self.sfx.blocksMic() ? 0:p } }
+                                DispatchQueue.main.async { if self.active && self.micEnabled && self.generation == token { let next:Float=self.sfx.blocksMic() ? 0:p;if next==0 ? self.power != 0:abs(next-self.power)>=0.005 {self.power=next} } }
                             }
                         }
                         self.tapInstalled = true; self.engine.prepare(); try self.engine.start()
@@ -225,7 +228,7 @@ final class MagicMedia: ObservableObject {
     private let ci=CIContext()
     func requestPhoto() { guard !busy else{return}; photo=true;onSound?("ui_shutter"); photoToken+=1; let token=photoToken; busy=true; status=tr("写真を準備中"); DispatchQueue.main.asyncAfter(deadline:.now()+2) { if self.photo && self.photoToken==token {self.photo=false; self.busy=false; self.status=tr("カメラ映像を取得できません")} } }
     func start() { guard !busy,MagicEditionAccess.video else{return}; recording=true; onSound?("rec_start");busy=true; started=ProcessInfo.processInfo.systemUptime; last=0; count=0; status=tr("● 録画中（最大15秒・無音）"); DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} } }
-    func wantsFrame(_ now:TimeInterval)->Bool { photo || (recording && now-last>=1.0/15.0) }
+    func wantsFrame(_ now:TimeInterval)->Bool { photo || (recording && now-last>=1.0/15.0 && (input?.isReadyForMoreMediaData ?? true)) }
     func ingest(camera:UIImage, overlay:UIImage, viewSize:CGSize, now:TimeInterval) {
         guard wantsFrame(now),viewSize.width>0,viewSize.height>0 else{return}
         let size:CGSize

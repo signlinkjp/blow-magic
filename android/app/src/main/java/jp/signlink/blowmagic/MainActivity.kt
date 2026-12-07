@@ -166,12 +166,15 @@ class MainActivity : ComponentActivity() {
 
 private class MagicView(context:android.content.Context):View(context){
     var onCastFrame:((Int,Int,Float)->Unit)?=null
-    var effect=1; var power=0f; var autoTrack=true; var onManualOrigin:(()->Unit)?=null; var onFaceSelected:(()->Unit)?=null
+    var effect=1; var power=0f
+        set(value){val wake=field<=.025f && value>.025f;field=value;if(wake&&running)invalidate()}
+    var autoTrack=true; var onManualOrigin:(()->Unit)?=null; var onFaceSelected:(()->Unit)?=null
     var selectedFaceId:Int?=null; var selectedX=0f; var selectedY=0f
     private var faceBoxes:List<Rect> = emptyList()
     private var selectingFace=false
     fun updateFaces(boxes:List<Rect>){faceBoxes=boxes}
     private var running=false; private var ox=0.5f; private var oy=0.32f; private var front=false; private var creature=0; private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trianglePath=Path()
     private var mouth:PointF?=null; private var mouthTime=0L; private var last=0L
     private var afterglow=0f; private var lastShot=-10.0
     private data class Particle(val kind:Int,var x:Float,var y:Float,val vx:Float,val vy:Float,val radius:Float,var age:Float,val ttl:Float,val spin:Float,val flight:Float?=null,val seed:Float=0f)
@@ -186,7 +189,7 @@ private class MagicView(context:android.content.Context):View(context){
     override fun performClick():Boolean{super.performClick(); return true}
     private fun rand(a:Float,b:Float)=a+rng.nextFloat()*(b-a)
     fun snapshot(c:Canvas){if(running)drawScene(c,false)}
-    override fun onDraw(c:Canvas){super.onDraw(c);if(running){drawScene(c,true);onCastFrame?.invoke(effect,creature,power);postInvalidateDelayed(33)}}
+    override fun onDraw(c:Canvas){super.onDraw(c);if(running){drawScene(c,true);onCastFrame?.invoke(effect,creature,power);postInvalidateDelayed(if(power>.025f||items.isNotEmpty()||creature!=0)33L else 100L)}}
     private fun drawScene(c:Canvas,advance:Boolean){
         val now=if(advance || last==0L)android.os.SystemClock.elapsedRealtime() else last; val dt=if(!advance || last==0L)0f else ((now-last)/1000f).coerceIn(0f,.05f); if(advance)last=now
         val d=resources.displayMetrics.density; val it=items.iterator()
@@ -199,7 +202,7 @@ private class MagicView(context:android.content.Context):View(context){
         afterglow=(1.0-(shotTime-lastShot)/1.1).coerceIn(0.0,1.0).toFloat()
         var sx=if(front)tx else width*.5f;var sy=if(front)ty else height*.60f
         if(creature!=0){paint.shader=RadialGradient(cx,cy+scale*.99f,scale*.9f,intArrayOf(0x55000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP);paint.style=Paint.Style.FILL;c.drawOval(cx-scale*.9f,cy+scale*.85f,cx+scale*.9f,cy+scale*1.13f,paint);paint.shader=null;val muzzle=CreatureMesh.muzzle(kind=creature,flip=flip,time=time,power=power.toDouble(),afterglow=afterglow.toDouble());sx=cx+muzzle.x.toFloat()*scale;sy=cy+muzzle.y.toFloat()*scale
-            for(face in CreatureMesh.frame(creature,flip,time,power.toDouble(),afterglow.toDouble(),true)){paint.shader=null;paint.style=Paint.Style.FILL;paint.color=0xff000000.toInt() or MediaMath.litColor(face.color,face.shade,power.toDouble(),effect==2);val path=Path().apply{moveTo(cx+face.a.x.toFloat()*scale,cy+face.a.y.toFloat()*scale);lineTo(cx+face.b.x.toFloat()*scale,cy+face.b.y.toFloat()*scale);lineTo(cx+face.c.x.toFloat()*scale,cy+face.c.y.toFloat()*scale);close()};c.drawPath(path,paint)} }
+            for(face in CreatureMesh.frame(creature,flip,time,power.toDouble(),afterglow.toDouble(),true)){paint.shader=null;paint.style=Paint.Style.FILL;paint.color=0xff000000.toInt() or MediaMath.litColor(face.color,face.shade,power.toDouble(),effect==2);trianglePath.rewind();trianglePath.moveTo(cx+face.a.x.toFloat()*scale,cy+face.a.y.toFloat()*scale);trianglePath.lineTo(cx+face.b.x.toFloat()*scale,cy+face.b.y.toFloat()*scale);trianglePath.lineTo(cx+face.c.x.toFloat()*scale,cy+face.c.y.toFloat()*scale);trianglePath.close();c.drawPath(trianglePath,paint)} }
         if(advance && power>.025f){val spread=if(effect==2)75f else 125f; val speed=if(effect==2)260f else 150f
             repeat(MagicMath.spawnCount(power,items.size)){val flight=if(front)null else .34f; val vx=flight?.let{MagicMath.flightVelocity(sx,tx+rand(-12f,12f)*d,it)} ?: rand(-spread,spread)*power*d;val vy=flight?.let{MagicMath.flightVelocity(sy,ty+rand(-12f,12f)*d,it)} ?: -(speed+rand(0f,100f))*max(.35f,power)*d;val rr=if(effect==2)rand(7f,15f)*(.6f+power) else if(effect==1)rand(7f,19f)*(.7f+power) else rand(6f,17f)*(.65f+power)
                 val ttl=if(effect==2)rand(.48f,.78f) else if(effect==1)rand(1.1f,2.1f) else rand(.55f,1.15f)

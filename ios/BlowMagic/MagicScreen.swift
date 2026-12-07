@@ -103,7 +103,7 @@ struct MagicParticles: View {
         if power > 0.025 { lastShot = nowT }
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
         capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:power,touch:touch,ready:size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
-        guard power > 0.025, size.width > 0, size.height > 0 else { return }
+        guard capture.cameraStatus.isEmpty,power > 0.025, size.width > 0, size.height > 0 else { return }
         let aim = target(size); let layout = placement(size,aim:aim); let t = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
         var start = front ? aim : CGPoint(x:size.width*0.5,y:size.height*0.60)
         if creature != 0 { let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power),afterglow:afterglow); start=CGPoint(x:layout.x+CGFloat(m.x)*layout.scale,y:layout.y+CGFloat(m.y)*layout.scale) }
@@ -197,7 +197,7 @@ struct MagicParticles: View {
     }
     var body: some View {
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval:1.0/30)) { timeline in
+            TimelineView(.animation(minimumInterval:(power>0.025 || !particles.isEmpty || creature != 0 || capture.media.busy) ? 1.0/30 : 0.10,paused:phase != .active)) { timeline in
                 Canvas { ctx,size in draw(ctx,size:size,now:timeline.date) }.onChange(of:timeline.date) { date in
                     step(date,size:geo.size)
                     let now=ProcessInfo.processInfo.systemUptime

@@ -37,15 +37,20 @@ internal class WorldMagicCore {
         repeat(max(0,count)){
             serial=(serial+1)%1000000
             val n=((serial*73)%101)/100.0-.5;val v=((serial*37)%97)/96.0
-            val life=doubleArrayOf(.55,1.65,.7,.8,.65,1.2)[effect]
-            val speed=doubleArrayOf(2.7,.95,3.5,2.1,2.8,1.1)[effect]*(.65+power*.7)
-            val rise=doubleArrayOf(.08,.38,.24,.02,-.48,.28)[effect]+n*.18
+            val life=lifeTable[effect]
+            val speed=speedTable[effect]*(.65+power*.7)
+            val rise=riseTable[effect]+n*.18
             items.add(Particle(serial,effect,mouth,speed,n*(.55+power*.55),rise,life,(.035+v*.045)*(.8+power*.5),yaw=aimYaw))
         }
     }
     fun cancelEmission(){items.clear();carry=0.0;power=0.0;afterglow=0.0}
     companion object{
-        fun color(effect:Int):FloatArray=arrayOf(floatArrayOf(.74f,.94f,1f),floatArrayOf(.55f,.92f,1f),floatArrayOf(1f,.43f,.08f),floatArrayOf(.38f,.85f,1f),floatArrayOf(.12f,.59f,1f),floatArrayOf(1f,.45f,.68f))[effect.coerceIn(0,5)]
+        private val lifeTable=doubleArrayOf(.55,1.65,.7,.8,.65,1.2)
+        private val speedTable=doubleArrayOf(2.7,.95,3.5,2.1,2.8,1.1)
+        private val riseTable=doubleArrayOf(.08,.38,.24,.02,-.48,.28)
+        private val palette=arrayOf(floatArrayOf(.74f,.94f,1f),floatArrayOf(.55f,.92f,1f),floatArrayOf(1f,.43f,.08f),floatArrayOf(.38f,.85f,1f),floatArrayOf(.12f,.59f,1f),floatArrayOf(1f,.45f,.68f))
+        // Read-only palette; renderer must not modify these arrays.
+        fun color(effect:Int):FloatArray=palette[effect.coerceIn(0,5)]
     }
 }
 
