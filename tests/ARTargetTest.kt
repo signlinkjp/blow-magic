@@ -17,6 +17,11 @@ fun main(){
  verify(abs(ARTargetLock.turn(0.0,2.0,.04)-.128)<.00001,"turn cap")
  val p=WorldMagicCore.Particle(1,2,CreatureMesh.V(1.0,0.0,0.0),1.0,0.0,0.0,2.0,.1,1.0,0.0)
  val q=p.relativeTo(PI/2);verify(abs(q.x)<.00001&&abs(q.z-2)<.00001,"anchor-stable particle")
+ val origin=CreatureMesh.V(0.0,0.0,0.0)
+ fun particle(effect:Int)=WorldMagicCore.Particle(3,effect,origin,1.0,0.0,0.0,2.0,.1,.5)
+ verify(abs(particle(0).position.z)>.01,"wind swirl")
+ verify(abs(particle(4).position.y+.1375)<.00001,"water gravity")
+ verify(particle(2).position.y>.05,"flame rise")
  val sim=WorldMagicCore();val b=WorldMagicCore.Bounds(1);repeat(20){sim.step(.04,1.0,1,2,b,true)};sim.cancelEmission();verify(sim.particles.isEmpty()&&sim.power==0.0,"stop")
  println("AR target Kotlin $n PASS")
 }
