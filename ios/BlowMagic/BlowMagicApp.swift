@@ -3,7 +3,20 @@ import ARKit
 import AVFoundation
 
 @main struct BlowMagicApp: App {
-    var body: some Scene { WindowGroup { MagicHome() } }
+    var body: some Scene {
+        WindowGroup {
+            #if DEBUG
+            // No.022 render lab: launched only with -creatureLab (debug builds only).
+            if let lab = CreatureLabScreen.launchConfiguration() {
+                CreatureLabScreen(specKey: lab.specKey, fixedJaw: lab.jaw, cameraMode: lab.camera)
+            } else {
+                MagicHome()
+            }
+            #else
+            MagicHome()
+            #endif
+        }
+    }
 }
 
 private enum HomeRoute:String,Identifiable { case live,ar; var id:String{rawValue} }
