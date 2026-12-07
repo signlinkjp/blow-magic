@@ -69,3 +69,9 @@ python3 tests/home_settings_contract.py
 
 # No.014 localization catalog parity and completeness
 python3 tests/localization_contract.py
+
+# No.015 enhanced breath tests, original detector/rig retained
+"$SWIFTC" ios/BlowMagic/BreathDetector.swift ios/BlowMagic/EnhancedBreathDetector.swift tests/breath-enhanced/main.swift -o "$D/breath-enhanced-swift"
+"$D/breath-enhanced-swift"
+"$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/BreathDetector.kt android/app/src/main/java/jp/signlink/blowmagic/EnhancedBreathDetector.kt tests/BreathEnhancedTest.kt -include-runtime -d "$D/breath-enhanced.jar"
+"$JAVA" -jar "$D/breath-enhanced.jar"

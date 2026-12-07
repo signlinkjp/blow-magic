@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feat/blow-magic-no014-localization
+      - feat/blow-magic-no015-audio-breath
 permissions:
   contents: read
 concurrency:
@@ -16,6 +16,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare exact free-kit sound assets
+        run: |
+          python -m pip install numpy==2.3.5
+          python tools/prepare_kit_audio.py
       - name: Install Kotlin compiler
         run: brew install kotlin
       - name: Core, sync, rig and parity tests
@@ -28,6 +35,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare exact free-kit sound assets
+        run: |
+          python -m pip install numpy==2.3.5
+          python tools/prepare_kit_audio.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

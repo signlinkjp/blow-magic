@@ -1861,6 +1861,48 @@
       "Privacy e permessi\nFotocamera e microfono servono alla magia e al soffio. Le posizioni dei volti sono elaborate sul dispositivo, senza identificare persone. L’audio non viene salvato. Le riprese si salvano su richiesta.",
       "ความเป็นส่วนตัวและสิทธิ์\nกล้องและไมค์ใช้แสดงเวทมนตร์และตรวจจับลม ตำแหน่งใบหน้าประมวลผลในเครื่อง ไม่ระบุตัวบุคคล ไม่บันทึกเสียงไมค์ บันทึกผลงานเมื่อสั่งเท่านั้น",
       "Quyền riêng tư và quyền truy cập\nCamera và mic dùng cho phép thuật và phát hiện hơi thổi. Vị trí khuôn mặt xử lý trên thiết bị, không nhận dạng cá nhân. Không lưu âm mic. Chỉ lưu ảnh/video khi được yêu cầu."
+    ],
+    "効果音": [
+      "効果音",
+      "Sound effects",
+      "音效",
+      "音效",
+      "효과음",
+      "Efectos de sonido",
+      "Effets sonores",
+      "Soundeffekte",
+      "Efeitos sonoros",
+      "Effetti sonori",
+      "เอฟเฟกต์เสียง",
+      "Hiệu ứng âm thanh"
+    ],
+    "音量": [
+      "音量",
+      "Volume",
+      "音量",
+      "音量",
+      "음량",
+      "Volumen",
+      "Volume",
+      "Lautstärke",
+      "Volume",
+      "Volume",
+      "ระดับเสียง",
+      "Âm lượng"
+    ],
+    "息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。": [
+      "息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。",
+      "With breath control, a short cue plays after you stop blowing to prevent feedback. Hold to hear sound during casting.",
+      "为防止误触发，吹气模式在停止吹气后短暂播放音效。长按时施法中播放。",
+      "為防止誤觸發，吹氣模式在停止吹氣後短暫播放音效。長按時施法中播放。",
+      "오작동 방지를 위해 숨결 조작은 불기를 멈춘 뒤 짧게 재생됩니다. 길게 누르면 발사 중 재생됩니다.",
+      "Con el soplo, un sonido breve suena al dejar de soplar para evitar realimentación. Mantén pulsado para oír el hechizo al lanzarlo.",
+      "Avec le souffle, un son bref joue à la fin pour éviter le retour audio. Maintenez le bouton pour entendre le sort en cours.",
+      "Bei Atemsteuerung ertönt nach dem Pusten ein kurzer Ton gegen Rückkopplung. Beim Halten ertönt der Zauber sofort.",
+      "Com o sopro, um som curto toca ao parar de soprar para evitar retorno. Ao segurar, o som toca durante a magia.",
+      "Con il soffio, un suono breve parte alla fine per evitare il ritorno audio. Tenendo premuto, il suono accompagna la magia.",
+      "โหมดเป่าจะเล่นเสียงสั้นเมื่อหยุดเป่าเพื่อป้องกันเสียงย้อนกลับ กดค้างเพื่อฟังเสียงขณะปล่อยเวท",
+      "Khi điều khiển bằng hơi thổi, âm thanh ngắn phát sau khi ngừng thổi để tránh phản hồi. Nhấn giữ để nghe âm khi tung phép."
     ]
   }
 }

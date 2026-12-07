@@ -55,6 +55,8 @@ private struct DirectARScreen:View {
 }
 struct MagicSettings:View {
     @AppStorage("magic.language") private var language="ja"
+    @AppStorage("magic.sfx") private var sfx=true
+    @AppStorage("magic.volume") private var volume=0.6
     @Environment(\.dismiss) private var dismiss
     @AppStorage("magic.mic") private var mic=true
     @AppStorage("magic.sensitivity") private var sensitivity=1.0
@@ -69,7 +71,10 @@ struct MagicSettings:View {
                     Toggle(tr("息検知"),isOn:$mic)
                     HStack{Text(tr("感度"));Slider(value:$sensitivity,in:0.5...2);Text(sensitivity.formatted(.number.precision(.fractionLength(2)))).monospacedDigit()}
                     Text(tr("マイクを使わない場合は長押しで魔法を放てます。")).font(.footnote)
-                    Button(tr("操作設定を初期値へ戻す")){mic=true;sensitivity=1}
+                    Toggle(tr("効果音"),isOn:$sfx)
+                    HStack{Text(tr("音量"));Slider(value:$volume,in:0...1).disabled(!sfx);Text("\(Int(volume*100))%").monospacedDigit()}
+                    Text(tr("息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。")).font(.footnote)
+                    Button(tr("操作設定を初期値へ戻す")){mic=true;sensitivity=1;sfx=true;volume=0.6}
                 }
                 Section(tr("遊び方")){
                     Text(tr("通常カメラ：カメラを切り替え、魔法を選択。息を吹くか長押しで発射。"))
@@ -93,6 +98,9 @@ enum MagicLanguage {
     static var index:Int { codes.firstIndex(of:UserDefaults.standard.string(forKey:"magic.language") ?? "ja") ?? 0 }
     static var currentName:String {names[index]}
     static let catalog:[String:[String]] = [
+        "効果音": ["効果音","Sound effects","音效","音效","효과음","Efectos de sonido","Effets sonores","Soundeffekte","Efeitos sonoros","Effetti sonori","เอฟเฟกต์เสียง","Hiệu ứng âm thanh"],
+        "音量": ["音量","Volume","音量","音量","음량","Volumen","Volume","Lautstärke","Volume","Volume","ระดับเสียง","Âm lượng"],
+        "息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。": ["息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。","With breath control, a short cue plays after you stop blowing to prevent feedback. Hold to hear sound during casting.","为防止误触发，吹气模式在停止吹气后短暂播放音效。长按时施法中播放。","為防止誤觸發，吹氣模式在停止吹氣後短暫播放音效。長按時施法中播放。","오작동 방지를 위해 숨결 조작은 불기를 멈춘 뒤 짧게 재생됩니다. 길게 누르면 발사 중 재생됩니다.","Con el soplo, un sonido breve suena al dejar de soplar para evitar realimentación. Mantén pulsado para oír el hechizo al lanzarlo.","Avec le souffle, un son bref joue à la fin pour éviter le retour audio. Maintenez le bouton pour entendre le sort en cours.","Bei Atemsteuerung ertönt nach dem Pusten ein kurzer Ton gegen Rückkopplung. Beim Halten ertönt der Zauber sofort.","Com o sopro, um som curto toca ao parar de soprar para evitar retorno. Ao segurar, o som toca durante a magia.","Con il soffio, un suono breve parte alla fine per evitare il ritorno audio. Tenendo premuto, il suono accompagna la magia.","โหมดเป่าจะเล่นเสียงสั้นเมื่อหยุดเป่าเพื่อป้องกันเสียงย้อนกลับ กดค้างเพื่อฟังเสียงขณะปล่อยเวท","Khi điều khiển bằng hơi thổi, âm thanh ngắn phát sau khi ngừng thổi để tránh phản hồi. Nhấn giữ để nghe âm khi tung phép."],
         "設定": ["設定","Settings","设置","設定","설정","Ajustes","Réglages","Einstellungen","Configurações","Impostazioni","การตั้งค่า","Cài đặt"],
         "言語": ["言語","Language","语言","語言","언어","Idioma","Langue","Sprache","Idioma","Lingua","ภาษา","Ngôn ngữ"],
         "操作": ["操作","Controls","操作","操作","조작","Controles","Commandes","Bedienung","Controles","Comandi","การควบคุม","Điều khiển"],
