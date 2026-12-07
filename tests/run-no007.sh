@@ -85,3 +85,6 @@ python3 tests/edition_contract.py
 
 # No.017 allocation and lifecycle source contracts
 python3 tests/performance_contract.py
+
+# No.019 debug-only instrumentation source contracts (device profiler still required).
+python3 tests/dev_metrics_contract.py
