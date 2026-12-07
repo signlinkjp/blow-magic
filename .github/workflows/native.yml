@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - release-prep/blow-magic-no018-device
+      - feat/blow-magic-astra-quality
 permissions:
   contents: read
 concurrency:
