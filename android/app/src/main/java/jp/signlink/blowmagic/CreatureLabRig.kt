@@ -172,6 +172,29 @@ object CreatureLabRig {
         m[2] * v[0] + m[6] * v[1] + m[10] * v[2]
     )
 
+    /**
+     * Maps a direction from the matrix's space back into its parent space (M^-1 * v), using the
+     * upper 3x3. Needed to find the bone-local axis that corresponds to a model-space axis, so the
+     * head turns around "up" whatever the exporter chose for the bone's orientation.
+     */
+    fun inverseDirection(m: FloatArray, v: FloatArray): FloatArray? {
+        val a = m[0]; val b = m[4]; val c = m[8]
+        val d = m[1]; val e = m[5]; val f = m[9]
+        val g = m[2]; val h = m[6]; val i = m[10]
+        val det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+        if (abs(det) < 1e-9f) return null
+        val inv = 1f / det
+        // rows of the inverse
+        val r0 = floatArrayOf((e * i - f * h) * inv, (c * h - b * i) * inv, (b * f - c * e) * inv)
+        val r1 = floatArrayOf((f * g - d * i) * inv, (a * i - c * g) * inv, (c * d - a * f) * inv)
+        val r2 = floatArrayOf((d * h - e * g) * inv, (b * g - a * h) * inv, (a * e - b * d) * inv)
+        return normalize(floatArrayOf(
+            r0[0] * v[0] + r0[1] * v[1] + r0[2] * v[2],
+            r1[0] * v[0] + r1[1] * v[1] + r1[2] * v[2],
+            r2[0] * v[0] + r2[1] * v[1] + r2[2] * v[2]
+        ))
+    }
+
     fun normalize(v: FloatArray): FloatArray {
         val l = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
         if (l < 1e-6f) return floatArrayOf(0f, 0f, 1f)

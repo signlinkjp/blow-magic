@@ -25,6 +25,9 @@ import kotlin.math.*
 
 class MainActivity : ComponentActivity() {
     private lateinit var preview: PreviewView
+    private var stage: CreatureStageView? = null
+    private var stageKind = 0
+    private var totalStage = 0
     private lateinit var particles: MagicView
     private lateinit var status: TextView
     private lateinit var cameraStatus: TextView
@@ -65,7 +68,11 @@ class MainActivity : ComponentActivity() {
         val root=FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         preview=PreviewView(this).apply { implementationMode=PreviewView.ImplementationMode.COMPATIBLE; scaleType=PreviewView.ScaleType.FILL_CENTER }
         root.addView(preview,FrameLayout.LayoutParams(-1,-1))
+        stage=CreatureStageView(this).apply { visibility=View.GONE }
+        root.addView(stage,FrameLayout.LayoutParams(-1,-1))
         particles=MagicView(this)
+        particles.stageMouth={ stage?.mouthPoint() }
+        particles.stageShadow={ stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.feetPoint() }
         particles.onCastFrame={effect,kind,power->sfx.update(effect,kind,power,touch,visible && preview.previewStreamState.value==PreviewView.StreamState.STREAMING)}
         root.addView(particles,FrameLayout.LayoutParams(-1,-1))
         val top=panel()
@@ -87,8 +94,8 @@ class MainActivity : ComponentActivity() {
         particles.onFaceSelected={track.isChecked=true}
         val modelRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         val modelChoice=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,(if(MagicEditionAccess.pro(this@MainActivity))listOf(tr("🐉 ドラゴン"),tr("🦖 恐竜"))else listOf(tr("🐉 ドラゴン")))); visibility=View.GONE }
-        val modelToggle=Switch(this).apply { text=tr("3D合成");setTextColor(Color.WHITE);isChecked=false;setOnCheckedChangeListener { _,on->modelChoice.visibility=if(on) View.VISIBLE else View.GONE;particles.setCreature(MagicEditionAccess.creature(this@MainActivity,if(on)modelChoice.selectedItemPosition.coerceAtLeast(0)+1 else 0)) } }
-        modelChoice.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{override fun onNothingSelected(parent:AdapterView<*>?){};override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){if(modelToggle.isChecked)particles.setCreature(MagicEditionAccess.creature(this@MainActivity,position+1))}}
+        val modelToggle=Switch(this).apply { text=tr("3D合成");setTextColor(Color.WHITE);isChecked=false;setOnCheckedChangeListener { _,on->modelChoice.visibility=if(on) View.VISIBLE else View.GONE;setStageCreature(MagicEditionAccess.creature(this@MainActivity,if(on)modelChoice.selectedItemPosition.coerceAtLeast(0)+1 else 0)) } }
+        modelChoice.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{override fun onNothingSelected(parent:AdapterView<*>?){};override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){if(modelToggle.isChecked)setStageCreature(MagicEditionAccess.creature(this@MainActivity,position+1))}}
         modelRow.addView(modelToggle);modelRow.addView(modelChoice,LinearLayout.LayoutParams(0,dp(44),1f));bottom.addView(modelRow)
         val buttons=mutableListOf<Button>()
         val names=listOf(tr("🌪️ 風"),tr("🫧 泡"),tr("🔥 炎"),tr("🧊 氷"),tr("💧 水"),tr("🌸 花"))
@@ -104,19 +111,21 @@ class MainActivity : ComponentActivity() {
         bottom.addView(text(tr("画面タッチで手動指定・顔追跡は再ON可能"),12f)); val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,FrameLayout.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.60).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
         ViewCompat.setOnApplyWindowInsetsListener(root) { _,i -> val bars=i.getInsets(WindowInsetsCompat.Type.systemBars()); top.setPadding(dp(12),bars.top+dp(8),dp(12),dp(8)); bottom.setPadding(dp(12),dp(8),dp(12),bars.bottom+dp(8)); i }
         setContentView(root)
+        intent.getStringExtra("stage")?.let { want-> if(stageAssetsAvailable()){ modelToggle.isChecked=true; modelChoice.visibility=View.VISIBLE; totalStage=if(want=="trex")2 else 1; setStageCreature(totalStage); if(intent.getBooleanExtra("stagecast",false)){ touch=true; refreshPower() } } }
         val missing=(if(micEnabled&&!intent.getBooleanExtra("fromHome",false))listOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO)else listOf(Manifest.permission.CAMERA)).filterNot(::allowed)
         if(missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
     }
-    override fun onStart(){ super.onStart(); micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this);micSwitch.isChecked=micEnabled;sensitivitySlider.progress=((sensitivity-.5f)*100).roundToInt();visible=true;sfx.start(micEnabled); media.resume(); particles.resume(); startCamera(); startMic() }
+    override fun onStart(){ super.onStart(); micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this);micSwitch.isChecked=micEnabled;sensitivitySlider.progress=((sensitivity-.5f)*100).roundToInt();visible=true;sfx.start(micEnabled); media.resume(); particles.resume(); stage?.resume(); startCamera(); startMic() }
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus&&::particles.isInitialized){touch=false;micPower=0f;refreshPower();sfx.cancelCast()}}
-    override fun onStop(){ media.pause();sfx.pause(); visible=false; touch=false; stopMic(); particles.pause(); cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); particles.clearMouth(); super.onStop() }
-    override fun onDestroy(){ media.close();sfx.release(); controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); if(faceDetectorInitialized) faceDetector.close(); super.onDestroy() }
+    override fun onStop(){ media.pause();sfx.pause(); visible=false; touch=false; stopMic(); particles.pause(); cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); clearAim(); stage?.pause(); super.onStop() }
+    override fun onDestroy(){ media.close();sfx.release();stage?.release();stage=null; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); if(faceDetectorInitialized) faceDetector.close(); super.onDestroy() }
     private fun composite(w:Int,h:Int):Bitmap? {
         if(!visible || preview.previewStreamState.value != PreviewView.StreamState.STREAMING || preview.width<=0 || preview.height<=0 || particles.width<=0 || particles.height<=0)return null
         val camera=preview.bitmap ?: return null
         try {
             val result=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);val canvas=Canvas(result)
             canvas.drawColor(Color.BLACK);canvas.drawBitmap(camera,null,Rect(0,0,w,h),Paint(Paint.FILTER_BITMAP_FLAG))
+            stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.snapshotBitmap(w,h)?.let { layer -> canvas.drawBitmap(layer,0f,0f,null);layer.recycle() }
             canvas.save();canvas.scale(w.toFloat()/particles.width,h.toFloat()/particles.height);particles.snapshot(canvas);canvas.restore();return result
         } finally {camera.recycle()}
     }
@@ -140,14 +149,25 @@ class MainActivity : ComponentActivity() {
                         val left=face?.getLandmark(FaceLandmark.MOUTH_LEFT)?.position
                         val right=face?.getLandmark(FaceLandmark.MOUTH_RIGHT)?.position
                         val lower=face?.getLandmark(FaceLandmark.MOUTH_BOTTOM)?.position
-                        if(!front && face!=null){particles.setMouth(face.boundingBox.exactCenterX(),face.boundingBox.exactCenterY())} else if(front && left!=null && right!=null){ val x=(left.x+right.x)/2f; val y=(left.y+right.y)/2f; particles.setMouth(x,if(lower!=null) (y+lower.y)/2f else y) } else particles.clearMouth()
+                        if(!front && face!=null){setAim(face.boundingBox.exactCenterX(),face.boundingBox.exactCenterY())} else if(front && left!=null && right!=null){ val x=(left.x+right.x)/2f; val y=(left.y+right.y)/2f; setAim(x,if(lower!=null) (y+lower.y)/2f else y) } else clearAim()
                     }
                 })
             }
             preview.controller=ctrl; ctrl.bindToLifecycle(this); cameraStatus.text=""
-        } catch(e:Exception){ cameraStatus.text=tr("カメラ利用不可"); controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); particles.clearMouth() }
+        } catch(e:Exception){ cameraStatus.text=tr("カメラ利用不可"); controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); clearAim() }
     }
-    private fun refreshPower(){ val p=max(if(touch)0.75f else 0f,if(sfx.blocksMic())0f else micPower); particles.power=p; meter.progress=(p*100).toInt() }
+    private fun refreshPower(){ val p=max(if(touch)0.75f else 0f,if(sfx.blocksMic())0f else micPower); particles.power=p; stage?.setPower(p); meter.progress=(p*100).toInt() }
+    /** The real 3D stage replaces the software creature; the software one stays as a fallback. */
+    private fun setStageCreature(kind:Int){
+        val view=stage
+        if(kind==0||view==null||!stageAssetsAvailable()){ view?.setCreature(0); view?.visibility=View.GONE; stageKind=0; particles.setCreature(kind); return }
+        stageKind=kind; view.visibility=View.VISIBLE; view.setCreature(kind); view.setPower(particles.power)
+        particles.setCreature(0)
+        if(!view.ready) view.postDelayed({ if(stageKind==kind && !view.ready){ view.visibility=View.GONE; particles.setCreature(kind) } },1500)
+    }
+    private fun stageAssetsAvailable()=runCatching { assets.open("models/trex.glb").close(); true }.getOrDefault(false)
+    private fun setAim(x:Float,y:Float){ particles.setMouth(x,y); stage?.setAim(x,y,true) }
+    private fun clearAim(){ particles.clearMouth(); stage?.setAim(0f,0f,false) }
     private fun stopMic(){ synchronized(micLock){generation++;try{liveRecorder?.stop()}catch(_:Exception){};micThread?.interrupt();micThread=null}; micPower=0f; refreshPower(); status.text=tr("息検知 OFF") }
     private fun startMic(){
         if(!visible || !micEnabled) return
@@ -172,6 +192,7 @@ private class MagicView(context:android.content.Context):View(context){
     var effect=1; var power=0f
         set(value){val wake=field<=.025f && value>.025f;field=value;if(wake&&running)invalidate()}
     var autoTrack=true; var onManualOrigin:(()->Unit)?=null; var onFaceSelected:(()->Unit)?=null
+    var stageMouth:(()->PointF?)?=null; var stageShadow:(()->PointF?)?=null
     var selectedFaceId:Int?=null; var selectedX=0f; var selectedY=0f
     private var faceBoxes:List<Rect> = emptyList()
     private var selectingFace=false
@@ -204,8 +225,10 @@ private class MagicView(context:android.content.Context):View(context){
         if(advance && power>.025f)lastShot=shotTime
         afterglow=(1.0-(shotTime-lastShot)/1.1).coerceIn(0.0,1.0).toFloat()
         var sx=if(front)tx else width*.5f;var sy=if(front)ty else height*.60f
+        stageShadow?.invoke()?.let { f -> val r=min(width,height)*.16f; paint.shader=RadialGradient(f.x,f.y,r,intArrayOf(0x55000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP); paint.style=Paint.Style.FILL; c.drawOval(f.x-r,f.y-r*.22f,f.x+r,f.y+r*.22f,paint); paint.shader=null }
         if(creature!=0){paint.shader=RadialGradient(cx,cy+scale*.99f,scale*.9f,intArrayOf(0x55000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP);paint.style=Paint.Style.FILL;c.drawOval(cx-scale*.9f,cy+scale*.85f,cx+scale*.9f,cy+scale*1.13f,paint);paint.shader=null;val muzzle=CreatureMesh.muzzle(kind=creature,flip=flip,time=time,power=power.toDouble(),afterglow=afterglow.toDouble());sx=cx+muzzle.x.toFloat()*scale;sy=cy+muzzle.y.toFloat()*scale
             for(face in CreatureMesh.frame(creature,flip,time,power.toDouble(),afterglow.toDouble(),true)){paint.shader=null;paint.style=Paint.Style.FILL;paint.color=0xff000000.toInt() or MediaMath.litColor(face.color,face.shade,power.toDouble(),effect==2);trianglePath.rewind();trianglePath.moveTo(cx+face.a.x.toFloat()*scale,cy+face.a.y.toFloat()*scale);trianglePath.lineTo(cx+face.b.x.toFloat()*scale,cy+face.b.y.toFloat()*scale);trianglePath.lineTo(cx+face.c.x.toFloat()*scale,cy+face.c.y.toFloat()*scale);trianglePath.close();c.drawPath(trianglePath,paint)} }
+        if(creature==0) stageMouth?.invoke()?.let { sx=it.x; sy=it.y }
         if(advance && power>.025f){val spread=if(effect==2)75f else 125f; val speed=if(effect==2)260f else 150f
             repeat(MagicMath.spawnCount(power,items.size)){val flight=if(front)null else .34f; val vx=flight?.let{MagicMath.flightVelocity(sx,tx+rand(-12f,12f)*d,it)} ?: rand(-spread,spread)*power*d;val vy=flight?.let{MagicMath.flightVelocity(sy,ty+rand(-12f,12f)*d,it)} ?: -(speed+rand(0f,100f))*max(.35f,power)*d;val rr=if(effect==2)rand(7f,15f)*(.6f+power) else if(effect==1)rand(7f,19f)*(.7f+power) else rand(6f,17f)*(.65f+power)
                 val ttl=if(effect==2)rand(.48f,.78f) else if(effect==1)rand(1.1f,2.1f) else rand(.55f,1.15f)

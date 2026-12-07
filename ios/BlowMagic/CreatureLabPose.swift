@@ -25,6 +25,23 @@ public final class CreatureLabPose {
     public private(set) var boundsMin: Vec3 = Vec3()
     public private(set) var boundsMax: Vec3 = Vec3()
 
+    /// Performance inputs from the stage: head/neck turn, blink and follow-through.
+    public struct StageCue {
+        public var headYaw: Double = 0
+        public var headPitch: Double = 0
+        public var neckYaw: Double = 0
+        public var neckPitch: Double = 0
+        public var blinkDip: Double = 0
+        public var blink: Double = 0
+        public var wingKick: Double = 0
+        public var tailKick: Double = 0
+        public init() {}
+    }
+
+    /// Bone-local axes that match the model's up and right, measured once on the rest pose.
+    private var upAxes: [Vec3?] = []
+    private var rightAxes: [Vec3?] = []
+
     private var restLocal: [Mat4]
     private var translation: [Vec3]
     private var rotation: [Quat]
@@ -47,6 +64,8 @@ public final class CreatureLabPose {
         secondaryNodes = secondary.compactMap { model.nodeIndex($0) }
         animation = model.animation(named: spec.preferredAnimation)
         recomputeWorld()
+        upAxes = worldMatrices.map { $0.inverseDirection(Vec3(0, 1, 0)) }
+        rightAxes = worldMatrices.map { $0.inverseDirection(Vec3(1, 0, 0)) }
         let box = computeBounds()
         boundsMin = box.0
         boundsMax = box.1
@@ -76,7 +95,8 @@ public final class CreatureLabPose {
     // ------------------------------------------------------------------ update
 
     /// Advances the pose. `time` is the clip time in seconds; `power` is breath 0..1.
-    public func update(time: Double, breathPower power: Double, jawDegreesOverride: Double? = nil) {
+    public func update(time: Double, breathPower power: Double,
+                       jawDegreesOverride: Double? = nil, stage: StageCue? = nil) {
         let p = min(1, max(0, power))
         breathPower = p
         var t = translation
@@ -145,6 +165,42 @@ public final class CreatureLabPose {
             if abs(deg) < 1e-6 { continue }
             let axis = spec.tailBones.contains(name) ? Vec3(0, 1, 0) : Vec3(1, 0, 0)
             locals[node] = locals[node] * Mat4.rotation(axis: axis, degrees: deg)
+        }
+
+        if let stage {
+            // head and neck turn toward the target; the head carries the blink dip
+            if let headNode, headNode < locals.count {
+                let up = upAxes.indices.contains(headNode) ? (upAxes[headNode] ?? Vec3(0, 1, 0)) : Vec3(0, 1, 0)
+                let right = rightAxes.indices.contains(headNode) ? (rightAxes[headNode] ?? Vec3(1, 0, 0)) : Vec3(1, 0, 0)
+                locals[headNode] = locals[headNode]
+                    * Mat4.rotation(axis: up, degrees: stage.headYaw)
+                    * Mat4.rotation(axis: right, degrees: stage.headPitch + stage.blinkDip)
+            }
+            if let neck = spec.neckBones.last, let node = model.nodeIndex(neck), node < locals.count {
+                let up = upAxes.indices.contains(node) ? (upAxes[node] ?? Vec3(0, 1, 0)) : Vec3(0, 1, 0)
+                let right = rightAxes.indices.contains(node) ? (rightAxes[node] ?? Vec3(1, 0, 0)) : Vec3(1, 0, 0)
+                locals[node] = locals[node]
+                    * Mat4.rotation(axis: up, degrees: stage.neckYaw)
+                    * Mat4.rotation(axis: right, degrees: stage.neckPitch + stage.blinkDip * 0.5)
+            }
+            for name in spec.wingBones {
+                guard let node = model.nodeIndex(name), node < locals.count else { continue }
+                let right = rightAxes.indices.contains(node) ? (rightAxes[node] ?? Vec3(1, 0, 0)) : Vec3(1, 0, 0)
+                locals[node] = locals[node] * Mat4.rotation(axis: right, degrees: stage.wingKick)
+            }
+            let tailCount = Double(spec.tailBones.count)
+            for (index, name) in spec.tailBones.enumerated() {
+                guard let node = model.nodeIndex(name), node < locals.count else { continue }
+                let up = upAxes.indices.contains(node) ? (upAxes[node] ?? Vec3(0, 1, 0)) : Vec3(0, 1, 0)
+                let falloff = 1 - Double(index) / (tailCount + 1)
+                locals[node] = locals[node] * Mat4.rotation(axis: up, degrees: stage.tailKick * falloff)
+            }
+            // no eyelids in these assets: squash the eye meshes; the head dip above sells it
+            if stage.blink > 0.01 {
+                for node in eyeNodes where node < locals.count {
+                    locals[node] = locals[node] * Mat4.scale(1, 1 - 0.8 * stage.blink, 1)
+                }
+            }
         }
 
         localMatrices = locals

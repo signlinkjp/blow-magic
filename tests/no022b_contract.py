@@ -1,0 +1,104 @@
+"""No.022-B source contracts: the real 3D creature is wired into the shipping AR screen.
+
+These are structural checks — they prove the wiring exists and that the surrounding guarantees
+were kept. They are not a substitute for the render checks, which need a device and are listed as
+unverified in NO022-B-STAGE.md.
+"""
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+main = (root / 'android/app/src/main/java/jp/signlink/blowmagic/MainActivity.kt').read_text()
+stage = (root / 'android/app/src/main/java/jp/signlink/blowmagic/CreatureStageView.kt').read_text()
+core_k = (root / 'android/app/src/main/java/jp/signlink/blowmagic/CreatureStageCore.kt').read_text()
+rig_k = (root / 'android/app/src/main/java/jp/signlink/blowmagic/CreatureLabRig.kt').read_text()
+live = (root / 'ios/BlowMagic/MagicScreen.swift').read_text()
+ios_stage = (root / 'ios/BlowMagic/CreatureStage.swift').read_text()
+core_s = (root / 'ios/BlowMagic/CreatureStageCore.swift').read_text()
+pose = (root / 'ios/BlowMagic/CreatureLabPose.swift').read_text()
+gradle = (root / 'android/app/build.gradle.kts').read_text()
+
+checks = {
+    # --- Android: the 3D stage is part of the shipping screen, driven by the real microphone
+    'Android stage is in the shipping screen':
+        'stage=CreatureStageView(this)' in main and 'root.addView(stage,FrameLayout.LayoutParams(-1,-1))' in main,
+    'Android real mic power drives the stage':
+        'stage?.setPower(p)' in main and '? sfx.blocksMic()' not in main,
+    'Android stage replaces the software creature':
+        'stageKind=kind; view.visibility=View.VISIBLE; view.setCreature(kind)' in main and 'particles.setCreature(0)' in main,
+    'Android stage falls back when a model is missing':
+        'stageAssetsAvailable()' in main and 'particles.setCreature(kind)' in main,
+    'Android face tracking feeds the stage':
+        'stage?.setAim(x,y,true)' in main and 'stage?.setAim(0f,0f,false)' in main,
+    'Android magic starts at the 3D mouth':
+        'if(creature==0) stageMouth?.invoke()?.let { sx=it.x; sy=it.y }' in main,
+    'Android photo and video composite the 3D layer':
+        'stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.snapshotBitmap(w,h)' in main,
+    'Android stage lifecycle':
+        'stage?.resume()' in main and 'stage?.pause()' in main and 'stage?.release()' in main,
+    'Android jaw is independent of the clip':
+        'writeBone(spec.jawBone, jawEntity, CreatureLabRig.rotation(spec.jawAxis, spec.jawOpenSign * pose.jawDegrees))' in stage,
+    'Android head turns around a measured axis':
+        'CreatureLabRig.inverseDirection(world' in stage,
+    'Android mouth is projected for the magic origin':
+        'CreatureStageCore.project(mouthWorld, viewProjection' in stage,
+    'Android stage renders transparent over the camera':
+        'clearColor = doubleArrayOf(0.0, 0.0, 0.0, 0.0)' in stage and 'isOpaque = false' in stage,
+    'Android filament ships in the release variant':
+        'implementation("com.google.android.filament:filament-utils-android:1.74.0")' in gradle
+        and 'debugImplementation("com.google.android.filament' not in gradle,
+    'Android stage assets ship':
+        'sourceSets { getByName("main") { assets.srcDir("../../assets/creaturelab") } }' in gradle,
+
+    # --- iOS
+    'iOS stage is in the shipping screen':
+        'CreatureStageView(handle:stage,kind:creature)' in live,
+    'iOS real mic power drives the stage':
+        'stage.setPower(power)' in live,
+    'iOS face tracking feeds the stage':
+        'stage.setAim(aimPoint, in: size)' in live,
+    'iOS magic starts at the 3D mouth':
+        'if stage.ready { start = stage.mouthPoint() ?? start }' in live,
+    'iOS photo and video composite the 3D layer':
+        'if creature != 0, let scene=stage.snapshot(size:geo.size)' in live,
+    'iOS software creature is skipped when the 3D one draws':
+        'if creature != 0 && !stage.ready {' in live,
+    'iOS mouth is projected by the same camera':
+        'sceneView.projectPoint(SCNVector3(Float(world.x)' in ios_stage,
+    'iOS jaw and gaze come from the shared cue':
+        'pose.update(time: seconds, breathPower: state.power, stage: cue)' in ios_stage,
+    'iOS stage renders over the camera':
+        'sceneView.backgroundColor = .clear' in ios_stage and 'scene.background.contents = nil' in ios_stage,
+    'iOS blink has follow-through':
+        'Mat4.scale(1, 1 - 0.8 * stage.blink, 1)' in pose and 'stage.blinkDip' in pose,
+
+    # --- both platforms share one performance layer
+    'shared performance step is pure state':
+        'fun step(previous: State, input: Input, spec: CreatureLabRig.CreatureSpec): State' in core_k
+        and 'public static func step(previous: State, input: Input, spec: CreatureLabSpec) -> State' in core_s,
+    'jaw comes from the measured rig':
+        'CreatureLabRig.jawDegrees(spec, power, input.seconds)' in core_k
+        and 'CreatureLabPose.jawDegrees(spec: spec, breathPower: power, seconds: input.seconds)' in core_s,
+    'settle back to idle exists':
+        'SETTLE_SECONDS' in core_k and 'settleSeconds' in core_s,
+    'blink is suppressed mid cast':
+        'if (breathPower > 0.55f) return Blink(0f)' in core_k
+        and 'if breathPower > 0.55 { return Blink(amount: 0) }' in core_s,
+    'gaze is clamped and damped':
+        'MAX_HEAD_YAW' in core_k and 'maxHeadYaw' in core_s and 'exp(-dt * 7.5f)' in core_k,
+    'magic origin is the measured mouth socket':
+        'fun mouthWorld(spec: CreatureSpec, headWorld: FloatArray, jawWorld: FloatArray)' in rig_k
+        and 'public static func mouthWorld(spec: CreatureLabSpec' in core_s,
+
+    # --- guarantees that must not regress
+    'no Ashwing asset referenced':
+        'Ashwing' not in stage and 'Ashwing' not in ios_stage,
+    'no pseudo breath input':
+        'AudioRecord' not in stage and 'AVAudioEngine' not in ios_stage,
+    'no new untranslated strings':
+        'tr("' not in stage and 'tr("' not in ios_stage,
+}
+
+for name, ok in checks.items():
+    print(('PASS ' if ok else 'FAIL ') + name)
+assert all(checks.values()), [n for n, v in checks.items() if not v]
+print(f'No.022-B stage source contracts: {len(checks)} PASS')

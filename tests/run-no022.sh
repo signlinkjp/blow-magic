@@ -24,6 +24,23 @@ echo "== Swift rig maths on the converted models"
        ios/BlowMagic/CreatureLabPose.swift tests/lab/main.swift -o "$D/lab"
 "$D/lab" | tee tests/no022-swift-lab.txt | tail -3
 
+echo "== No.022-B stage: real breath -> jaw, gaze, blink, mouth socket (Kotlin)"
+"${KOTLINC:-kotlinc}" android/app/src/main/java/jp/signlink/blowmagic/CreatureLabRig.kt \
+       android/app/src/main/java/jp/signlink/blowmagic/CreatureStageCore.kt tests/CreatureStageTest.kt \
+       -include-runtime -d "$D/stage.jar"
+"${JAVA:-java}" -jar "$D/stage.jar" | tee tests/no022b-stage-kotlin.txt | tail -2
+
+echo "== No.022-B stage: the same checks on the converted models (Swift)"
+"${SWIFTC:-swiftc}" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} -O ios/BlowMagic/CreatureLabMath.swift ios/BlowMagic/CreatureLabModel.swift \
+       ios/BlowMagic/CreatureLabPose.swift ios/BlowMagic/CreatureStageCore.swift tests/stage/main.swift -o "$D/stage"
+"$D/stage" | tee tests/no022b-stage-swift.txt | tail -2
+
+echo "== No.022-B stage: Kotlin/Swift parity (constants and performance digest)"
+python3 tools/lab/check_stage_parity.py tests/no022b-stage-kotlin.txt tests/no022b-stage-swift.txt | tee tests/no022b-parity.txt | tail -3
+
+echo "== No.022-B source contracts"
+python3 tests/no022b_contract.py | tail -1
+
 echo "== Kotlin/Swift measured-value parity"
 python3 tools/lab/check_parity.py | tee tests/no022-parity.txt | tail -3
 

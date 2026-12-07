@@ -1,0 +1,2 @@
+stage-digest=48724.648
+CreatureStage checks: 39/39 PASS

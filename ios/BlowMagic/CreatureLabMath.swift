@@ -54,6 +54,33 @@ public struct Mat4: Equatable {
         )
     }
 
+    /// Maps a direction from this matrix's space back into its parent space (M^-1 * v).
+    /// Used to find the bone-local axis that matches a model-space axis, so head turns are clean
+    /// whatever orientation the exporter gave the bone.
+    public func inverseDirection(_ v: Vec3) -> Vec3? {
+        let a = m[0], b = m[4], c = m[8]
+        let d = m[1], e = m[5], f = m[9]
+        let g = m[2], h = m[6], i = m[10]
+        let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+        if abs(det) < 1e-9 { return nil }
+        let inv = 1 / det
+        let r0 = [(e * i - f * h) * inv, (c * h - b * i) * inv, (b * f - c * e) * inv]
+        let r1 = [(f * g - d * i) * inv, (a * i - c * g) * inv, (c * d - a * f) * inv]
+        let r2 = [(d * h - e * g) * inv, (b * g - a * h) * inv, (a * e - b * d) * inv]
+        let out = Vec3(
+            r0[0] * v.x + r0[1] * v.y + r0[2] * v.z,
+            r1[0] * v.x + r1[1] * v.y + r1[2] * v.z,
+            r2[0] * v.x + r2[1] * v.y + r2[2] * v.z
+        )
+        return out.normalized
+    }
+
+    public static func scale(_ x: Double, _ y: Double, _ z: Double) -> Mat4 {
+        var out = Mat4()
+        out.m[0] = x; out.m[5] = y; out.m[10] = z
+        return out
+    }
+
     public func transformDirection(_ v: Vec3) -> Vec3 {
         Vec3(
             m[0] * v.x + m[4] * v.y + m[8] * v.z,

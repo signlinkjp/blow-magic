@@ -1,0 +1,561 @@
+package jp.signlink.blowmagic
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.PointF
+import android.graphics.Rect
+import android.util.Log
+import android.view.Choreographer
+import android.view.TextureView
+import com.google.android.filament.Camera
+import com.google.android.filament.Engine
+import com.google.android.filament.EntityManager
+import com.google.android.filament.IndirectLight
+import com.google.android.filament.LightManager
+import com.google.android.filament.Renderer
+import com.google.android.filament.Scene
+import com.google.android.filament.SwapChain
+import com.google.android.filament.View as FilamentView
+import com.google.android.filament.android.UiHelper
+import com.google.android.filament.gltfio.Animator
+import com.google.android.filament.gltfio.AssetLoader
+import com.google.android.filament.gltfio.FilamentAsset
+import com.google.android.filament.gltfio.Gltfio
+import com.google.android.filament.gltfio.MaterialProvider
+import com.google.android.filament.gltfio.ResourceLoader
+import com.google.android.filament.gltfio.UbershaderProvider
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.max
+
+/**
+ * No.022-B: the real 3D creature in the shipping LIVE MAGIC screen.
+ *
+ * A transparent Filament surface that sits between the camera preview and the 2D magic layer.
+ * It draws the rigged GLB (PBR materials, textures, GPU skinning, authored idle clip) and applies
+ * the performance computed by [CreatureStageCore]: the jaw opens with the *real* microphone
+ * breath, the head and neck turn toward the detected face, blinking has head/wing/tail
+ * follow-through, and the mouth socket is projected to screen coordinates so the 2D magic starts
+ * exactly between the teeth.
+ *
+ * The view never touches the camera or the microphone; MainActivity owns those and pushes power
+ * and the aim target in. Photo and video capture read the drawn frame with [snapshotBitmap].
+ */
+class CreatureStageView(context: Context) : TextureView(context) {
+
+    companion object {
+        private const val TAG = "CreatureStage"
+        init { Gltfio.init() }
+        const val DRAGON = 1
+        const val TREX = 2
+    }
+
+    // ------------------------------------------------------------------ filament
+    private val engine: Engine = Engine.create()
+    private val renderer: Renderer = engine.createRenderer()
+    private val scene: Scene = engine.createScene()
+    private val view: FilamentView = engine.createView()
+    private val cameraEntity = engine.entityManager.create()
+    private val camera: Camera = engine.createCamera(cameraEntity)
+    private val materialProvider: MaterialProvider = UbershaderProvider(engine)
+    private val assetLoader = AssetLoader(engine, materialProvider, EntityManager.get())
+    private val resourceLoader = ResourceLoader(engine)
+    private var indirectLight: IndirectLight? = null
+    private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
+    private var swapChain: SwapChain? = null
+    private val transforms get() = engine.transformManager
+
+    // ------------------------------------------------------------------ content
+    private var spec: CreatureLabRig.CreatureSpec = CreatureLabRig.TREX
+    private var creature: FilamentAsset? = null
+    private var animator: Animator? = null
+    private var animIndex = -1
+    private var animDuration = 1f
+    private var jawEntity = 0
+    private var headEntity = 0
+    private val bones = HashMap<String, Int>()
+    private val nameOfEntity = HashMap<Int, String>()
+    private val boneAxes = HashMap<String, Array<FloatArray>>()
+    private val preModify = HashMap<String, FloatArray>()
+    private val lastSet = HashMap<String, FloatArray>()
+    private var modelMatrix = CreatureLabRig.identity()
+    private var eyes: List<Int> = emptyList()
+
+    // ------------------------------------------------------------------ state
+    private var running = false
+    private var startNanos = 0L
+    private var lastFrameNanos = 0L
+    private var state = CreatureStageCore.State()
+    @Volatile private var rawPower = 0f
+    @Volatile private var effect = 1
+    @Volatile private var aimX = 0f
+    @Volatile private var aimY = 0f
+    @Volatile private var aiming = false
+    private var kind = 0
+    private var viewProjection = CreatureStageCore.viewProjection(
+        CreatureStageCore.CAMERA, 1f, 1f
+    )
+    private val mouthScreen = PointF()
+    private val feetScreen = PointF()
+    private var mouthValid = false
+    private var pendingModel: String? = null
+    val ready: Boolean get() = creature != null
+
+    init {
+        isOpaque = false
+        uiHelper.setOpaque(false)
+        configureView()
+        addLights()
+        addAmbient()
+        uiHelper.renderCallback = object : UiHelper.RendererCallback {
+            override fun onNativeWindowChanged(surface: android.view.Surface) {
+                swapChain?.let { engine.destroySwapChain(it) }
+                swapChain = engine.createSwapChain(surface, uiHelper.swapChainFlags)
+            }
+
+            override fun onDetachedFromSurface() {
+                swapChain?.let { engine.destroySwapChain(it); swapChain = null }
+            }
+
+            override fun onResized(width: Int, height: Int) {
+                view.viewport = com.google.android.filament.Viewport(0, 0, width, height)
+            }
+        }
+        surfaceTextureListener = object : SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                uiHelper.attachTo(this@CreatureStageView)
+                pendingModel?.let { load(it); pendingModel = null }
+            }
+
+            override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+            override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                uiHelper.detach(); return true
+            }
+
+            override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+        }
+    }
+
+    // ------------------------------------------------------------------ public API
+
+    /** 0 = hidden, [DRAGON] / [TREX] = that creature. */
+    fun setCreature(value: Int) {
+        if (value == kind) return
+        kind = value
+        if (value == 0) {
+            creature?.let { scene.removeEntities(it.entities); assetLoader.destroyAsset(it) }
+            creature = null
+            animator = null
+            invalidateFrame()
+            return
+        }
+        val key = if (value == TREX) "trex" else "fire-dragon"
+        if (isAvailable) load(key) else pendingModel = key
+    }
+
+    /** Raw 0..1 breath power from the real microphone (already sensitivity-scaled). */
+    fun setPower(power: Float) { rawPower = power.coerceIn(0f, 1f) }
+
+    fun setEffect(index: Int) { effect = index }
+
+    /** Screen-space target from face tracking; [has] false returns the idle gaze. */
+    fun setAim(x: Float, y: Float, has: Boolean) {
+        aimX = x; aimY = y; aiming = has
+    }
+
+    /** Mouth socket in view pixels, or null before the first frame. */
+    fun mouthPoint(): PointF? = if (mouthValid) PointF(mouthScreen.x, mouthScreen.y) else null
+
+    /** Where the creature's feet land on screen, for the soft contact shadow. */
+    fun feetPoint(): PointF = PointF(feetScreen.x, feetScreen.y)
+
+    fun mouthValid(): Boolean = mouthValid
+
+    fun resume() {
+        if (running) return
+        running = true
+        startNanos = System.nanoTime()
+        lastFrameNanos = 0L
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    fun pause() {
+        running = false
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        rawPower = 0f
+        state = CreatureStageCore.State()
+    }
+
+    /**
+     * The drawn frame at the requested size, or null when nothing has been drawn yet.
+     * MainActivity composites it under the magic layer for photos and video frames.
+     */
+    fun snapshotBitmap(width: Int, height: Int): Bitmap? {
+        if (creature == null || !isAvailable || width <= 0 || height <= 0) return null
+        val bitmap = getBitmap(width, height) ?: return null
+        if (bitmap.width == width && bitmap.height == height) return bitmap
+        val scaled = Bitmap.createScaledBitmap(bitmap, width, height, true)
+        if (scaled !== bitmap) bitmap.recycle()
+        return scaled
+    }
+
+    fun release() {
+        pause()
+        creature?.let { assetLoader.destroyAsset(it) }
+        creature = null
+        swapChain?.let { engine.destroySwapChain(it) }
+        swapChain = null
+        engine.flushAndWait()
+        engine.destroyRenderer(renderer)
+        engine.destroyView(view)
+        engine.destroyScene(scene)
+        engine.destroyCameraComponent(cameraEntity)
+        engine.entityManager.destroy(cameraEntity)
+        indirectLight?.let { engine.destroyIndirectLight(it) }
+        materialProvider.destroy()
+        assetLoader.destroy()
+        resourceLoader.destroy()
+        engine.destroy()
+    }
+
+    // ------------------------------------------------------------------ scene setup
+
+    private fun configureView() {
+        view.scene = scene
+        view.camera = camera
+        view.setShadowType(FilamentView.ShadowType.PCF)
+        view.setAntiAliasing(FilamentView.AntiAliasing.FXAA)
+        view.setPostProcessingEnabled(true)
+        view.setBloomOptions(FilamentView.BloomOptions().apply {
+            enabled = true
+            strength = 0.10f
+            threshold = true
+            resolution = 256
+            levels = 4
+            quality = FilamentView.QualityLevel.LOW
+        })
+        // Transparent so the camera preview below shows through.
+        renderer.setClearOptions(
+            Renderer.ClearOptions().apply {
+                clear = true
+                clearColor = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
+            }
+        )
+    }
+
+    private fun addLights() {
+        val key = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(1.0f, 0.955f, 0.90f)
+            .intensity(96_000f)
+            .direction(-0.38f, -0.82f, -0.42f)
+            .castShadows(false)
+            .build(engine, key)
+        val rim = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(0.55f, 0.70f, 1.0f)
+            .intensity(34_000f)
+            .direction(0.55f, -0.25f, 0.75f)
+            .castShadows(false)
+            .build(engine, rim)
+    }
+
+    private fun addAmbient() {
+        val sky = floatArrayOf(0.34f, 0.42f, 0.55f)
+        val sh = FloatArray(27)
+        val l0 = 0.282095f
+        for (channel in 0 until 3) {
+            sh[channel] = l0 * sky[channel]
+            sh[9 + channel] = l0 * sky[channel] * 0.45f
+        }
+        indirectLight = IndirectLight.Builder()
+            .irradiance(3, sh)
+            .intensity(22_000f)
+            .build(engine)
+        scene.indirectLight = indirectLight
+    }
+
+    private fun load(key: String) {
+        creature?.let {
+            scene.removeEntities(it.entities)
+            assetLoader.destroyAsset(it)
+        }
+        bones.clear(); boneAxes.clear(); preModify.clear(); lastSet.clear(); eyes = emptyList(); nameOfEntity.clear()
+        spec = CreatureLabRig.spec(key)
+        val asset = try {
+            val bytes = context.assets.open(spec.assetName).use { it.readBytes() }
+            val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+            buffer.put(bytes); buffer.flip()
+            assetLoader.createAsset(buffer)
+        } catch (error: Exception) {
+            Log.e(TAG, "failed to load ${spec.assetName}: ${error.message}")
+            null
+        }
+        if (asset == null) {
+            Log.e(TAG, "STAGE_MODEL_MISSING ${spec.assetName}")
+            return
+        }
+        resourceLoader.loadResources(asset)
+        scene.addEntities(asset.entities)
+        creature = asset
+        for (entity in asset.entities) {
+            val name = asset.getName(entity) ?: continue
+            bones[name] = entity
+            nameOfEntity[entity] = name
+        }
+        jawEntity = asset.getFirstEntityByName(spec.jawBone)
+        headEntity = asset.getFirstEntityByName(spec.headBone)
+        eyes = spec.eyeBones.mapNotNull { bones[it] }
+
+        // normalise to about 1 unit tall with the feet on y = 0, then place it with the stage frame
+        val box = asset.boundingBox
+        val height = max(0.0001f, box.halfExtent[1] * 2f)
+        val s = 1f / height
+        val normalise = CreatureLabRig.identity()
+        normalise[0] = s; normalise[5] = s; normalise[10] = s
+        normalise[12] = -box.center[0] * s
+        normalise[13] = (-box.center[1] + box.halfExtent[1]) * s
+        normalise[14] = -box.center[2] * s
+        modelMatrix = CreatureLabRig.multiply(CreatureStageCore.rootMatrix(), normalise)
+
+        val anim = asset.instance?.animator
+        animator = anim
+        if (anim != null && anim.animationCount > 0) {
+            animIndex = (0 until anim.animationCount).firstOrNull {
+                anim.getAnimationName(it)?.contains(spec.preferredAnimation, true) == true
+            } ?: 0
+            animDuration = anim.getAnimationDuration(animIndex).coerceAtLeast(0.1f)
+        } else {
+            animIndex = -1
+            animDuration = 1f
+        }
+        // the animator resets the pose every frame; sample it once so the bone axes are exact
+        anim?.applyAnimation(max(0, animIndex), 0f)
+        anim?.updateBoneMatrices()
+        applyRoot()
+        Log.i(TAG, "STAGE_MODEL ${spec.key} jaw=$jawEntity head=$headEntity anim=$animIndex dur=$animDuration")
+        invalidateFrame()
+    }
+
+    private fun applyRoot() {
+        val root = creature?.root ?: return
+        val instance = transforms.getInstance(root)
+        if (instance != 0) transforms.setTransform(instance, modelMatrix)
+    }
+
+    private fun invalidateFrame() {
+        // the Choreographer loop renders while the screen is visible; nothing to request here
+    }
+
+    // ------------------------------------------------------------------ frame loop
+
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!running) return
+            draw(frameTimeNanos)
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    private fun draw(frameTimeNanos: Long) {
+        val seconds = (frameTimeNanos - startNanos) / 1e9f
+        val dt = if (lastFrameNanos == 0L) 1f / 60f else ((frameTimeNanos - lastFrameNanos) / 1e9f)
+        lastFrameNanos = frameTimeNanos
+
+        val widthPx = view.viewport.width.takeIf { it > 0 } ?: width
+        val heightPx = view.viewport.height.takeIf { it > 0 } ?: height
+        if (widthPx <= 0 || heightPx <= 0) return
+
+        animator?.let { anim -> if (animIndex >= 0) anim.applyAnimation(animIndex, seconds % animDuration) }
+
+        // mouth and aim need the *animated* pose, so sample it before the performance step
+        animator?.updateBoneMatrices()
+        restoreBones()
+        val headBefore = headEntity
+        val proxyMouth = CreatureLabRig.mouthWorld(spec, boneWorld(headBefore), boneWorld(jawEntity))
+        val proxy = CreatureStageCore.project(proxyMouth, viewProjection, widthPx.toFloat(), heightPx.toFloat())
+        state = CreatureStageCore.step(
+            state,
+            CreatureStageCore.Input(
+                rawPower = rawPower,
+                seconds = seconds,
+                dt = dt,
+                targeting = aiming,
+                targetX = aimX,
+                targetY = aimY,
+                anchorX = proxy.x,
+                anchorY = proxy.y,
+                width = widthPx.toFloat(),
+                height = heightPx.toFloat()
+            ),
+            spec
+        )
+
+        applyPerformance(seconds)
+        animator?.updateBoneMatrices()
+
+        // pose again after our bone edits so the mouth socket matches what is drawn
+        val mouthWorld = CreatureLabRig.mouthWorld(spec, boneWorld(headEntity), boneWorld(jawEntity))
+        updateCamera(widthPx, heightPx)
+        val projected = CreatureStageCore.project(mouthWorld, viewProjection, widthPx.toFloat(), heightPx.toFloat())
+        mouthScreen.set(projected.x, projected.y)
+        mouthValid = projected.visible
+        val feet = CreatureStageCore.project(
+            CreatureLabRig.transformPoint(modelMatrix, floatArrayOf(0f, 0f, 0f)),
+            viewProjection, widthPx.toFloat(), heightPx.toFloat()
+        )
+        feetScreen.set(feet.x, feet.y)
+
+        val chain = swapChain
+        if (chain != null) {
+            if (renderer.beginFrame(chain, frameTimeNanos)) {
+                renderer.render(view)
+                renderer.endFrame()
+            }
+        }
+    }
+
+    private fun updateCamera(widthPx: Int, heightPx: Int) {
+        val cam = CreatureStageCore.CAMERA
+        val aspect = widthPx.toFloat() / heightPx.toFloat()
+        camera.setProjection(
+            cam.fovDegrees.toDouble(), aspect.toDouble(),
+            cam.near.toDouble(), cam.far.toDouble(), Camera.Fov.VERTICAL
+        )
+        val yr = Math.toRadians(cam.yawDegrees.toDouble())
+        val pr = Math.toRadians(cam.pitchDegrees.toDouble())
+        val x = cam.distance * kotlin.math.cos(pr) * kotlin.math.sin(yr)
+        val y = cam.targetY + cam.distance * kotlin.math.sin(pr)
+        val z = cam.distance * kotlin.math.cos(pr) * kotlin.math.cos(yr)
+        camera.lookAt(x, y, z, 0.0, cam.targetY.toDouble(), 0.0, 0.0, 1.0, 0.0)
+        val projection = DoubleArray(16)
+        camera.getProjectionMatrix(projection)
+        for (i in 0 until 16) scratchProjection[i] = projection[i].toFloat()
+        camera.getViewMatrix(scratchView)
+        viewProjection = CreatureLabRig.multiply(scratchProjection, scratchView)
+    }
+
+    private val scratchView = FloatArray(16)
+    private val scratchProjection = FloatArray(16)
+
+    // ------------------------------------------------------------------ bone performance
+
+    /**
+     * The animator rewrites animated bones every frame, so our extra rotations are applied on top
+     * of the sampled pose. Bones the clip does not touch would otherwise accumulate, so we undo
+     * our own previous delta first when it is still the value we wrote.
+     */
+    private fun restoreBones() {
+        for ((name, instanceOrEntity) in bones.entries) {
+            val previous = lastSet[name] ?: continue
+            val instance = transforms.getInstance(instanceOrEntity)
+            if (instance == 0) continue
+            val current = transforms.getTransform(instance, FloatArray(16))
+            if (current.contentEquals(previous)) {
+                preModify[name]?.let { transforms.setTransform(instance, it) }
+            }
+            lastSet.remove(name)
+        }
+    }
+
+    private fun writeBone(name: String, entity: Int, rotation: FloatArray) {
+        val instance = transforms.getInstance(entity)
+        if (instance == 0) return
+        val local = transforms.getTransform(instance, FloatArray(16))
+        if (!preModify.containsKey(name)) preModify[name] = local.copyOf()
+        val out = CreatureLabRig.multiply(local, rotation)
+        transforms.setTransform(instance, out)
+        lastSet[name] = out
+    }
+
+    /** Bone-local axes that correspond to the model's up and right, so head turns are clean. */
+    private fun axesFor(name: String, entity: Int): Array<FloatArray>? {
+        boneAxes[name]?.let { return it }
+        val world = boneWorld(entity)
+        val up = CreatureLabRig.inverseDirection(world, floatArrayOf(0f, 1f, 0f))
+        val right = CreatureLabRig.inverseDirection(world, floatArrayOf(1f, 0f, 0f))
+        if (up == null || right == null) return null
+        val pair = arrayOf(up, right)
+        boneAxes[name] = pair
+        return pair
+    }
+
+    private fun applyPerformance(seconds: Float) {
+        val pose = state
+        // jaw: independent of the authored clip, driven by the real breath
+        if (jawEntity != 0) {
+            writeBone(spec.jawBone, jawEntity, CreatureLabRig.rotation(spec.jawAxis, spec.jawOpenSign * pose.jawDegrees))
+        }
+        // head: yaw toward the target, a small dip on the blink
+        if (headEntity != 0) {
+            axesFor(spec.headBone, headEntity)?.let { (up, right) ->
+                val yaw = CreatureLabRig.rotation(up, pose.headYaw)
+                val pitch = CreatureLabRig.rotation(right, pose.headPitch + pose.blinkDip)
+                writeBone(spec.headBone, headEntity, CreatureLabRig.multiply(yaw, pitch))
+            }
+        }
+        // the last neck bone carries a share of the turn so the neck bends rather than snapping
+        spec.neckBones.lastOrNull()?.let { name ->
+            val entity = bones[name] ?: return@let
+            axesFor(name, entity)?.let { (up, right) ->
+                val yaw = CreatureLabRig.rotation(up, pose.neckYaw)
+                val pitch = CreatureLabRig.rotation(right, pose.neckPitch + pose.blinkDip * 0.5f)
+                writeBone(name, entity, CreatureLabRig.multiply(yaw, pitch))
+            }
+        }
+        // secondary life on the remaining neck bones, wings and tail
+        for (name in spec.neckBones.dropLast(1)) {
+            val entity = bones[name] ?: continue
+            val degrees = CreatureLabRig.secondaryDegrees(spec, name, seconds, pose.power)
+            axesFor(name, entity)?.let { (up, _) -> writeBone(name, entity, CreatureLabRig.rotation(up, degrees)) }
+        }
+        for (name in spec.wingBones) {
+            val entity = bones[name] ?: continue
+            axesFor(name, entity)?.let { (_, right) ->
+                writeBone(name, entity, CreatureLabRig.rotation(right, pose.wingKick))
+            }
+        }
+        val tailCount = spec.tailBones.size
+        for ((index, name) in spec.tailBones.withIndex()) {
+            val entity = bones[name] ?: continue
+            val falloff = 1f - index / (tailCount + 1f)
+            axesFor(name, entity)?.let { (up, _) ->
+                writeBone(name, entity, CreatureLabRig.rotation(up, pose.tailKick * falloff))
+            }
+        }
+        // eyes: the models have no eyelids, so the eye meshes squash; the head dip above sells it
+        for (entity in eyes) {
+            val name = nameOfEntity[entity] ?: continue
+            val local = transforms.getInstance(entity).let { if (it == 0) null else transforms.getTransform(it, FloatArray(16)) } ?: continue
+            if (!preModify.containsKey(name)) preModify[name] = local.copyOf()
+            val scale = 1f - 0.80f * pose.eyesClosed
+            val m = local.copyOf()
+            m[5] *= scale
+            transforms.setTransform(transforms.getInstance(entity), m)
+            lastSet[name] = m
+        }
+    }
+
+    private fun boneWorld(entity: Int): FloatArray {
+        if (entity == 0) return CreatureLabRig.identity()
+        var instance = transforms.getInstance(entity)
+        if (instance == 0) return CreatureLabRig.identity()
+        var matrix = transforms.getTransform(instance, FloatArray(16))
+        var parent = transforms.getParent(instance)
+        var guard = 0
+        while (parent != 0 && guard++ < 64) {
+            matrix = CreatureLabRig.multiply(transforms.getTransform(parent, FloatArray(16)), matrix)
+            parent = transforms.getParent(parent)
+        }
+        return matrix
+    }
+
+    /** Draws the last frame into a canvas (used when the caller already has the target bitmap). */
+    fun snapshotInto(canvas: Canvas, width: Int, height: Int): Boolean {
+        val bitmap = snapshotBitmap(width, height) ?: return false
+        canvas.drawBitmap(bitmap, Rect(0, 0, bitmap.width, bitmap.height), Rect(0, 0, width, height), null)
+        bitmap.recycle()
+        return true
+    }
+}

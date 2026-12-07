@@ -1,10 +1,24 @@
 import SwiftUI
 import UIKit
 
+extension MagicScreen {
+    /// Used by the No.022-B render workflow: `-stage trex|dragon -stageCast` opens LIVE MAGIC with
+    /// the real 3D creature already on, optionally holding the breath so a screenshot shows it.
+    static func launchConfiguration() -> (kind: Int, cast: Bool)? {
+        let args = CommandLine.arguments
+        guard let index = args.firstIndex(of: "-stage") else { return nil }
+        let value = index + 1 < args.count ? args[index + 1] : "trex"
+        return (value == "dragon" ? 1 : 2, args.contains("-stageCast"))
+    }
+}
+
 enum Magic: String, CaseIterable { case wind="🌪️ 風", bubble="🫧 泡", fire="🔥 炎", ice="🧊 氷", water="💧 水", petals="🌸 花" }
 
 struct MagicScreen: View {
     @StateObject private var capture = Capture()
+    @StateObject private var stage = CreatureStageHandle()
+    var initialCreature: Int = 0
+    var forceCast: Bool = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var effect: Magic = .bubble
@@ -21,8 +35,9 @@ struct MagicScreen: View {
     var body: some View {
         ZStack {
             CameraPreview(session:capture.session,front:capture.front).ignoresSafeArea()
+            CreatureStageView(handle:stage,kind:creature).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
-                MagicParticles(capture:capture, effect:effect, power:max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:capture.front, creature:creature,touch:touch).id(capture.front)
+                MagicParticles(capture:capture, stage:stage, effect:effect, power:max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:capture.front, creature:creature,touch:touch).id(capture.front)
                     .allowsHitTesting(false)
                 Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged { value in
                     if autoTrack && capture.selectFace(at:value.location,in:geo.size) { return }
@@ -63,7 +78,11 @@ struct MagicScreen: View {
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
         .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.start() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }
-        .onAppear { if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() } }
+        .onAppear {
+            if initialCreature != 0 { creature = initialCreature; creatureChoice = initialCreature }
+            if forceCast { touch = true }
+            if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() }
+        }
         .onDisappear { if !showAR && !arOpening {capture.stop()}; touch=false }
         .onChange(of:phase) { p in guard !showAR && !arOpening else {return}; if p == .active { capture.start() } else { capture.stop(); touch=false } }
     }
@@ -85,6 +104,7 @@ struct MediaControls: View {
 
 struct MagicParticles: View {
     let capture:Capture
+    @ObservedObject var stage:CreatureStageHandle
     let effect: Magic; let power: Float; let origin: CGPoint; let mouth: MouthSample?; let front:Bool; let creature:Int; let touch:Bool
     @Environment(\.scenePhase) private var phase
     @State private var particles: [Particle] = []
@@ -104,9 +124,16 @@ struct MagicParticles: View {
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
         capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:power,touch:touch,ready:size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
         guard capture.cameraStatus.isEmpty,power > 0.025, size.width > 0, size.height > 0 else { return }
-        let aim = target(size); let layout = placement(size,aim:aim); let t = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
+        let aim = target(size)
+        stage.setPower(power)
+        let aimPoint:CGPoint? = mouth == nil ? nil : aim
+        stage.setAim(aimPoint, in: size)
+        let layout = placement(size,aim:aim); let t = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
         var start = front ? aim : CGPoint(x:size.width*0.5,y:size.height*0.60)
-        if creature != 0 { let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power),afterglow:afterglow); start=CGPoint(x:layout.x+CGFloat(m.x)*layout.scale,y:layout.y+CGFloat(m.y)*layout.scale) }
+        if creature != 0 {
+            if stage.ready { start = stage.mouthPoint() ?? start }
+            else { let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power),afterglow:afterglow); start=CGPoint(x:layout.x+CGFloat(m.x)*layout.scale,y:layout.y+CGFloat(m.y)*layout.scale) }
+        }
         let strength=CGFloat(power)
         for _ in 0..<MagicMath.spawnCount(power:power,live:particles.count) {
             let spread: CGFloat = effect == .fire ? 75 : 125
@@ -126,7 +153,7 @@ struct MagicParticles: View {
     }
     func placement(_ size:CGSize,aim:CGPoint)->(x:CGFloat,y:CGFloat,scale:CGFloat,flip:Bool) { let flip=aim.x<size.width*0.5; return (size.width*(flip ? 0.78:0.22),size.height*0.49,min(size.width,size.height)*0.155,flip) }
     func draw(_ ctx:GraphicsContext,size:CGSize,now:Date) {
-                    if creature != 0 {
+                    if creature != 0 && !stage.ready {
                         let l=placement(size,aim:target(size)), t=now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
                         let shadow=Path(ellipseIn:CGRect(x:l.x-l.scale*0.9,y:l.y+l.scale*0.85,width:l.scale*1.8,height:l.scale*0.28))
                         ctx.fill(shadow,with:.radialGradient(Gradient(colors:[.black.opacity(0.34),.clear]),center:CGPoint(x:l.x,y:l.y+l.scale*0.99),startRadius:0,endRadius:l.scale*0.9))
@@ -204,7 +231,16 @@ struct MagicParticles: View {
                     if phase == .active,capture.cameraStatus.isEmpty,capture.media.wantsFrame(now),let camera=capture.cameraImage(),geo.size.width>0,geo.size.height>0 {
                         let renderer=ImageRenderer(content:Canvas { ctx,size in draw(ctx,size:size,now:date) }.frame(width:geo.size.width,height:geo.size.height))
                         renderer.scale=capture.media.recording ? 1 : min(1080/geo.size.width,1920/geo.size.height)
-                        if let overlay=renderer.uiImage {capture.media.ingest(camera:camera,overlay:overlay,viewSize:geo.size,now:now)}
+                        if let canvas=renderer.uiImage {
+                            let overlay:UIImage
+                            if creature != 0, let scene=stage.snapshot(size:geo.size) {
+                                overlay=UIGraphicsImageRenderer(size:geo.size).image { _ in
+                                    scene.draw(in:CGRect(origin:.zero,size:geo.size))
+                                    canvas.draw(in:CGRect(origin:.zero,size:geo.size))
+                                }
+                            } else { overlay=canvas }
+                            capture.media.ingest(camera:camera,overlay:overlay,viewSize:geo.size,now:now)
+                        }
                     }
                 }
                 .onChange(of:creature) { _ in particles.removeAll(); lastShot = -10; afterglow = 0 }

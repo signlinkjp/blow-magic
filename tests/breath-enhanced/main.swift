@@ -11,7 +11,11 @@ for rate in [16000.0,44100,48000]{
     check(d.process(noise(count,0.8),sampleRate:rate,suppressed:true)==0,"feedback gate \(rate)")
     check(d.process(noise(count,0.18),sampleRate:rate)==0,"fresh onset required \(rate)")
     d.reset()
-    let voiced=(0..<count).map{i in Float(0.10*sin(Double(i)*2*Double.pi*220/rate)+0.065*sin(Double(i)*2*Double.pi*1760/rate))}
+    let voiced:[Float]=(0..<count).map{i in
+        let a:Double=0.10*sin(Double(i)*2*Double.pi*220/rate)
+        let b:Double=0.065*sin(Double(i)*2*Double.pi*1760/rate)
+        return Float(a+b)
+    }
     for _ in 0..<10{p=d.process(voiced,sampleRate:rate)}
     check(p==0,"periodic signal \(rate)")
     var pop=[Float](repeating:0,count:count);pop[count/2]=1

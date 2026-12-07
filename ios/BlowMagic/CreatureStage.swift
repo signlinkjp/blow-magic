@@ -1,0 +1,540 @@
+import SwiftUI
+import SceneKit
+import UIKit
+import AVFoundation
+import simd
+
+/// No.022-B: the real 3D creature inside the shipping LIVE MAGIC screen (iOS).
+///
+/// SceneKit draws the converted GLB over the camera preview while
+/// `CreatureStageCore` decides everything it does: the jaw opens with the real microphone breath,
+/// the head and neck turn toward the detected face, blinking has head/wing/tail follow-through,
+/// and the mouth socket is projected to screen coordinates so the 2D magic starts between the
+/// teeth. Photos and video frames composite the drawn scene under the magic layer.
+final class CreatureStageHandle: ObservableObject {
+    fileprivate weak var controller: CreatureStageController?
+    @Published var ready = false
+
+    func mouthPoint() -> CGPoint? { controller?.mouthPoint() }
+    func feetPoint() -> CGPoint? { controller?.feetPoint() }
+    func snapshot(size: CGSize) -> UIImage? { controller?.snapshot(size: size) }
+    func setPower(_ value: Float) { controller?.setPower(value) }
+    func setAim(_ point: CGPoint?, in size: CGSize) { controller?.setAim(point, in: size) }
+    func clear() { controller?.clear() }
+}
+
+struct CreatureStageView: UIViewRepresentable {
+    let handle: CreatureStageHandle
+    let kind: Int
+
+    func makeUIView(context: Context) -> CreatureStageUIView {
+        let view = CreatureStageUIView(handle: handle)
+        view.setKind(kind)
+        return view
+    }
+
+    func updateUIView(_ view: CreatureStageUIView, context: Context) {
+        view.setKind(kind)
+    }
+}
+
+final class CreatureStageUIView: UIView {
+    private let sceneView = SCNView(frame: .zero)
+    private let handle: CreatureStageHandle
+    private var controller: CreatureStageController?
+    private var kind = 0
+
+    init(handle: CreatureStageHandle) {
+        self.handle = handle
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        isOpaque = false
+        sceneView.frame = bounds
+        sceneView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        sceneView.backgroundColor = .clear
+        sceneView.isOpaque = false
+        sceneView.antialiasingMode = .multisampling2X
+        sceneView.preferredFramesPerSecond = 30
+        sceneView.isPlaying = true
+        sceneView.allowsCameraControl = false
+        sceneView.isUserInteractionEnabled = false
+        addSubview(sceneView)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func setKind(_ value: Int) {
+        guard value != kind else { return }
+        kind = value
+        controller?.stop()
+        controller = nil
+        handle.ready = false
+        guard value != 0 else { sceneView.scene = nil; return }
+        let spec = value == 2 ? CreatureLabSpec.trex : CreatureLabSpec.fireDragon
+        guard let (model, pose) = CreatureStageAssets.load(spec: spec) else {
+            NSLog("CreatureStage: model missing for %@", spec.key)
+            return
+        }
+        let controller = CreatureStageController(model: model, pose: pose, spec: spec,
+                                                 sceneView: sceneView)
+        self.controller = controller
+        sceneView.scene = controller.scene
+        sceneView.delegate = controller
+        sceneView.pointOfView = controller.cameraNode
+        controller.start()
+        handle.controller = controller
+        handle.ready = true
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        sceneView.frame = bounds
+        controller?.stageSize = bounds.size
+    }
+}
+
+// --------------------------------------------------------------------------- assets
+
+enum CreatureStageAssets {
+    private static var cache: [String: (CreatureModel, CreatureLabPose)] = [:]
+
+    static func load(spec: CreatureLabSpec) -> (CreatureModel, CreatureLabPose)? {
+        if let hit = cache[spec.key] { return hit }
+        let name = (spec.assetName as NSString).deletingPathExtension
+        let directory = (spec.assetName as NSString).deletingLastPathComponent
+        guard let url = Bundle.main.url(forResource: name, withExtension: "bmc", subdirectory: directory)
+            ?? Bundle.main.url(forResource: name, withExtension: "bmc") else { return nil }
+        do {
+            let model = try CreatureModel(data: Data(contentsOf: url))
+            let pose = CreatureLabPose(model: model, spec: spec)
+            cache[spec.key] = (model, pose)
+            return (model, pose)
+        } catch {
+            NSLog("CreatureStage: failed to read %@: %@", url.lastPathComponent, "\(error)")
+            return nil
+        }
+    }
+}
+
+// --------------------------------------------------------------------------- controller
+
+final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
+
+    let scene: SCNScene
+    let model: CreatureModel
+    let pose: CreatureLabPose
+    let spec: CreatureLabSpec
+    let cameraNode = SCNNode()
+    var stageSize: CGSize = .zero
+
+    private let sceneView: SCNView
+
+    private var boneNodes: [SCNNode] = []
+    private let creatureRoot = SCNNode()
+    private var started = CACurrentMediaTime()
+    private var lastTime: TimeInterval = 0
+    private var state = CreatureStageCore.State()
+    private var rawPower: Double = 0
+    private var aimScreen: CGPoint?
+    private var mouthWorld = Vec3()
+    private var feetWorld = Vec3()
+    private let lock = NSLock()
+
+    init(model: CreatureModel, pose: CreatureLabPose, spec: CreatureLabSpec, sceneView: SCNView) {
+        self.model = model
+        self.pose = pose
+        self.spec = spec
+        self.sceneView = sceneView
+        self.scene = SCNScene()
+        super.init()
+        buildScene()
+    }
+
+    func start() {
+        started = CACurrentMediaTime()
+        lastTime = started
+        state = CreatureStageCore.State()
+    }
+
+    func stop() {
+        rawPower = 0
+        aimScreen = nil
+        sceneView.delegate = nil
+    }
+
+    func clear() {
+        rawPower = 0
+        aimScreen = nil
+        state = CreatureStageCore.State()
+    }
+
+    func setPower(_ value: Float) { rawPower = Double(min(1, max(0, value))) }
+
+    func setAim(_ point: CGPoint?, in size: CGSize) {
+        stageSize = size
+        aimScreen = point
+    }
+
+    // ------------------------------------------------------------------ scene
+
+    private func buildScene() {
+        scene.background.contents = nil
+        creatureRoot.name = "creatureRoot"
+        scene.rootNode.addChildNode(creatureRoot)
+
+        var nodes: [SCNNode] = []
+        nodes.reserveCapacity(model.nodes.count)
+        for node in model.nodes {
+            let scn = SCNNode()
+            scn.name = node.name
+            nodes.append(scn)
+        }
+        for (index, node) in model.nodes.enumerated() {
+            if node.parent >= 0, node.parent < nodes.count, node.parent != index {
+                nodes[node.parent].addChildNode(nodes[index])
+            } else {
+                creatureRoot.addChildNode(nodes[index])
+            }
+        }
+        boneNodes = nodes
+
+        let boneInverse: [NSValue] = stride(from: 0, to: model.inverseBind.count, by: 16).map { start in
+            let v = Array(model.inverseBind[start..<min(start + 16, model.inverseBind.count)])
+            guard v.count == 16 else { return NSValue(scnMatrix4: SCNMatrix4Identity) }
+            let m = SCNMatrix4(
+                m11: Float(v[0]), m12: Float(v[4]), m13: Float(v[8]), m14: Float(v[12]),
+                m21: Float(v[1]), m22: Float(v[5]), m23: Float(v[9]), m24: Float(v[13]),
+                m31: Float(v[2]), m32: Float(v[6]), m33: Float(v[10]), m34: Float(v[14]),
+                m41: Float(v[3]), m42: Float(v[7]), m43: Float(v[11]), m44: Float(v[15])
+            )
+            return NSValue(scnMatrix4: m)
+        }
+        let skinBones: [SCNNode] = model.jointNodes.compactMap { index in
+            index >= 0 && index < nodes.count ? nodes[index] : nil
+        }
+        let canSkin = !skinBones.isEmpty && skinBones.count == boneInverse.count
+
+        for mesh in model.meshes {
+            guard mesh.node >= 0, mesh.node < nodes.count else { continue }
+            let host = nodes[mesh.node]
+            for (primitiveIndex, primitive) in mesh.primitives.enumerated() {
+                let vertexCount = primitive.vertexCount
+                guard vertexCount > 0 else { continue }
+                var vertices = [SCNVector3](repeating: SCNVector3Zero, count: vertexCount)
+                var normals = [SCNVector3](repeating: SCNVector3Zero, count: vertexCount)
+                var uvs = [CGPoint](repeating: .zero, count: vertexCount)
+                for i in 0..<vertexCount {
+                    vertices[i] = SCNVector3(primitive.positions[i * 3], primitive.positions[i * 3 + 1], primitive.positions[i * 3 + 2])
+                    normals[i] = SCNVector3(primitive.normals[i * 3], primitive.normals[i * 3 + 1], primitive.normals[i * 3 + 2])
+                    uvs[i] = CGPoint(x: CGFloat(primitive.uvs[i * 2]), y: CGFloat(primitive.uvs[i * 2 + 1]))
+                }
+                var sources: [SCNGeometrySource] = [
+                    SCNGeometrySource(vertices: vertices),
+                    SCNGeometrySource(normals: normals),
+                    SCNGeometrySource(textureCoordinates: uvs),
+                ]
+                if canSkin {
+                    var weightValues = [Float](repeating: 0, count: vertexCount * 4)
+                    var indexValues = [Float](repeating: 0, count: vertexCount * 4)
+                    for i in 0..<(vertexCount * 4) {
+                        weightValues[i] = primitive.weights[i]
+                        indexValues[i] = Float(primitive.joints[i])
+                    }
+                    let weightData = weightValues.withUnsafeBufferPointer { Data(buffer: $0) }
+                    let indexData = indexValues.withUnsafeBufferPointer { Data(buffer: $0) }
+                    let weightsSource = SCNGeometrySource(
+                        data: weightData, semantic: .boneWeights, vectorCount: vertexCount,
+                        usesFloatComponents: true, componentsPerVector: 4,
+                        bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0, dataStride: 16)
+                    let indicesSource = SCNGeometrySource(
+                        data: indexData, semantic: .boneIndices, vectorCount: vertexCount,
+                        usesFloatComponents: true, componentsPerVector: 4,
+                        bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0, dataStride: 16)
+                    let geometry = SCNGeometry(sources: sources, elements: [Self.element(primitive.indices)])
+                    let skin = SCNSkinner(baseGeometry: geometry, bones: skinBones,
+                                          boneInverseBindTransforms: boneInverse,
+                                          boneWeights: weightsSource, boneIndices: indicesSource)
+                    skin.skeleton = creatureRoot
+                    geometry.materials = [material(for: primitive.material)]
+                    let vertexNode = SCNNode(geometry: geometry)
+                    vertexNode.name = "\(mesh.name)_\(primitiveIndex)"
+                    vertexNode.skinner = skin
+                    host.addChildNode(vertexNode)
+                } else {
+                    let geometry = SCNGeometry(sources: sources, elements: [Self.element(primitive.indices)])
+                    geometry.materials = [material(for: primitive.material)]
+                    let vertexNode = SCNNode(geometry: geometry)
+                    vertexNode.name = "\(mesh.name)_\(primitiveIndex)"
+                    host.addChildNode(vertexNode)
+                }
+            }
+        }
+
+        // normalise: about 1 unit tall, feet on y = 0, facing the camera
+        let height = max(0.0001, pose.boundsMax.y - pose.boundsMin.y)
+        let scale = 1.0 / height
+        let centerX = (pose.boundsMin.x + pose.boundsMax.x) / 2
+        let centerZ = (pose.boundsMin.z + pose.boundsMax.z) / 2
+        creatureRoot.scale = SCNVector3(Float(scale), Float(scale), Float(scale))
+        creatureRoot.position = SCNVector3(Float(-centerX * scale), Float(-pose.boundsMin.y * scale), Float(-centerZ * scale))
+        creatureRoot.eulerAngles = SCNVector3(0, Float(CreatureStageCore.frame.facingYawDegrees * Double.pi / 180), 0)
+
+        addLighting()
+        addContactShadow()
+        addCamera()
+    }
+
+    private static func element(_ indices: [UInt32]) -> SCNGeometryElement {
+        let data = indices.withUnsafeBufferPointer { Data(buffer: $0) }
+        return SCNGeometryElement(data: data, primitiveType: .triangles,
+                                  primitiveCount: indices.count / 3, bytesPerIndex: 4)
+    }
+
+    private func material(for index: Int) -> SCNMaterial {
+        let m = SCNMaterial()
+        guard index >= 0, index < model.materials.count else { return m }
+        let source = model.materials[index]
+        m.lightingModel = .physicallyBased
+        m.isDoubleSided = source.doubleSided
+        if let image = texture(source.baseColorTexture) {
+            m.diffuse.contents = image
+        } else {
+            m.diffuse.contents = UIColor(red: CGFloat(source.baseColor[0]), green: CGFloat(source.baseColor[1]),
+                                         blue: CGFloat(source.baseColor[2]), alpha: CGFloat(source.baseColor[3]))
+        }
+        if source.alphaMode == 2 { m.blendMode = .alpha }
+        if let normal = texture(source.normalTexture) {
+            m.normal.contents = normal
+            m.normal.intensity = CGFloat(source.normalScale)
+        }
+        if let orm = texture(source.metallicRoughnessTexture) {
+            m.metalness.contents = orm
+            m.roughness.contents = orm
+            m.metalness.intensity = 1
+            m.roughness.intensity = 1
+        } else {
+            m.metalness.contents = NSNumber(value: source.metallic)
+            m.roughness.contents = NSNumber(value: source.roughness)
+        }
+        if let occlusion = texture(source.occlusionTexture) {
+            m.ambientOcclusion.contents = occlusion
+            m.ambientOcclusion.intensity = CGFloat(source.occlusionStrength)
+        }
+        if source.emissive.count == 3, source.emissive[0] + source.emissive[1] + source.emissive[2] > 0 {
+            m.emission.contents = UIColor(red: CGFloat(source.emissive[0]), green: CGFloat(source.emissive[1]),
+                                          blue: CGFloat(source.emissive[2]), alpha: 1)
+            m.emission.intensity = 1.4
+        }
+        for property in [m.diffuse, m.normal, m.metalness, m.roughness] {
+            property.wrapS = .repeat
+            property.wrapT = .repeat
+            property.mipFilter = .linear
+        }
+        return m
+    }
+
+    private var imageCache: [Int: UIImage] = [:]
+
+    private func texture(_ index: Int) -> UIImage? {
+        guard index >= 0, index < model.textures.count else { return nil }
+        if let hit = imageCache[index] { return hit }
+        guard let image = UIImage(data: model.textures[index].data) else { return nil }
+        imageCache[index] = image
+        return image
+    }
+
+    private func addLighting() {
+        scene.lightingEnvironment.contents = CreatureStageLighting.environmentImage()
+        scene.lightingEnvironment.intensity = 1.25
+        let key = SCNNode()
+        let keyLight = SCNLight()
+        keyLight.type = .directional
+        keyLight.color = UIColor(red: 1.0, green: 0.955, blue: 0.90, alpha: 1)
+        keyLight.intensity = 1500
+        keyLight.castsShadow = false
+        key.light = keyLight
+        key.eulerAngles = SCNVector3(-0.75, -0.55, 0)
+        scene.rootNode.addChildNode(key)
+
+        let rim = SCNNode()
+        let rimLight = SCNLight()
+        rimLight.type = .directional
+        rimLight.color = UIColor(red: 0.55, green: 0.70, blue: 1.0, alpha: 1)
+        rimLight.intensity = 700
+        rim.light = rimLight
+        rim.eulerAngles = SCNVector3(-0.25, 2.4, 0)
+        scene.rootNode.addChildNode(rim)
+
+        let ambient = SCNNode()
+        let ambientLight = SCNLight()
+        ambientLight.type = .ambient
+        ambientLight.color = UIColor(red: 0.35, green: 0.42, blue: 0.55, alpha: 1)
+        ambientLight.intensity = 180
+        ambient.light = ambientLight
+        scene.rootNode.addChildNode(ambient)
+    }
+
+    /// A soft contact shadow so the creature sits on the real floor without a visible plane.
+    private func addContactShadow() {
+        let plane = SCNPlane(width: 1.5, height: 1.5)
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = CreatureStageLighting.shadowImage()
+        material.blendMode = .alpha
+        material.writesToDepthBuffer = false
+        material.readsFromDepthBuffer = false
+        material.isDoubleSided = true
+        plane.materials = [material]
+        let node = SCNNode(geometry: plane)
+        node.name = "contactShadow"
+        node.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
+        node.position = SCNVector3(0, 0.003, 0)
+        node.renderingOrder = -1
+        creatureRoot.addChildNode(node)
+    }
+
+    private func addCamera() {
+        let cam = CreatureStageCore.Camera()
+        let camera = SCNCamera()
+        camera.fieldOfView = CGFloat(cam.fovDegrees)
+        camera.projectionDirection = .vertical
+        camera.wantsHDR = true
+        camera.bloomIntensity = 0.35
+        camera.bloomThreshold = 0.8
+        camera.bloomBlurRadius = 10
+        camera.wantsExposureAdaptation = false
+        camera.screenSpaceAmbientOcclusionIntensity = 0.5
+        camera.zNear = cam.near
+        camera.zFar = cam.far
+        cameraNode.camera = camera
+        cameraNode.name = "camera"
+        let yr = cam.yawDegrees * Double.pi / 180
+        let pr = cam.pitchDegrees * Double.pi / 180
+        cameraNode.position = SCNVector3(
+            Float(cam.distance * cos(pr) * sin(yr)),
+            Float(cam.targetY + cam.distance * sin(pr)),
+            Float(cam.distance * cos(pr) * cos(yr))
+        )
+        cameraNode.look(at: SCNVector3(0, Float(cam.targetY), 0), up: SCNVector3(0, 1, 0),
+                        localFront: SCNVector3(0, 0, -1))
+        scene.rootNode.addChildNode(cameraNode)
+    }
+
+    // ------------------------------------------------------------------ frame
+
+    func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        let seconds = time - started
+        let dt = lastTime == 0 ? 1.0 / 60.0 : time - lastTime
+        lastTime = time
+
+        let size = stageSize.width > 1 ? stageSize : sceneView.bounds.size
+        let width = Double(size.width)
+        let height = Double(size.height)
+        let vp = CreatureStageCore.viewProjection(CreatureStageCore.camera, width: width, height: height)
+        let anchorWorld = pose.mouthWorld
+        let anchor = CreatureStageCore.project(anchorWorld, vp, width: width, height: height)
+
+        let aim = aimScreen
+        var input = CreatureStageCore.Input(rawPower: rawPower, seconds: seconds, dt: dt)
+        input.width = width
+        input.height = height
+        input.anchorX = anchor.x
+        input.anchorY = anchor.y
+        if let aim {
+            input.targeting = true
+            input.targetX = Double(aim.x)
+            input.targetY = Double(aim.y)
+        }
+        state = CreatureStageCore.step(previous: state, input: input, spec: spec)
+
+        var cue = CreatureLabPose.StageCue()
+        cue.headYaw = state.headYaw
+        cue.headPitch = state.headPitch
+        cue.neckYaw = state.neckYaw
+        cue.neckPitch = state.neckPitch
+        cue.blinkDip = state.blinkDip
+        cue.blink = state.blink
+        cue.wingKick = state.wingKick
+        cue.tailKick = state.tailKick
+        pose.update(time: seconds, breathPower: state.power, stage: cue)
+
+        for (index, node) in boneNodes.enumerated() where index < pose.localMatrices.count {
+            node.simdTransform = CreatureStageLighting.simd(pose.localMatrices[index])
+        }
+
+        lock.lock()
+        mouthWorld = pose.mouthWorld
+        feetWorld = pose.localMatrices.isEmpty ? Vec3() : Vec3()
+        lock.unlock()
+    }
+
+    // ------------------------------------------------------------------ output
+
+    /// Mouth socket in view points, projected by the same camera that drew the scene.
+    func mouthPoint() -> CGPoint? {
+        lock.lock()
+        let world = mouthWorld
+        lock.unlock()
+        let point = sceneView.projectPoint(SCNVector3(Float(world.x), Float(world.y), Float(world.z)))
+        guard point.x.isFinite, point.y.isFinite else { return nil }
+        let bounds = sceneView.bounds
+        guard point.x >= -40, point.y >= -40, point.x <= bounds.width + 40, point.y <= bounds.height + 40 else { return nil }
+        return CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
+    }
+
+    func feetPoint() -> CGPoint? {
+        let world = creatureRoot.simdWorldTransform * SIMD4<Float>(0, 0, 0, 1)
+        let point = sceneView.projectPoint(SCNVector3(world.x, world.y, world.z))
+        guard point.x.isFinite, point.y.isFinite else { return nil }
+        return CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
+    }
+
+    /// The scene alone, transparent, at the requested size (for photo/video compositing).
+    func snapshot(size: CGSize) -> UIImage? {
+        guard size.width > 1, size.height > 1 else { return nil }
+        let image = sceneView.snapshot()
+        if abs(image.size.width - size.width) < 1 && abs(image.size.height - size.height) < 1 { return image }
+        let renderer = UIGraphicsImageRenderer(size: size)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+}
+
+// --------------------------------------------------------------------------- helpers
+
+enum CreatureStageLighting {
+    static func simd(_ m: Mat4) -> simd_float4x4 {
+        simd_float4x4(
+            SIMD4<Float>(Float(m.m[0]), Float(m.m[1]), Float(m.m[2]), Float(m.m[3])),
+            SIMD4<Float>(Float(m.m[4]), Float(m.m[5]), Float(m.m[6]), Float(m.m[7])),
+            SIMD4<Float>(Float(m.m[8]), Float(m.m[9]), Float(m.m[10]), Float(m.m[11])),
+            SIMD4<Float>(Float(m.m[12]), Float(m.m[13]), Float(m.m[14]), Float(m.m[15]))
+        )
+    }
+
+    static func environmentImage() -> UIImage {
+        let size = CGSize(width: 128, height: 64)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let colors = [UIColor(red: 0.30, green: 0.40, blue: 0.58, alpha: 1).cgColor,
+                          UIColor(red: 0.05, green: 0.06, blue: 0.08, alpha: 1).cgColor,
+                          UIColor(red: 0.20, green: 0.18, blue: 0.15, alpha: 1).cgColor]
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 0.55, 1])!
+            context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
+            context.cgContext.setFillColor(UIColor(red: 1.0, green: 0.92, blue: 0.80, alpha: 0.85).cgColor)
+            context.cgContext.fillEllipse(in: CGRect(x: 76, y: 8, width: 28, height: 18))
+        }
+    }
+
+    static func shadowImage() -> UIImage {
+        let size = CGSize(width: 128, height: 128)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let colors = [UIColor(white: 0, alpha: 0.42).cgColor, UIColor(white: 0, alpha: 0).cgColor]
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1])!
+            context.cgContext.drawRadialGradient(gradient,
+                                                startCenter: CGPoint(x: size.width / 2, y: size.height / 2), startRadius: 0,
+                                                endCenter: CGPoint(x: size.width / 2, y: size.height / 2), endRadius: size.width / 2,
+                                                options: [])
+        }
+    }
+}
