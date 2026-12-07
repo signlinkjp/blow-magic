@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
 
 // Main thread owns capture/UI; one worker owns encoder/files. Silent video by design.
-internal class MagicMedia(private val activity:ComponentActivity, private val capture:(Int,Int)->Bitmap?,private val asyncCapture:((Int,Int,(Bitmap?)->Unit)->Unit)?=null,private val update:(Boolean,Boolean,String)->Unit){
+internal class MagicMedia(private val activity:ComponentActivity, private val capture:(Int,Int)->Bitmap?,private val asyncCapture:((Int,Int,(Bitmap?)->Unit)->Unit)?=null,private val onSound:((String)->Unit)?=null,private val update:(Boolean,Boolean,String)->Unit){
     private val handler=Handler(Looper.getMainLooper());private val worker=Executors.newSingleThreadExecutor();private val inFlight=AtomicBoolean(false)
     var busy=false;private set
     var recording=false;private set
@@ -35,7 +35,7 @@ internal class MagicMedia(private val activity:ComponentActivity, private val ca
     fun photo(w:Int,h:Int){
         if(busy||closing)return
         val (x,y)=MediaMath.dimensions(w,h,false)?:return
-        val token=++generation;busy=true;pendingPhoto=true;status(tr("写真を準備中"))
+        val token=++generation;busy=true;pendingPhoto=true;onSound?.invoke("ui_shutter");status(tr("写真を準備中"))
         handler.postDelayed({if(pendingPhoto&&generation==token){pendingPhoto=false;generation++;finish(tr("カメラ映像を取得できません"))}},2000)
         obtain(x,y){image->
             if(closing||generation!=token||!pendingPhoto){image?.recycle();return@obtain}
@@ -48,7 +48,7 @@ internal class MagicMedia(private val activity:ComponentActivity, private val ca
     fun start(w:Int,h:Int){
         if(busy||closing)return
         val (x,y)=MediaMath.dimensions(w,h,true)?:return
-        val token=++generation;width=x;height=y;busy=true;recording=true;started=SystemClock.elapsedRealtime();inFlight.set(false);status(tr("● 録画中（最大15秒・無音）"))
+        val token=++generation;width=x;height=y;busy=true;recording=true;onSound?.invoke("rec_start");started=SystemClock.elapsedRealtime();inFlight.set(false);status(tr("● 録画中（最大15秒・無音）"))
         worker.execute{try{encoder=SilentEncoder(temp("mp4"),x,y)}catch(e:Exception){handler.post{if(recording&&generation==token){generation++;handler.removeCallbacks(tick);finish(tr("動画エンコーダー利用不可"))}}}}
         handler.post(tick)
     }
@@ -69,7 +69,7 @@ internal class MagicMedia(private val activity:ComponentActivity, private val ca
     fun stop(){
         if(pendingPhoto){pendingPhoto=false;generation++;finish(tr("撮影を中止しました"))}
         if(!recording)return
-        recording=false;generation++;handler.removeCallbacks(tick);status(tr("動画を保存中"))
+        recording=false;generation++;handler.removeCallbacks(tick);onSound?.invoke("rec_stop");status(tr("動画を保存中"))
         worker.execute{val e=encoder;encoder=null;try{checkNotNull(e);val f=e.finish();publish(f,"video/mp4")}catch(ex:Exception){e?.abort();handler.post{finish(tr("動画生成に失敗しました"))}}}
     }
     fun resume(){active=true;launchLegacy()}

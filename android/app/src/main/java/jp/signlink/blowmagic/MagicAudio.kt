@@ -49,7 +49,7 @@ internal class MagicAudio(private val context:Context){
         val id=ids[name]?:return;if(id !in loaded)return
         if(!focused){focused=manager.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;if(!focused)return}
         stop(name);val v=(volume()*strength).coerceIn(0f,1f)
-        if(mic)gate((limit?:durations.getOrDefault(name,2200L))+200)
+        if(mic&&!held)gate((limit?:durations.getOrDefault(name,2200L))+200)
         val stream=pool.play(id,v,v,1,if(loop)-1 else 0,1f);if(stream==0)return
         streams[name]=stream;if(cast)castStreams.add(name)
         if(limit!=null){val job=Runnable{stop(name)};jobs[name]=job;handler.postDelayed(job,limit)}

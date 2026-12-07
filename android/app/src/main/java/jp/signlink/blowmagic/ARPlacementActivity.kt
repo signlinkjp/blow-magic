@@ -55,12 +55,14 @@ class ARPlacementActivity : ComponentActivity() {
     private lateinit var faceOverlay:FaceOverlay
     private lateinit var targetSwitch:Switch
     private var micEnabled=true
-    private val audio=WorldBreath()
+    private lateinit var sfx:MagicAudio
+    private val audio=WorldBreath{::sfx.isInitialized && sfx.blocksMic()}
     private val handler=Handler(Looper.getMainLooper())
-    private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=audio.power;meter.progress=(max(audio.power,if(renderer.touch) .75f else 0f)*100).toInt();micStatus.text=if(micEnabled)audio.status else tr("息検知 OFF");targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;cast.text=if(!renderer.placed)tr("床をタップして配置") else if(renderer.faceMode&&!renderer.targetReady)tr("顔をタップして選択") else tr("魔法を放つ（長押し）");faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
+    private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=if(sfx.blocksMic())0f else audio.power;sfx.update(renderer.effect,renderer.kind,renderer.soundPower,renderer.touch,renderer.captureReady&&(!renderer.faceMode||renderer.targetReady));meter.progress=(max(audio.power,if(renderer.touch) .75f else 0f)*100).toInt();micStatus.text=if(micEnabled)audio.status else tr("息検知 OFF");targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;cast.text=if(!renderer.placed)tr("床をタップして配置") else if(renderer.faceMode&&!renderer.targetReady)tr("顔をタップして選択") else tr("魔法を放つ（長押し）");faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         MagicLanguage.load(this)
+        sfx=MagicAudio(this)
         micEnabled=MagicPreferences.mic(this);audio.sensitivity=MagicPreferences.sensitivity(this)
         onBackPressedDispatcher.addCallback(this,object:androidx.activity.OnBackPressedCallback(true){override fun handleOnBackPressed(){if(!media.busy)finish() else if(media.recording)media.stop()}})
         val root=FrameLayout(this)
@@ -100,10 +102,10 @@ class ARPlacementActivity : ComponentActivity() {
         slider(tr("感度"),150,((audio.sensitivity-.5f)*100).toInt()){audio.sensitivity=.5f+it/100f;MagicPreferences.saveSensitivity(this,audio.sensitivity)}
         val micRow=LinearLayout(this);micStatus=TextView(this).apply{text=tr("息検知 準備中");setTextColor(Color.WHITE)}
         micRow.addView(micStatus,LinearLayout.LayoutParams(0,-2,1f))
-        micRow.addView(Switch(this).apply{text=tr("息検知");setTextColor(Color.WHITE);isChecked=micEnabled;setOnCheckedChangeListener{_,on->micEnabled=on;MagicPreferences.saveMic(this@ARPlacementActivity,on);if(on&&resumed){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),41)}else audio.stop()}})
+        micRow.addView(Switch(this).apply{text=tr("息検知");setTextColor(Color.WHITE);isChecked=micEnabled;setOnCheckedChangeListener{_,on->micEnabled=on;sfx.setMic(on);MagicPreferences.saveMic(this@ARPlacementActivity,on);if(on&&resumed){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),41)}else audio.stop()}})
         bottom.addView(micRow);meter=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100};bottom.addView(meter)
         val names=listOf(tr("🌪️ 風"),tr("🫧 泡"),tr("🔥 炎"),tr("🧊 氷"),tr("💧 水"),tr("🌸 花"));val choices=mutableListOf<Button>()
-        for(group in 0..1){val line=LinearLayout(this);for(i in group*3 until group*3+3){val b=button(names[i]){renderer.effect=i;choices.forEachIndexed{j,v->v.alpha=if(i==j)1f else .65f}};b.alpha=if(i==2)1f else .65f;choices.add(b);line.addView(b,LinearLayout.LayoutParams(0,-2,1f))};bottom.addView(line)}
+        for(group in 0..1){val line=LinearLayout(this);for(i in group*3 until group*3+3){val b=button(names[i]){sfx.ui("ui_tap");renderer.effect=i;choices.forEachIndexed{j,v->v.alpha=if(i==j)1f else .65f}};b.alpha=if(i==2)1f else .65f;choices.add(b);line.addView(b,LinearLayout.LayoutParams(0,-2,1f))};bottom.addView(line)}
         cast=button(tr("床をタップして配置")){};cast.isEnabled=false;cast.setOnTouchListener{v,e->when(e.actionMasked){MotionEvent.ACTION_DOWN->{v.parent.requestDisallowInterceptTouchEvent(true);renderer.touch=renderer.placed&&(!renderer.faceMode||renderer.targetReady);true};MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{v.parent.requestDisallowInterceptTouchEvent(false);renderer.touch=false;if(e.actionMasked==MotionEvent.ACTION_UP)v.performClick();true};else->true}};bottom.addView(cast)
                 val captureRow=LinearLayout(this)
         photoButton=button(tr("📷 写真")){if(renderer.captureReady)media.photo(surface.width,surface.height)}
@@ -111,7 +113,7 @@ class ARPlacementActivity : ComponentActivity() {
         captureRow.addView(photoButton,LinearLayout.LayoutParams(0,-2,1f));captureRow.addView(videoButton,LinearLayout.LayoutParams(0,-2,1f));bottom.addView(captureRow)
         mediaStatus=TextView(this).apply{text=tr("最大15秒・無音");setTextColor(Color.WHITE)};bottom.addView(mediaStatus)
         val footer=LinearLayout(this);clearButton=button(tr("配置を解除")){if(!media.busy){targetSwitch.isChecked=false;renderer.touch=false;renderer.clearRequested=true}};footer.addView(clearButton);bottom.addView(footer)
-        media=MagicMedia(this,{_,_->null},asyncCapture={w,h,done->copyARFrame(w,h,done)}){_,_,message->mediaStatus.text=message;updateMediaControls()}
+        media=MagicMedia(this,{_,_->null},asyncCapture={w,h,done->copyARFrame(w,h,done)},onSound={sfx.ui(it)}){_,_,message->mediaStatus.text=message;updateMediaControls()}
         updateMediaControls()
 
         val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,FrameLayout.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.64).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
@@ -153,18 +155,18 @@ class ARPlacementActivity : ComponentActivity() {
                 }catch(e:Exception){s.close();throw e}
             }
             val s=session ?: return
-            s.resume();renderer.session=s;renderer.running=true;surface.onResume();resumed=true;media.resume()
+            s.resume();renderer.session=s;renderer.running=true;surface.onResume();resumed=true;sfx.start(micEnabled);media.resume()
             if(micEnabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else if(micEnabled)audio.status=tr("マイク許可なし・タッチ操作")
             handler.removeCallbacks(refresh);handler.post(refresh)
         }catch(e:Exception){status.text=tr("ARを開始できません。通常カメラに戻ってください")+" ("+e.javaClass.simpleName+")"}
     }
     override fun onPause(){
-        media.pause();renderer.captureReady=false;renderer.running=false;renderer.resetTargetRequested=true;renderer.touch=false;renderer.micPower=0f;handler.removeCallbacks(refresh);audio.stop()
+        sfx.pause();media.pause();renderer.captureReady=false;renderer.running=false;renderer.resetTargetRequested=true;renderer.touch=false;renderer.micPower=0f;handler.removeCallbacks(refresh);audio.stop()
         if(resumed){surface.onPause();session?.pause();resumed=false}
         super.onPause()
     }
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==41&&resumed&&micEnabled&&grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)audio.start()}
-    override fun onDestroy(){handler.removeCallbacks(refresh);media.close();audio.stop();renderer.running=false;renderer.session=null;renderer.closeFaces();session?.close();session=null;super.onDestroy()}
+    override fun onDestroy(){handler.removeCallbacks(refresh);sfx.release();media.close();audio.stop();renderer.running=false;renderer.session=null;renderer.closeFaces();session?.close();session=null;super.onDestroy()}
 }
 private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLSurfaceView.Renderer{
     @Volatile var session:Session?=null
@@ -175,6 +177,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
     @Volatile var clearRequested=false
     @Volatile var effect=2
     @Volatile var micPower=0f
+    @Volatile var soundPower=0f
     @Volatile var touch=false
     @Volatile var placed=false
     @Volatile var captureReady=false
@@ -300,7 +303,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
         vertices=if(existing!=null&&existing.capacity()>=a.size){existing.clear();existing.put(a);existing.position(0);existing}else buffer(a)
         count=points.size;modelKind=model
     }
-    private fun clearSimulation(){captureReady=false;simulation.clear();lastTick=0;placed=false;touch=false}
+    private fun clearSimulation(){captureReady=false;soundPower=0f;simulation.clear();lastTick=0;placed=false;touch=false}
     private fun drawParticles(mvp:FloatArray,projection:FloatArray,size:Float){
         if(simulation.particles.isEmpty()||particleProgram==0)return
         val a=FloatArray(simulation.particles.size*8);var i=0
@@ -349,7 +352,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
                 if(faceMode){val f=target.fresh(faceNow);if(f!=null){val p=a.pose.inverse().transformPoint(floatArrayOf(f.wx.toFloat(),f.wy.toFloat(),f.wz.toFloat()));val desired=atan2(-p[2].toDouble(),p[0].toDouble());aimYaw=ARTargetLock.turn(aimYaw,desired,dt);ready=hypot(p[0].toDouble(),p[2].toDouble())>.15&&abs(ARTargetLock.delta(aimYaw,desired))<.30}else ready=false
                     if(!ready){simulation.cancelEmission();touch=false}
                 }else aimYaw=yaw.toDouble()*PI/180
-                targetReady=ready;simulation.step(dt,if(ready)max(micPower,if(touch).75f else 0f).toDouble() else 0.0,model,effect,bounds,true,aimYaw);mesh(model)}
+                targetReady=ready;simulation.step(dt,if(ready)max(micPower,if(touch).75f else 0f).toDouble() else 0.0,model,effect,bounds,true,aimYaw);soundPower=if(ready)simulation.power.toFloat() else 0f;mesh(model)}
             val b=vertices ?: run{captureReady=false;return};if(count==0){captureReady=false;return}
             val m=FloatArray(16);val v=FloatArray(16);val p=FloatArray(16);val vm=FloatArray(16);val mvp=FloatArray(16)
             a.pose.toMatrix(m,0);Matrix.rotateM(m,0,(aimYaw*180/PI).toFloat(),0f,1f,0f)
@@ -370,7 +373,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
 
 
 // Audio is local, no file output. A generation token prevents stale reads after pause.
-private class WorldBreath {
+private class WorldBreath(private val suppressed:()->Boolean) {
     @Volatile var power=0f
     @Volatile var sensitivity=1f
     @Volatile var status=tr("息検知 OFF")
@@ -386,8 +389,8 @@ private class WorldBreath {
                 val rate=16000;val min=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);require(min>0)
                 val r=AudioRecord(MediaRecorder.AudioSource.MIC,rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(min,2048));local=r
                 synchronized(this){if(token!=generation)return@Thread;check(r.state==AudioRecord.STATE_INITIALIZED);r.startRecording();check(r.recordingState==AudioRecord.RECORDSTATE_RECORDING);recorder=r;status=tr("息検知 ON")}
-                val pcm=ShortArray(320);val detector=BreathDetector()
-                while(token==generation&&!Thread.currentThread().isInterrupted){val n=r.read(pcm,0,pcm.size);if(n<0)break;if(n>1){val value=detector.process(FloatArray(n){pcm[it]/32768f},sensitivity);if(token==generation)power=value}}
+                val pcm=ShortArray(320);val detector=EnhancedBreathDetector()
+                while(token==generation&&!Thread.currentThread().isInterrupted){val n=r.read(pcm,0,pcm.size);if(n<0)break;if(n>1){val value=detector.process(FloatArray(n){pcm[it]/32768f},sensitivity,suppressed=suppressed());if(token==generation)power=if(suppressed())0f else value}}
             }catch(e:Exception){if(token==generation){power=0f;status=tr("マイク利用不可・タッチ操作")}}
             finally{try{local?.stop()}catch(_:Exception){};local?.release();synchronized(this){if(recorder===local)recorder=null;if(worker===Thread.currentThread())worker=null;if(token==generation){power=0f;if(status==tr("息検知 ON"))status=tr("息検知停止・タッチ操作")}}}
         }.apply{name="ar-breath-input";start()}

@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var cameraStatus: TextView
     private lateinit var meter: ProgressBar
     private lateinit var media: MagicMedia
+    private lateinit var sfx:MagicAudio
     private var front=false
     private var micEnabled=true
     private var visible=false
@@ -53,24 +54,26 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         MagicLanguage.load(this)
+        sfx=MagicAudio(this)
         micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this)
         onBackPressedDispatcher.addCallback(this,object:androidx.activity.OnBackPressedCallback(true){override fun handleOnBackPressed(){if(!media.busy)finish() else if(media.recording)media.stop()}})
         val root=FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         preview=PreviewView(this).apply { implementationMode=PreviewView.ImplementationMode.COMPATIBLE; scaleType=PreviewView.ScaleType.FILL_CENTER }
         root.addView(preview,FrameLayout.LayoutParams(-1,-1))
         particles=MagicView(this)
+        particles.onCastFrame={effect,kind,power->sfx.update(effect,kind,power,touch,visible && preview.previewStreamState.value==PreviewView.StreamState.STREAMING)}
         root.addView(particles,FrameLayout.LayoutParams(-1,-1))
         val top=panel()
         val header=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         header.addView(button("⌂").apply{contentDescription=tr("ホームへ戻る");setOnClickListener{if(!media.busy)finish()}})
         header.addView(text("LIVE MAGIC",16f),LinearLayout.LayoutParams(0,-2,1f))
         header.addView(button("AR").apply { contentDescription=tr("AR空間配置（試作）");setOnClickListener { if(!media.busy){ stopMic();cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); startActivity(android.content.Intent(this@MainActivity,ARPlacementActivity::class.java)) } } })
-        header.addView(button("🔄").apply { contentDescription=tr("カメラ切替"); setOnClickListener { if(media.busy) return@setOnClickListener; front=!front; particles.setFront(front); track.isChecked=true; track.text=if(front) tr("口元自動追跡") else tr("相手の顔を自動追跡"); startCamera() } })
+        header.addView(button("🔄").apply { contentDescription=tr("カメラ切替"); setOnClickListener { if(media.busy) return@setOnClickListener; sfx.ui("ui_switch_camera");front=!front; particles.setFront(front); track.isChecked=true; track.text=if(front) tr("口元自動追跡") else tr("相手の顔を自動追跡"); startCamera() } })
         top.addView(header); cameraStatus=text(tr("カメラ準備中"),12f); top.addView(cameraStatus)
         root.addView(top,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
         val bottom=panel(); val micRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         status=text(tr("マイク準備中"),13f); micRow.addView(status,LinearLayout.LayoutParams(0,-2,1f))
-        micSwitch=Switch(this).apply { text=tr("息検知"); setTextColor(Color.WHITE); isChecked=micEnabled; setOnCheckedChangeListener { _,checked -> micEnabled=checked;MagicPreferences.saveMic(this@MainActivity,checked); if(checked && visible){ if(allowed(Manifest.permission.RECORD_AUDIO)) startMic() else permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }else stopMic() } };micRow.addView(micSwitch)
+        micSwitch=Switch(this).apply { text=tr("息検知"); setTextColor(Color.WHITE); isChecked=micEnabled; setOnCheckedChangeListener { _,checked -> micEnabled=checked;sfx.setMic(checked);MagicPreferences.saveMic(this@MainActivity,checked); if(checked && visible){ if(allowed(Manifest.permission.RECORD_AUDIO)) startMic() else permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }else stopMic() } };micRow.addView(micSwitch)
         bottom.addView(micRow); meter=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { max=100 }; bottom.addView(meter,LinearLayout.LayoutParams(-1,dp(10)))
         val sensitivityRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }; sensitivityRow.addView(text(tr("感度"))); sensitivitySlider=SeekBar(this).apply { max=150; progress=((sensitivity-.5f)*100).toInt(); setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s:SeekBar?,p:Int,u:Boolean){sensitivity=0.5f+p/100f;MagicPreferences.saveSensitivity(this@MainActivity,sensitivity)}; override fun onStartTrackingTouch(s:SeekBar?){}; override fun onStopTrackingTouch(s:SeekBar?){} }) };sensitivityRow.addView(sensitivitySlider,LinearLayout.LayoutParams(0,dp(40),1f)); bottom.addView(sensitivityRow);sensitivityRow.visibility=View.GONE
         track=Switch(this).apply { text=tr("相手の顔を自動追跡"); setTextColor(Color.WHITE); isChecked=true; setOnCheckedChangeListener { _,on-> particles.autoTrack=on } }; bottom.addView(track);track.visibility=View.GONE
@@ -84,12 +87,12 @@ class MainActivity : ComponentActivity() {
         modelRow.addView(modelToggle);modelRow.addView(modelChoice,LinearLayout.LayoutParams(0,dp(44),1f));bottom.addView(modelRow)
         val buttons=mutableListOf<Button>()
         val names=listOf(tr("🌪️ 風"),tr("🫧 泡"),tr("🔥 炎"),tr("🧊 氷"),tr("💧 水"),tr("🌸 花"))
-        for(group in 0..1){ val row=LinearLayout(this); for(i in group*3 until group*3+3){ val b=button(names[i]); buttons.add(b); b.setOnClickListener { particles.effect=i; buttons.forEachIndexed { j,v->v.alpha=if(i==j)1f else 0.65f } }; b.alpha=if(i==1)1f else 0.65f; row.addView(b,LinearLayout.LayoutParams(0,-2,1f)) }; bottom.addView(row) }
+        for(group in 0..1){ val row=LinearLayout(this); for(i in group*3 until group*3+3){ val b=button(names[i]); buttons.add(b); b.setOnClickListener { sfx.ui("ui_tap");particles.effect=i; buttons.forEachIndexed { j,v->v.alpha=if(i==j)1f else 0.65f } }; b.alpha=if(i==1)1f else 0.65f; row.addView(b,LinearLayout.LayoutParams(0,-2,1f)) }; bottom.addView(row) }
         bottom.addView(button(tr("魔法を放つ（長押し）")).apply { setOnTouchListener { v,e -> when(e.actionMasked){ MotionEvent.ACTION_DOWN->{v.parent.requestDisallowInterceptTouchEvent(true);touch=true; refreshPower(); true}; MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{v.parent.requestDisallowInterceptTouchEvent(false);touch=false; refreshPower(); if(e.actionMasked==MotionEvent.ACTION_UP)v.performClick(); true}; else->true } } })
         val captureRow=LinearLayout(this)
         val photoButton=button(tr("📷 写真")); val videoButton=button(tr("● 動画")); val mediaStatus=text("",12f)
         captureRow.addView(photoButton,LinearLayout.LayoutParams(0,-2,1f));captureRow.addView(videoButton,LinearLayout.LayoutParams(0,-2,1f));bottom.addView(captureRow);bottom.addView(mediaStatus)
-        media=MagicMedia(this,{w,h-> composite(w,h)}) { busy,recording,message ->
+        media=MagicMedia(this,{w,h-> composite(w,h)},onSound={sfx.ui(it)}) { busy,recording,message ->
             photoButton.isEnabled=!busy;videoButton.isEnabled=!busy || recording;videoButton.text=if(recording) tr("■ 録画停止") else tr("● 動画");mediaStatus.text=message
         }
         photoButton.setOnClickListener {media.photo(preview.width,preview.height)};videoButton.setOnClickListener {if(media.recording)media.stop() else if(preview.previewStreamState.value==PreviewView.StreamState.STREAMING)media.start(preview.width,preview.height) else mediaStatus.text=tr("カメラ映像を取得できません")}
@@ -99,9 +102,9 @@ class MainActivity : ComponentActivity() {
         val missing=(if(micEnabled&&!intent.getBooleanExtra("fromHome",false))listOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO)else listOf(Manifest.permission.CAMERA)).filterNot(::allowed)
         if(missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
     }
-    override fun onStart(){ super.onStart(); micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this);micSwitch.isChecked=micEnabled;sensitivitySlider.progress=((sensitivity-.5f)*100).roundToInt();visible=true; media.resume(); particles.resume(); startCamera(); startMic() }
-    override fun onStop(){ media.pause(); visible=false; touch=false; stopMic(); particles.pause(); cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); particles.clearMouth(); super.onStop() }
-    override fun onDestroy(){ media.close(); controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); if(faceDetectorInitialized) faceDetector.close(); super.onDestroy() }
+    override fun onStart(){ super.onStart(); micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this);micSwitch.isChecked=micEnabled;sensitivitySlider.progress=((sensitivity-.5f)*100).roundToInt();visible=true;sfx.start(micEnabled); media.resume(); particles.resume(); startCamera(); startMic() }
+    override fun onStop(){ media.pause();sfx.pause(); visible=false; touch=false; stopMic(); particles.pause(); cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); particles.clearMouth(); super.onStop() }
+    override fun onDestroy(){ media.close();sfx.release(); controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); if(faceDetectorInitialized) faceDetector.close(); super.onDestroy() }
     private fun composite(w:Int,h:Int):Bitmap? {
         if(!visible || preview.previewStreamState.value != PreviewView.StreamState.STREAMING || preview.width<=0 || preview.height<=0 || particles.width<=0 || particles.height<=0)return null
         val camera=preview.bitmap ?: return null
@@ -138,7 +141,7 @@ class MainActivity : ComponentActivity() {
             preview.controller=ctrl; ctrl.bindToLifecycle(this); cameraStatus.text=""
         } catch(e:Exception){ cameraStatus.text=tr("カメラ利用不可"); controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); particles.clearMouth() }
     }
-    private fun refreshPower(){ val p=max(if(touch)0.75f else 0f,micPower); particles.power=p; meter.progress=(p*100).toInt() }
+    private fun refreshPower(){ val p=max(if(touch)0.75f else 0f,if(sfx.blocksMic())0f else micPower); particles.power=p; meter.progress=(p*100).toInt() }
     private fun stopMic(){ generation++; micThread?.interrupt(); micThread=null; micPower=0f; refreshPower(); status.text=tr("息検知 OFF") }
     private fun startMic(){
         if(!visible || !micEnabled) return
@@ -151,14 +154,15 @@ class MainActivity : ComponentActivity() {
                 val rate=16000; val minBuffer=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT); require(minBuffer>0)
                 val r=AudioRecord(MediaRecorder.AudioSource.MIC,rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(minBuffer,2048)); recorder=r; check(r.state==AudioRecord.STATE_INITIALIZED); r.startRecording(); check(r.recordingState==AudioRecord.RECORDSTATE_RECORDING)
                 runOnUiThread { if(token==generation)status.text=tr("息検知 ON") }
-                val pcm=ShortArray(320); val detector=BreathDetector()
-                while(token==generation && !Thread.currentThread().isInterrupted){ val n=r.read(pcm,0,pcm.size); if(n<0)error("audio read"); if(n>1){val p=detector.process(FloatArray(n){pcm[it]/32768f},sensitivity); runOnUiThread { if(token==generation && visible){micPower=p; refreshPower()} } } }
+                val pcm=ShortArray(320); val detector=EnhancedBreathDetector()
+                while(token==generation && !Thread.currentThread().isInterrupted){ val n=r.read(pcm,0,pcm.size); if(n<0)error("audio read"); if(n>1){val p=detector.process(FloatArray(n){pcm[it]/32768f},sensitivity,suppressed=sfx.blocksMic()); runOnUiThread { if(token==generation && visible){micPower=if(sfx.blocksMic())0f else p; refreshPower()} } } }
             }catch(e:Exception){runOnUiThread { if(token==generation){micPower=0f; refreshPower(); status.text=tr("マイク利用不可・タッチ操作")} }} finally { try{recorder?.stop()}catch(_:Exception){}; recorder?.release() }
         }.apply { name="breath-input"; start() }
     }
 }
 
 private class MagicView(context:android.content.Context):View(context){
+    var onCastFrame:((Int,Int,Float)->Unit)?=null
     var effect=1; var power=0f; var autoTrack=true; var onManualOrigin:(()->Unit)?=null; var onFaceSelected:(()->Unit)?=null
     var selectedFaceId:Int?=null; var selectedX=0f; var selectedY=0f
     private var faceBoxes:List<Rect> = emptyList()
@@ -179,7 +183,7 @@ private class MagicView(context:android.content.Context):View(context){
     override fun performClick():Boolean{super.performClick(); return true}
     private fun rand(a:Float,b:Float)=a+rng.nextFloat()*(b-a)
     fun snapshot(c:Canvas){if(running)drawScene(c,false)}
-    override fun onDraw(c:Canvas){super.onDraw(c);if(running){drawScene(c,true);postInvalidateDelayed(33)}}
+    override fun onDraw(c:Canvas){super.onDraw(c);if(running){drawScene(c,true);onCastFrame?.invoke(effect,creature,power);postInvalidateDelayed(33)}}
     private fun drawScene(c:Canvas,advance:Boolean){
         val now=if(advance || last==0L)android.os.SystemClock.elapsedRealtime() else last; val dt=if(!advance || last==0L)0f else ((now-last)/1000f).coerceIn(0f,.05f); if(advance)last=now
         val d=resources.displayMetrics.density; val it=items.iterator()
