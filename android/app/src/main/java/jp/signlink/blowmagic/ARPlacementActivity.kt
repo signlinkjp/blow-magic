@@ -58,7 +58,17 @@ class ARPlacementActivity : ComponentActivity() {
     private lateinit var sfx:MagicAudio
     private val audio=WorldBreath{::sfx.isInitialized && sfx.blocksMic()}
     private val handler=Handler(Looper.getMainLooper())
-    private val renderTick=object:Runnable{override fun run(){if(!resumed)return;surface.requestRender();handler.postDelayed(this,renderer.frameIntervalMs)}}
+    private var lastThermalPoll=0L
+    private val renderTick=object:Runnable{override fun run(){
+        if(!resumed)return
+        val now=android.os.SystemClock.elapsedRealtime()
+        if(now-lastThermalPoll>=1000){
+            lastThermalPoll=now
+            renderer.thermalLimited=android.os.Build.VERSION.SDK_INT>=29 &&
+                (getSystemService(android.os.PowerManager::class.java)?.currentThermalStatus ?: 0)>=android.os.PowerManager.THERMAL_STATUS_SEVERE
+        }
+        surface.requestRender();handler.postDelayed(this,renderer.frameIntervalMs)
+    }}
     private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=if(sfx.blocksMic())0f else audio.power;sfx.update(renderer.effect,renderer.kind,renderer.soundPower,renderer.touch,renderer.captureReady&&(!renderer.faceMode||renderer.targetReady));meter.progress=(max(renderer.micPower,if(renderer.touch) .75f else 0f)*100).toInt();val micLabel=if(micEnabled)audio.status else tr("息検知 OFF");if(micStatus.text.toString()!=micLabel)micStatus.text=micLabel;targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;val castLabel=if(!renderer.placed)tr("床をタップして配置") else if(renderer.faceMode&&!renderer.targetReady)tr("顔をタップして選択") else tr("魔法を放つ（長押し）");if(cast.text.toString()!=castLabel)cast.text=castLabel;faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -189,7 +199,11 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
     @Volatile var resetTargetRequested=false
     // Adapt update cadence without reducing geometry, particle count or capture resolution.
     @Volatile var frameIntervalMs=40L
+    @Volatile var thermalLimited=false
     private var frameCostMs=0.0
+    private var cameraWaitNanos=0L
+    private var lastCameraTimestamp=0L
+    private var cameraPeriodMs=0.0
     @Volatile var displayFaces:List<ARFaceTarget> = emptyList()
     @Volatile var displaySelected:ARFaceTarget?=null
     private val target=ARTargetLock()
@@ -324,21 +338,29 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
         }catch(_:Exception){image.close();faceBusy=false}
     }
     private fun mesh(model:Int){
-        val t=simulation.time;val p=simulation.power;val glow=simulation.afterglow
-        val faces=CreatureMesh.pose(model,t)+CreatureMesh.mouth(model,t,p,glow)+CreatureMesh.eyelids(model,t)
-        val points=faces.flatMap{f->listOf(f.a,f.b,f.c).map{bounds.local(CreatureMesh.transform(model,it,f.part,f.jaw,t,p,glow))}}
-        if(points.isEmpty()){count=0;return}
-        val needed=points.size*6;if(meshScratch.size<needed)meshScratch=FloatArray(needed);val a=meshScratch;var j=0
-        faces.forEachIndexed{i,f->
-            val p=points[i*3];val q=points[i*3+1];val r=points[i*3+2]
+        val t=simulation.time;val power=simulation.power;val glow=simulation.afterglow
+        val faces=CreatureMesh.pose(model,t)+CreatureMesh.mouth(model,t,power,glow)+CreatureMesh.eyelids(model,t)
+        if(faces.isEmpty()){count=0;return}
+        val needed=faces.size*18
+        if(meshScratch.size<needed)meshScratch=FloatArray(needed)
+        val a=meshScratch;var j=0
+        for(f in faces){
+            val p=bounds.local(CreatureMesh.transform(model,f.a,f.part,f.jaw,t,power,glow))
+            val q=bounds.local(CreatureMesh.transform(model,f.b,f.part,f.jaw,t,power,glow))
+            val r=bounds.local(CreatureMesh.transform(model,f.c,f.part,f.jaw,t,power,glow))
             val ux=q.x-p.x;val uy=q.y-p.y;val uz=q.z-p.z;val vx=r.x-p.x;val vy=r.y-p.y;val vz=r.z-p.z
             val nx=uy*vz-uz*vy;val ny=uz*vx-ux*vz;val nz=ux*vy-uy*vx
             val len=max(.00001,sqrt(nx*nx+ny*ny+nz*nz));val shade=(.58+.42*abs((nx*.3+ny*.6+nz*.74)/len)).toFloat()
-            for(v in listOf(p,q,r)){a[j++]=v.x.toFloat();a[j++]=v.y.toFloat();a[j++]=v.z.toFloat();a[j++]=((f.color shr 16) and 255)/255f*shade;a[j++]=((f.color shr 8) and 255)/255f*shade;a[j++]=(f.color and 255)/255f*shade}
+            val red=((f.color shr 16) and 255)/255f*shade
+            val green=((f.color shr 8) and 255)/255f*shade
+            val blue=(f.color and 255)/255f*shade
+            a[j++]=p.x.toFloat();a[j++]=p.y.toFloat();a[j++]=p.z.toFloat();a[j++]=red;a[j++]=green;a[j++]=blue
+            a[j++]=q.x.toFloat();a[j++]=q.y.toFloat();a[j++]=q.z.toFloat();a[j++]=red;a[j++]=green;a[j++]=blue
+            a[j++]=r.x.toFloat();a[j++]=r.y.toFloat();a[j++]=r.z.toFloat();a[j++]=red;a[j++]=green;a[j++]=blue
         }
         val existing=vertices
         vertices=if(existing!=null&&existing.capacity()>=needed){existing.clear();existing.put(a,0,needed);existing.position(0);existing}else buffer(a)
-        count=points.size;modelKind=model
+        count=faces.size*3;modelKind=model
     }
     private fun clearSimulation(){captureReady=false;soundPower=0f;simulation.clear();lastTick=0;placed=false;touch=false}
     private fun drawParticles(mvp:FloatArray,projection:FloatArray,size:Float){
@@ -366,18 +388,27 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
     override fun onDrawFrame(gl:GL10?){
         val drawStarted=android.os.SystemClock.elapsedRealtimeNanos()
         try{drawFrame()}finally{
-            val cost=(android.os.SystemClock.elapsedRealtimeNanos()-drawStarted)/1_000_000.0
+            val cost=max(0.0,(android.os.SystemClock.elapsedRealtimeNanos()-drawStarted-cameraWaitNanos)/1_000_000.0)
             frameCostMs=if(frameCostMs==0.0)cost else frameCostMs*.9+cost*.1
-            frameIntervalMs=if(frameCostMs>30.0)40L else if(frameCostMs<22.0)33L else frameIntervalMs
+            frameIntervalMs=ARRenderCadence.intervalMs(frameCostMs,cameraPeriodMs,thermalLimited,
+                simulation.power<.025 && simulation.particles.isEmpty() && !touch && !faceMode)
         }
     }
     private fun drawFrame(){
+        cameraWaitNanos=0L
         GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
         val s=session ?: return
         if(!running || cameraProgram==0 || meshProgram==0){captureReady=false;return}
         try{
             s.setCameraTextureName(texture);s.setDisplayGeometry(rotation(),width,height)
-            val frame=s.update();camera(frame)
+            val cameraWaitStarted=android.os.SystemClock.elapsedRealtimeNanos()
+            val frame=s.update()
+            cameraWaitNanos=android.os.SystemClock.elapsedRealtimeNanos()-cameraWaitStarted
+            camera(frame)
+            if(frame.timestamp>0L && frame.timestamp!=lastCameraTimestamp){
+                if(lastCameraTimestamp>0L)cameraPeriodMs=(frame.timestamp-lastCameraTimestamp)/1_000_000.0
+                lastCameraTimestamp=frame.timestamp
+            }
             if(resetTargetRequested){resetTargetRequested=false;resetTarget()}
             if(clearRequested){anchor?.detach();anchor=null;clearRequested=false;resetTarget();clearSimulation();tell(tr("床をタップして配置"))}
             val point=tap.getAndSet(null)
