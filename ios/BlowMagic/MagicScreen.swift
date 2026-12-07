@@ -83,19 +83,19 @@ struct MagicParticles: View {
     @State private var lastShot: Double = -10
     struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; let vx: CGFloat; let vy: CGFloat; let radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0 }
     func step(_ now: Date, size: CGSize) {
-        guard phase == .active else { particles.removeAll(); last=nil; return }
+        guard phase == .active else { particles.removeAll(); last=nil; lastShot = -10; afterglow = 0; return }
         let dt = min(0.05,max(0,now.timeIntervalSince(last ?? now))); last = now
         particles = particles.compactMap { original in
             var p = original; let move = CGFloat(p.flight.map { MagicMath.flightStep(age:p.age,dt:dt,seconds:$0) } ?? dt); p.age += dt; p.x += p.vx*move; p.y += p.vy*move
             return p.age < p.ttl ? p : nil
         }
-        let nowT = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
+        let nowT = ProcessInfo.processInfo.systemUptime
         if power > 0.025 { lastShot = nowT }
-        afterglow = max(0, 1 - (nowT - lastShot) / 1.1)
+        afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
         guard power > 0.025, size.width > 0, size.height > 0 else { return }
         let aim = target(size); let layout = placement(size,aim:aim); let t = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
         var start = front ? aim : CGPoint(x:size.width*0.5,y:size.height*0.60)
-        if creature != 0 { let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power)); start=CGPoint(x:layout.x+CGFloat(m.x)*layout.scale,y:layout.y+CGFloat(m.y)*layout.scale) }
+        if creature != 0 { let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power),afterglow:afterglow); start=CGPoint(x:layout.x+CGFloat(m.x)*layout.scale,y:layout.y+CGFloat(m.y)*layout.scale) }
         let strength=CGFloat(power)
         for _ in 0..<MagicMath.spawnCount(power:power,live:particles.count) {
             let spread: CGFloat = effect == .fire ? 75 : 125
@@ -129,15 +129,50 @@ struct MagicParticles: View {
                         let x=p.x, y=p.y, center=CGPoint(x:x,y:y), rect=CGRect(x:x-r,y:y-r,width:r*2,height:r*2)
                         let circle=Path(ellipseIn:rect)
                         switch p.kind {
-                        case .bubble:
-                            ctx.fill(circle,with:.radialGradient(Gradient(colors:[.clear,.cyan.opacity(a*0.1),.pink.opacity(a*0.35)]),center:center,startRadius:0,endRadius:r))
-                            ctx.stroke(circle,with:.linearGradient(Gradient(colors:[.white.opacity(a),.pink.opacity(a),.cyan.opacity(a)]),startPoint:CGPoint(x:x-r,y:y-r),endPoint:CGPoint(x:x+r,y:y+r)),lineWidth:1.8)
-                            ctx.fill(Path(ellipseIn:CGRect(x:x-r*0.55,y:y-r*0.6,width:r*0.6,height:r*0.22)),with:.color(.white.opacity(a)))
                         case .fire:
-                            ctx.fill(circle,with:.radialGradient(Gradient(colors:[.white.opacity(a),.yellow.opacity(a),.orange.opacity(a*0.8),.red.opacity(0)]),center:center,startRadius:0,endRadius:r))
+                            // layered flame: white core, yellow body, orange edge, ember, smoke tail
+                            let flare=CGFloat(1+f*1.5)
+                            let r=p.radius*flare
+                            let sway=CGFloat(sin(p.age*11+p.seed))*r*0.22
+                            let rect=CGRect(x:x-r+sway,y:y-r*1.35,width:r*2,height:r*2.7)
+                            ctx.fill(Path(ellipseIn:rect),with:.radialGradient(Gradient(colors:[.white.opacity(a*0.95),.yellow.opacity(a*0.9),.orange.opacity(a*0.62),.red.opacity(0)]),center:CGPoint(x:x+sway,y:y),startRadius:0,endRadius:r*1.45))
+                            let core=CGRect(x:x-r*0.42+sway*0.5,y:y-r*0.55,width:r*0.84,height:r*1.25)
+                            ctx.fill(Path(ellipseIn:core),with:.radialGradient(Gradient(colors:[.white.opacity(a*0.95),.yellow.opacity(a*0.45),.clear]),center:CGPoint(x:x,y:y),startRadius:0,endRadius:r*0.8))
+                            if p.seed.truncatingRemainder(dividingBy:1) > 0.55 {
+                                let er=p.radius*0.16+0.8
+                                ctx.fill(Path(ellipseIn:CGRect(x:x-r*0.6+sway,y:y-r*1.1,width:er*2,height:er*2)),with:.color(.white.opacity(a*(0.6+0.4*sin(p.age*40+p.seed)))))
+                            }
+                            if f > 0.45 {
+                                let smokeR=p.radius*CGFloat(1.6+f*1.2), sa=(f-0.45)/0.55*(1-f)*0.5
+                                ctx.fill(Path(ellipseIn:CGRect(x:x-smokeR+sway*2,y:y-smokeR*1.6,width:smokeR*2,height:smokeR*2)),with:.color(Color(white:0.55).opacity(sa)))
+                            }
+                        case .bubble:
+                            let wobble=CGFloat(sin(p.age*7+p.seed))*p.radius*0.12
+                            let bob=CGFloat(sin(p.age*4.3+p.seed*2))*p.radius*0.08
+                            let bx=x+wobble, by=y+bob
+                            let r=p.radius*CGFloat(0.75+f*0.65)
+                            let circle=Path(ellipseIn:CGRect(x:bx-r,y:by-r,width:r*2,height:r*2))
+                            ctx.fill(circle,with:.radialGradient(Gradient(colors:[.clear,.cyan.opacity(a*0.10),.pink.opacity(a*0.30),.clear]),center:CGPoint(x:bx,y:by),startRadius:r*0.2,endRadius:r))
+                            ctx.stroke(circle,with:.linearGradient(Gradient(colors:[.white.opacity(a*0.95),.pink.opacity(a*0.55),.cyan.opacity(a*0.75),.white.opacity(a*0.9)]),startPoint:CGPoint(x:bx-r,y:by-r),endPoint:CGPoint(x:bx+r,y:by+r)),lineWidth:max(1.1,r*0.10))
+                            ctx.fill(Path(ellipseIn:CGRect(x:bx-r*0.55,y:by-r*0.62,width:r*0.55,height:r*0.26)),with:.color(.white.opacity(a*0.9)))
+                            ctx.fill(Path(ellipseIn:CGRect(x:bx+r*0.28,y:by+r*0.30,width:r*0.28,height:r*0.16)),with:.color(.white.opacity(a*0.35)))
+                            if f > 0.86 {   // pop
+                                let pr=r*CGFloat(1+(f-0.86)*6), pa=(1-f)/0.14
+                                ctx.stroke(Path(ellipseIn:CGRect(x:bx-pr,y:by-pr,width:pr*2,height:pr*2)),with:.color(.cyan.opacity(pa*0.7)),lineWidth:1.2)
+                            }
                         case .wind:
-                            var path=Path(); path.move(to:CGPoint(x:x-r*2,y:y+r)); path.addQuadCurve(to:CGPoint(x:x+r*2,y:y-r),control:CGPoint(x:x,y:y-r*2))
-                            ctx.stroke(path,with:.color(.cyan.opacity(a*0.25)),style:StrokeStyle(lineWidth:6,lineCap:.round)); ctx.stroke(path,with:.color(.white.opacity(a)),style:StrokeStyle(lineWidth:1.7,lineCap:.round))
+                            let dir:CGFloat = p.vx >= 0 ? 1 : -1
+                            let r=p.radius*CGFloat(0.9+f*0.9)
+                            let phase=p.age*9+p.seed
+                            for k in 0..<3 {
+                                let off=CGFloat(k)*r*0.42
+                                var path=Path()
+                                let sx=x-r*2.2*dir+off*dir, sy=y+r-off*0.8
+                                path.move(to:CGPoint(x:sx,y:sy))
+                                path.addQuadCurve(to:CGPoint(x:x+r*2.2*dir+off*dir,y:y-r+off*0.8),control:CGPoint(x:x+CGFloat(sin(phase+Double(k)))*r*0.6,y:y-r*1.5+off))
+                                ctx.stroke(path,with:.color(.cyan.opacity(a*0.18)),style:StrokeStyle(lineWidth:r*0.42,lineCap:.round))
+                                ctx.stroke(path,with:.color(.white.opacity(a*0.85)),style:StrokeStyle(lineWidth:max(1,r*0.10),lineCap:.round))
+                            }
                         case .ice:
                             var path=Path(); for i in 0..<6 { let angle=Double(i)*Double.pi/3+p.spin; path.move(to:center); path.addLine(to:CGPoint(x:x+cos(angle)*r,y:y+sin(angle)*r)) }
                             ctx.stroke(path,with:.color(.cyan.opacity(a)),lineWidth:3); ctx.stroke(path,with:.color(.white.opacity(a)),lineWidth:1)
@@ -161,7 +196,7 @@ struct MagicParticles: View {
                         if let overlay=renderer.uiImage {capture.media.ingest(camera:camera,overlay:overlay,viewSize:geo.size,now:now)}
                     }
                 }
-                .onChange(of:creature) { _ in particles.removeAll() }
+                .onChange(of:creature) { _ in particles.removeAll(); lastShot = -10; afterglow = 0 }
             }
         }
     }
