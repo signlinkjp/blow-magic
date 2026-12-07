@@ -3,20 +3,7 @@ import ARKit
 import AVFoundation
 
 @main struct BlowMagicApp: App {
-    var body: some Scene {
-        WindowGroup {
-            #if DEBUG
-            // No.022 render lab: launched only with -creatureLab (debug builds only).
-            if let lab = CreatureLabScreen.launchConfiguration() {
-                CreatureLabScreen(specKey: lab.specKey, fixedJaw: lab.jaw, cameraMode: lab.camera)
-            } else {
-                MagicHome()
-            }
-            #else
-            MagicHome()
-            #endif
-        }
-    }
+    var body: some Scene { WindowGroup { MagicHome() } }
 }
 
 private enum HomeRoute:String,Identifiable { case live,ar; var id:String{rawValue} }
@@ -26,6 +13,18 @@ struct MagicHome:View {
     @State private var route:HomeRoute?
     @State private var settings=false
     var body:some View {
+        #if DEBUG
+        // No.022 render lab: only when the app was launched with -creatureLab.
+        if let lab = CreatureLabScreen.launchConfiguration() {
+            CreatureLabScreen(specKey: lab.specKey, fixedJaw: lab.jaw, cameraMode: lab.camera)
+        } else {
+            homeContent
+        }
+        #else
+        homeContent
+        #endif
+    }
+    private var homeContent:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:20) {
                 HStack {Spacer();Button{settings=true}label:{Label(tr("設定"),systemImage:"gearshape").padding(8)}.accessibilityLabel(tr("設定"))}
