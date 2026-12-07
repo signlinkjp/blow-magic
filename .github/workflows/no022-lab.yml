@@ -1,19 +1,17 @@
-name: No.022-B real render (public repository only)
+name: No.022-E real render (public repository only)
 
 # Single-file render workflow for No.022-B. It draws the *shipping* LIVE MAGIC screen with the
 # real 3D creature on an Android emulator and an iOS simulator, then collects screenshots, short
 # screen recordings, unit-test results and device counters as artifacts.
 #
-# Adding this file to the branch starts exactly one run: the push trigger below only fires for a
-# commit that touches this workflow file, so normal code pushes never spend a run.
-# Within a run the commit message picks the jobs so a one-platform fix does not spend the other:
-#   (no tag) / [all]   both platforms      [android]  Android only      [ios]  iOS only
-# Manual runs: Actions > this workflow > Run workflow (both platforms run).
+# Do not push a change to this file until the user approves the two render jobs.
+# The first matching push starts one run with one job per OS. Subsequent code-only
+# pushes do not trigger this workflow; fixes need a separately approved workflow edit.
 on:
   workflow_dispatch:
   push:
     branches:
-      - feat/blow-magic-no022-renderer
+      - feat/blow-magic-no022e-render-check
     paths:
       - '.github/workflows/no022-lab.yml'
 
@@ -21,15 +19,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: no022b-render-${{ github.ref }}
+  group: no022e-render-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   android-render:
     if: >-
-      github.event.repository.private == false &&
-      (github.event_name == 'workflow_dispatch' ||
-       !contains(github.event.head_commit.message, '[ios]'))
+      github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -146,11 +142,18 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+      - name: Require real Android captures
+        if: always()
+        run: |
+          test '${{ steps.emulator.outcome }}' = success
+          for name in 01-stage-trex.png 02-stage-trex-cast.png 03-stage-dragon-cast.png 02-stage-trex-cast.mp4 03-stage-dragon-cast.mp4; do
+            test -s "$RUNNER_TEMP/render-artifacts/android/$name"
+          done
+          file "$RUNNER_TEMP/render-artifacts/android/"*.png "$RUNNER_TEMP/render-artifacts/android/"*.mp4
+
   ios-render:
     if: >-
-      github.event.repository.private == false &&
-      (github.event_name == 'workflow_dispatch' ||
-       !contains(github.event.head_commit.message, '[android]'))
+      github.event.repository.private == false
     runs-on: macos-26
     timeout-minutes: 50
     steps:
@@ -191,6 +194,7 @@ jobs:
             | tee "$RUNNER_TEMP/xcodebuild-simulator.txt" | tail -40
 
       - name: Render the shipping screen on the simulator
+        id: ios_sim
         continue-on-error: true
         run: |
           set -x
@@ -254,3 +258,12 @@ jobs:
             ${{ runner.temp }}/BlowMagic-No022B-iphoneos-UNSIGNED.zip
           retention-days: 14
           if-no-files-found: warn
+
+      - name: Require real iOS captures
+        if: always()
+        run: |
+          test '${{ steps.ios_sim.outcome }}' = success
+          for name in 01-stage-trex.png 02-stage-trex-cast.png 03-stage-dragon-cast.png 02-stage-trex-cast.mp4; do
+            test -s "$RUNNER_TEMP/shots/$name"
+          done
+          file "$RUNNER_TEMP/shots/"*.png "$RUNNER_TEMP/shots/"*.mp4

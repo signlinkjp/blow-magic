@@ -33,6 +33,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var particles: MagicView
     private lateinit var status: TextView
     private lateinit var cameraStatus: TextView
+    private lateinit var quickPhotoButton: Button
+    private lateinit var quickVideoButton: Button
+    private lateinit var quickMediaStatus: TextView
     private lateinit var meter: ProgressBar
     private lateinit var media: MagicMedia
     private lateinit var sfx:MagicAudio
@@ -108,10 +111,55 @@ class MainActivity : ComponentActivity() {
         captureRow.addView(photoButton,LinearLayout.LayoutParams(0,-2,1f));captureRow.addView(videoButton,LinearLayout.LayoutParams(0,-2,1f));bottom.addView(captureRow);bottom.addView(mediaStatus)
         media=MagicMedia(this,{w,h-> composite(w,h)},onSound={sfx.ui(it)}) { busy,recording,message ->
             photoButton.isEnabled=!busy;videoButton.isEnabled=recording || (!busy && MagicEditionAccess.video(this));videoButton.text=if(recording) tr("■ 録画停止") else if(MagicEditionAccess.video(this))tr("● 動画") else tr("● 動画")+" PRO";mediaStatus.text=message
+            if(::quickPhotoButton.isInitialized){
+                quickPhotoButton.isEnabled=photoButton.isEnabled
+                quickVideoButton.isEnabled=videoButton.isEnabled
+                quickVideoButton.text=videoButton.text
+                quickMediaStatus.text=message
+            }
         }
         photoButton.setOnClickListener {media.photo(preview.width,preview.height)};videoButton.setOnClickListener {if(media.recording)media.stop() else if(preview.previewStreamState.value==PreviewView.StreamState.STREAMING)media.start(preview.width,preview.height) else mediaStatus.text=tr("カメラ映像を取得できません")}
         bottom.addView(text(tr("画面タッチで手動指定・顔追跡は再ON可能"),12f)); val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,FrameLayout.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.60).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _,i -> val bars=i.getInsets(WindowInsetsCompat.Type.systemBars()); top.setPadding(dp(12),bars.top+dp(8),dp(12),dp(8)); bottom.setPadding(dp(12),dp(8),dp(12),bars.bottom+dp(8)); i }
+        // Three display modes. Keep the restore button outside the panels.
+        val quick=panel().apply { visibility=View.GONE }
+        val quickCast=button(tr("魔法を放つ（長押し）"))
+        quickCast.setOnTouchListener { v,e -> when(e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { if(!visible || preview.previewStreamState.value!=PreviewView.StreamState.STREAMING)return@setOnTouchListener true; v.parent.requestDisallowInterceptTouchEvent(true);touch=true;refreshPower();true }
+            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> { v.parent.requestDisallowInterceptTouchEvent(false);touch=false;refreshPower();true }
+            else -> true
+        } }
+        quick.addView(quickCast)
+        val quickRow=LinearLayout(this)
+        quickPhotoButton=button(tr("📷 写真")).apply {setOnClickListener {if(isEnabled && preview.previewStreamState.value==PreviewView.StreamState.STREAMING)photoButton.performClick()}}
+        quickVideoButton=button(videoButton.text.toString()).apply {isEnabled=videoButton.isEnabled;setOnClickListener {if(isEnabled)videoButton.performClick()}}
+        quickRow.addView(quickPhotoButton,LinearLayout.LayoutParams(0,-2,1f))
+        quickRow.addView(quickVideoButton,LinearLayout.LayoutParams(0,-2,1f))
+        quick.addView(quickRow)
+        quickMediaStatus=text(mediaStatus.text.toString(),12f);quick.addView(quickMediaStatus)
+        root.addView(quick,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
+        var displayMode=0
+        val modeButton=button("−").apply {
+            contentDescription=tr("操作パネルを隠す")
+            setOnClickListener {
+                if(media.busy)return@setOnClickListener
+                touch=false;refreshPower()
+                displayMode=(displayMode+1)%3
+                top.visibility=if(displayMode==2)View.GONE else View.VISIBLE
+                controls.visibility=if(displayMode==0)View.VISIBLE else View.GONE
+                quick.visibility=if(displayMode==1)View.VISIBLE else View.GONE
+                text=if(displayMode==2)"+" else "−"
+                contentDescription=tr(if(displayMode==2)"操作パネルを表示" else "操作パネルを隠す")
+            }
+        }
+        root.addView(modeButton,FrameLayout.LayoutParams(dp(52),dp(52),Gravity.TOP or Gravity.RIGHT).apply {topMargin=dp(64);rightMargin=dp(12)})
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _,i ->
+            val bars=i.getInsets(WindowInsetsCompat.Type.systemBars())
+            top.setPadding(dp(12)+bars.left,bars.top+dp(8),dp(12)+bars.right,dp(8))
+            bottom.setPadding(dp(12)+bars.left,dp(8),dp(12)+bars.right,bars.bottom+dp(8))
+            quick.setPadding(dp(12)+bars.left,dp(8),dp(12)+bars.right,bars.bottom+dp(8))
+            (modeButton.layoutParams as FrameLayout.LayoutParams).apply {topMargin=bars.top+dp(64);rightMargin=bars.right+dp(12)}.also{modeButton.layoutParams=it}
+            i
+        }
         setContentView(root)
         intent.getStringExtra("stage")?.let { want-> if(stageAssetsAvailable()){ totalStage=if(want=="trex")2 else 1; stageIntent=totalStage; modelToggle.isChecked=true; modelChoice.visibility=View.VISIBLE; setStageCreature(totalStage); if(intent.getBooleanExtra("stagecast",false)){ touch=true; refreshPower() } } }
         val missing=(if(micEnabled&&!intent.getBooleanExtra("fromHome",false))listOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO)else listOf(Manifest.permission.CAMERA)).filterNot(::allowed)
@@ -355,6 +403,8 @@ internal object MagicLanguage {
     fun load(c:android.content.Context){index=codes.indexOf(MagicPreferences.store(c).getString("language","ja")).coerceAtLeast(0)}
     fun save(c:android.content.Context,i:Int){index=i.coerceIn(0,codes.lastIndex);MagicPreferences.store(c).edit().putString("language",codes[index]).apply()}
     val catalog=mapOf(
+        "操作パネルを隠す" to listOf("操作パネルを隠す","Hide controls","隐藏操作面板","隱藏操作面板","조작 패널 숨기기","Ocultar controles","Masquer les commandes","Bedienfeld ausblenden","Ocultar controles","Nascondi comandi","ซ่อนแผงควบคุม","Ẩn bảng điều khiển"),
+        "操作パネルを表示" to listOf("操作パネルを表示","Show controls","显示操作面板","顯示操作面板","조작 패널 표시","Mostrar controles","Afficher les commandes","Bedienfeld anzeigen","Mostrar controles","Mostra comandi","แสดงแผงควบคุม","Hiện bảng điều khiển"),
         "無料版" to listOf("無料版","Free","免费版","免費版","무료 버전","Gratis","Gratuit","Kostenlos","Grátis","Gratis","ฟรี","Miễn phí"),
         "開発用PROプレビュー" to listOf("開発用PROプレビュー","Developer PRO preview","开发用PRO预览","開發用PRO預覽","개발용 PRO 미리보기","Vista PRO de desarrollo","Aperçu PRO de développement","PRO-Entwicklungsvorschau","Prévia PRO de desenvolvimento","Anteprima PRO di sviluppo","ตัวอย่าง PRO สำหรับพัฒนา","Xem thử PRO cho phát triển"),
         "無料版：6種類の魔法・通常カメラ・ドラゴンAR・写真保存" to listOf("無料版：6種類の魔法・通常カメラ・ドラゴンAR・写真保存","Free: six spells, live camera, dragon AR and photos","免费：六种魔法、普通相机、龙AR和照片保存","免費：六種魔法、一般相機、龍AR及照片儲存","무료: 마법 6종, 일반 카메라, 드래곤 AR, 사진 저장","Gratis: seis hechizos, cámara, dragón AR y fotos","Gratuit : six sorts, caméra, dragon RA et photos","Kostenlos: sechs Zauber, Kamera, Drachen-AR und Fotos","Grátis: seis magias, câmera, dragão AR e fotos","Gratis: sei magie, fotocamera, drago AR e foto","ฟรี: เวท 6 แบบ กล้องปกติ มังกร AR และภาพถ่าย","Miễn phí: 6 phép, camera, rồng AR và ảnh"),

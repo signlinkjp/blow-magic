@@ -270,12 +270,12 @@ final class CreatureSceneController: NSObject, SCNSceneRendererDelegate {
         let boneInverse: [NSValue] = stride(from: 0, to: model.inverseBind.count, by: 16).map { start in
             let v = Array(model.inverseBind[start..<min(start + 16, model.inverseBind.count)])
             guard v.count == 16 else { return NSValue(scnMatrix4: SCNMatrix4Identity) }
-            // glTF stores column-major matrices; SCNMatrix4 wants rows.
+            // glTF and SceneKit store translation at indices 12...14 / m41...m43.
             let m = SCNMatrix4(
-                m11: Float(v[0]), m12: Float(v[4]), m13: Float(v[8]), m14: Float(v[12]),
-                m21: Float(v[1]), m22: Float(v[5]), m23: Float(v[9]), m24: Float(v[13]),
-                m31: Float(v[2]), m32: Float(v[6]), m33: Float(v[10]), m34: Float(v[14]),
-                m41: Float(v[3]), m42: Float(v[7]), m43: Float(v[11]), m44: Float(v[15])
+                m11: Float(v[0]), m12: Float(v[1]), m13: Float(v[2]), m14: Float(v[3]),
+                m21: Float(v[4]), m22: Float(v[5]), m23: Float(v[6]), m24: Float(v[7]),
+                m31: Float(v[8]), m32: Float(v[9]), m33: Float(v[10]), m34: Float(v[11]),
+                m41: Float(v[12]), m42: Float(v[13]), m43: Float(v[14]), m44: Float(v[15])
             )
             return NSValue(scnMatrix4: m)
         }
@@ -305,7 +305,7 @@ final class CreatureSceneController: NSObject, SCNSceneRendererDelegate {
                     SCNGeometrySource(textureCoordinates: uvs),
                 ]
 
-                if canSkin {
+                if canSkin && primitive.weights.contains(where: { $0 > 0 }) {
                     var weightValues = [Float](repeating: 0, count: vertexCount * 4)
                     // SceneKit only accepts uint8 / uint16 bone indices; a Float source is rejected
                     // ("SCNSkinner: bone indices must be uint8 or uint16").
@@ -389,15 +389,18 @@ final class CreatureSceneController: NSObject, SCNSceneRendererDelegate {
         }
         if let orm = texture(source.metallicRoughnessTexture) {
             m.metalness.contents = orm
+            m.metalness.textureComponents = .blue
             m.roughness.contents = orm
-            m.metalness.intensity = 1
-            m.roughness.intensity = 1
+            m.roughness.textureComponents = .green
+            m.metalness.intensity = CGFloat(source.metallic)
+            m.roughness.intensity = CGFloat(source.roughness)
         } else {
             m.metalness.contents = NSNumber(value: source.metallic)
             m.roughness.contents = NSNumber(value: source.roughness)
         }
         if let occlusion = texture(source.occlusionTexture) {
             m.ambientOcclusion.contents = occlusion
+            m.ambientOcclusion.textureComponents = .red
             m.ambientOcclusion.intensity = CGFloat(source.occlusionStrength)
         }
         if source.emissive.count == 3, source.emissive[0] + source.emissive[1] + source.emissive[2] > 0 {

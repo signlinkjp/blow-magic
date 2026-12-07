@@ -24,6 +24,7 @@ struct ARPlacementScreen: View {
     @State private var faceBoxes:[ARFaceTarget]=[]
     @State private var selectedFace:ARFaceTarget?
     @State private var settings=false
+    @State private var displayMode = 0 // 0 full, 1 essential controls, 2 viewing
     @State private var kind = 1
     @State private var scale = 1.0
     @State private var yaw = 0.0
@@ -36,21 +37,44 @@ struct ARPlacementScreen: View {
             if ARWorldTrackingConfiguration.isSupported && allowed {
                 WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:scale, yaw:yaw, reset:reset, effect:effect, input:Double(max(touch ? 0.75:0,capture.power)), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace)
                     .ignoresSafeArea()
-                GeometryReader { geo in
+                if displayMode != 2 { GeometryReader { geo in
                     ForEach(Array(faceBoxes.enumerated()),id:\.offset){item in
                         let f=item.element, chosen=selectedFace==item.element
                         RoundedRectangle(cornerRadius:8).stroke(chosen ? Color.green:Color.white.opacity(0.8),lineWidth:chosen ? 3:1.5).frame(width:CGFloat(f.w)*geo.size.width,height:CGFloat(f.h)*geo.size.height).position(x:CGFloat(f.x)*geo.size.width,y:CGFloat(f.y)*geo.size.height)
                     }
-                }.ignoresSafeArea().allowsHitTesting(false)
+                }.ignoresSafeArea().allowsHitTesting(false) }
             } else {
                 Text(tr("AR非対応またはカメラ許可がありません。\n戻るボタンで前の画面へ戻ってください。")).multilineTextAlignment(.center).padding()
             }
             VStack(spacing:8) {
-                VStack(spacing:6) {
+                if displayMode != 2 { VStack(spacing:6) {
                     HStack { Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();capture.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button(tr("調整")) { settings.toggle() } }
                     Text(status).font(.caption).frame(maxWidth:.infinity)
-                }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14))
+                }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14)) }
                 Spacer(minLength:12)
+                HStack {
+                    Spacer()
+                    Button {
+                        guard !arMedia.busy else { return }
+                        touch = false
+                        displayMode = (displayMode + 1) % 3
+                    } label: {
+                        Image(systemName: displayMode == 2 ? "eye" : "eye.slash")
+                            .frame(width: 44, height: 44)
+                            .background(.black.opacity(0.72), in: Circle())
+                    }
+                    .accessibilityLabel(displayMode == 2 ? tr("操作パネルを表示") : tr("操作パネルを隠す"))
+                }
+                if displayMode == 1 {
+                    VStack(spacing:6) {
+                        HoldCastButton(label:!placed ? tr("床をタップして配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
+                        MediaControls(media:arMedia,cameraReady:placed && phase == .active)
+                    }.padding(10).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
+                }
+                if displayMode == 2 && arMedia.recording {
+                    Button(tr("録画停止")) { arMedia.stop() }.buttonStyle(.borderedProminent)
+                }
+                if displayMode == 0 {
                 ScrollView { VStack(spacing:8) {
                     Picker(tr("キャラクター"),selection:$kind){ Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented)
                     HStack { Toggle(tr("人物を狙う"),isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? tr("追跡中"):tr("顔をタップ")) : tr("自由方向")).font(.caption) }
@@ -71,6 +95,7 @@ struct ARPlacementScreen: View {
                     MediaControls(media:arMedia,cameraReady:placed && phase == .active)
                     HStack { Button(tr("配置を解除")) { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text(tr("最大15秒・無音")).font(.caption2) }
                 }.padding(12) }.frame(maxHeight:UIScreen.main.bounds.height*0.62).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
+                }
             }.padding(12).buttonStyle(.bordered)
         }.foregroundStyle(.white).preferredColorScheme(.dark)
         .onAppear {
@@ -218,8 +243,13 @@ private struct WorldScene: UIViewRepresentable {
                 if target.select(faces,x:Double(point.x/view.bounds.width),y:Double(point.y/view.bounds.height),now:now){message(tr("人物を選択しました")) }else{message(tr("顔の枠を1つタップしてください"))}
                 return
             }
-            guard let query=view.raycastQuery(from:point,allowing:.existingPlaneGeometry,alignment:.horizontal),
-                  let hit=view.session.raycast(query).first else {message(tr("床を認識できません。ゆっくりカメラを動かしてください"));return}
+            // A newly detected horizontal plane can have a tiny polygon. Keep the
+            // precise hit first, then permit an extension of an *existing* plane.
+            let exact=view.raycastQuery(from:point,allowing:.existingPlaneGeometry,alignment:.horizontal)
+                .flatMap { view.session.raycast($0).first }
+            let extended=exact == nil ? view.raycastQuery(from:point,allowing:.existingPlaneInfinite,alignment:.horizontal)
+                .flatMap { view.session.raycast($0).first } : nil
+            guard let hit=exact ?? extended else {message(tr("床を認識できません。ゆっくりカメラを動かしてください"));return}
             resetTarget();clear()
             let next=ARAnchor(transform:hit.worldTransform)
             anchor=next

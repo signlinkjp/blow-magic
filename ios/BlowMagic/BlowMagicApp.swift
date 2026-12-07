@@ -123,6 +123,8 @@ enum MagicLanguage {
     static var index:Int { codes.firstIndex(of:UserDefaults.standard.string(forKey:"magic.language") ?? "ja") ?? 0 }
     static var currentName:String {names[index]}
     static let catalog:[String:[String]] = [
+        "操作パネルを隠す": ["操作パネルを隠す","Hide controls","隐藏操作面板","隱藏操作面板","조작 패널 숨기기","Ocultar controles","Masquer les commandes","Bedienfeld ausblenden","Ocultar controles","Nascondi comandi","ซ่อนแผงควบคุม","Ẩn bảng điều khiển"],
+        "操作パネルを表示": ["操作パネルを表示","Show controls","显示操作面板","顯示操作面板","조작 패널 표시","Mostrar controles","Afficher les commandes","Bedienfeld anzeigen","Mostrar controles","Mostra comandi","แสดงแผงควบคุม","Hiện bảng điều khiển"],
         "無料版": ["無料版","Free","免费版","免費版","무료 버전","Gratis","Gratuit","Kostenlos","Grátis","Gratis","ฟรี","Miễn phí"],
         "開発用PROプレビュー": ["開発用PROプレビュー","Developer PRO preview","开发用PRO预览","開發用PRO預覽","개발용 PRO 미리보기","Vista PRO de desarrollo","Aperçu PRO de développement","PRO-Entwicklungsvorschau","Prévia PRO de desenvolvimento","Anteprima PRO di sviluppo","ตัวอย่าง PRO สำหรับพัฒนา","Xem thử PRO cho phát triển"],
         "無料版：6種類の魔法・通常カメラ・ドラゴンAR・写真保存": ["無料版：6種類の魔法・通常カメラ・ドラゴンAR・写真保存","Free: six spells, live camera, dragon AR and photos","免费：六种魔法、普通相机、龙AR和照片保存","免費：六種魔法、一般相機、龍AR及照片儲存","무료: 마법 6종, 일반 카메라, 드래곤 AR, 사진 저장","Gratis: seis hechizos, cámara, dragón AR y fotos","Gratuit : six sorts, caméra, dragon RA et photos","Kostenlos: sechs Zauber, Kamera, Drachen-AR und Fotos","Grátis: seis magias, câmera, dragão AR e fotos","Gratis: sei magie, fotocamera, drago AR e foto","ฟรี: เวท 6 แบบ กล้องปกติ มังกร AR และภาพถ่าย","Miễn phí: 6 phép, camera, rồng AR và ảnh"],

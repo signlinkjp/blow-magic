@@ -1973,6 +1973,34 @@
       "Solo anteprima di sviluppo. Nessun acquisto o addebito.",
       "ตัวอย่างสำหรับพัฒนาเท่านั้น ไม่มีการซื้อหรือเรียกเก็บเงิน",
       "Chỉ dùng để thử nghiệm. Không mua hàng hay tính phí."
+    ],
+    "操作パネルを隠す": [
+      "操作パネルを隠す",
+      "Hide controls",
+      "隐藏操作面板",
+      "隱藏操作面板",
+      "조작 패널 숨기기",
+      "Ocultar controles",
+      "Masquer les commandes",
+      "Bedienfeld ausblenden",
+      "Ocultar controles",
+      "Nascondi comandi",
+      "ซ่อนแผงควบคุม",
+      "Ẩn bảng điều khiển"
+    ],
+    "操作パネルを表示": [
+      "操作パネルを表示",
+      "Show controls",
+      "显示操作面板",
+      "顯示操作面板",
+      "조작 패널 표시",
+      "Mostrar controles",
+      "Afficher les commandes",
+      "Bedienfeld anzeigen",
+      "Mostrar controles",
+      "Mostra comandi",
+      "แสดงแผงควบคุม",
+      "Hiện bảng điều khiển"
     ]
   }
 }

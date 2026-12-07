@@ -32,6 +32,7 @@ struct MagicScreen: View {
     @State private var advanced = false
     @State private var showAR = false
     @State private var arOpening = false
+    @State private var displayMode = 0 // 0 full, 1 essential controls, 2 viewing
     var body: some View {
         ZStack {
             CameraPreview(session:capture.session,front:capture.front).ignoresSafeArea()
@@ -47,7 +48,7 @@ struct MagicScreen: View {
             }
             .ignoresSafeArea()
             VStack(spacing:12) {
-                HStack {
+                if displayMode != 2 { HStack {
                     Button {guard !capture.media.busy,!arOpening else{return};touch=false;capture.stop();dismiss()} label:{Image(systemName:"house").frame(width:44,height:44)}.accessibilityLabel(tr("ホームへ戻る"))
                     VStack(alignment:.leading) { Text("LIVE MAGIC").font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.7); Text(tr("通常カメラ")).font(.caption) }
                     Spacer()
@@ -57,9 +58,32 @@ struct MagicScreen: View {
                         capture.stop { showAR = true; arOpening = false }
                     }.disabled(capture.media.busy || arOpening).accessibilityLabel(tr("AR空間配置（試作）"))
                     Button { guard !capture.media.busy else{return}; touch=false;autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
-                }.padding(12).background(.black.opacity(0.70),in:RoundedRectangle(cornerRadius:18))
-                if !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
+                }.padding(12).background(.black.opacity(0.70),in:RoundedRectangle(cornerRadius:18)) }
+                if displayMode == 0 && !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
                 Spacer()
+                HStack {
+                    Spacer()
+                    Button {
+                        guard !capture.media.busy else { return }
+                        touch = false
+                        displayMode = (displayMode + 1) % 3
+                    } label: {
+                        Image(systemName: displayMode == 2 ? "eye" : "eye.slash")
+                            .frame(width: 44, height: 44)
+                            .background(.black.opacity(0.72), in: Circle())
+                    }
+                    .accessibilityLabel(displayMode == 2 ? tr("操作パネルを表示") : tr("操作パネルを隠す"))
+                }
+                if displayMode == 1 {
+                    VStack(spacing:6) {
+                        HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR,held:$touch)
+                        MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
+                    }.padding(10).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
+                }
+                if displayMode == 2 && capture.media.recording {
+                    Button(tr("録画停止")) { capture.media.stop() }.buttonStyle(.borderedProminent)
+                }
+                if displayMode == 0 {
                 ScrollView { VStack(spacing:10) {
                     HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle(tr("息検知"),isOn:$mic).labelsHidden().onChange(of:mic){ capture.setMic($0) } }
                     ProgressView(value:Double(max(touch ? 0.75 : 0,capture.power))).tint(.mint).accessibilityLabel(tr("息の強さ"))
@@ -75,6 +99,7 @@ struct MagicScreen: View {
                     MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
                     if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
                 }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*0.58).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:20))
+                }
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
         .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.start() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }

@@ -181,8 +181,17 @@ def main(src, dst):
                 jnt = [[0, 0, 0, 0]] * vc
             if 'WEIGHTS_0' in attrs:
                 wgt = accessor(g, b, attrs['WEIGHTS_0'])[0]
+                weight_accessor = g['accessors'][attrs['WEIGHTS_0']]
+                if weight_accessor.get('normalized'):
+                    # glTF normalized unsigned integer weights encode 1 as 255/65535.
+                    # SceneKit expects floating weights in [0, 1], not raw integers.
+                    divisor = {5121: 255.0, 5123: 65535.0}.get(weight_accessor['componentType'])
+                    if divisor is None:
+                        raise ValueError('unsupported normalized WEIGHTS_0 component type')
+                    wgt = [[value / divisor for value in row] for row in wgt]
             else:
-                wgt = [[1.0, 0.0, 0.0, 0.0]] * vc
+                # A rigid mesh follows its parent node (e.g. eye/cornea); do not attach joint 0.
+                wgt = [[0.0, 0.0, 0.0, 0.0]] * vc
             if 'indices' in p:
                 idx_rows, _ = accessor(g, b, p['indices'])
                 idx = [int(r[0]) for r in idx_rows]

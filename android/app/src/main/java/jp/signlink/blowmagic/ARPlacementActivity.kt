@@ -49,6 +49,9 @@ class ARPlacementActivity : ComponentActivity() {
     private lateinit var media:MagicMedia
     private lateinit var photoButton:Button
     private lateinit var videoButton:Button
+    private lateinit var quickPhotoButton:Button
+    private lateinit var quickVideoButton:Button
+    private lateinit var quickMediaStatus:TextView
     private lateinit var mediaStatus:TextView
     private lateinit var backButton:Button
     private lateinit var clearButton:Button
@@ -130,8 +133,50 @@ class ARPlacementActivity : ComponentActivity() {
         updateMediaControls()
 
         val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,FrameLayout.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.64).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
-        root.setOnApplyWindowInsetsListener{_,insets->top.setPadding(12,insets.systemWindowInsetTop+12,12,12);bottom.setPadding(12,12,12,insets.systemWindowInsetBottom+12);insets}
+        // Three display modes; restore stays reachable when the top and bottom panels are hidden.
+        val quick=panel().apply { visibility=View.GONE }
+        val quickCast=button(tr("魔法を放つ（長押し）")){}
+        quickCast.setOnTouchListener { v,e -> when(e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {v.parent.requestDisallowInterceptTouchEvent(true);renderer.touch=renderer.placed&&(!renderer.faceMode||renderer.targetReady);true}
+            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> {v.parent.requestDisallowInterceptTouchEvent(false);renderer.touch=false;true}
+            else -> true
+        } }
+        quick.addView(quickCast)
+        val quickRow=LinearLayout(this)
+        quickPhotoButton=button(tr("📷 写真")){if(quickPhotoButton.isEnabled)photoButton.performClick()}
+        quickVideoButton=button(videoButton.text.toString()){if(quickVideoButton.isEnabled)videoButton.performClick()}
+        quickRow.addView(quickPhotoButton,LinearLayout.LayoutParams(0,-2,1f))
+        quickRow.addView(quickVideoButton,LinearLayout.LayoutParams(0,-2,1f))
+        quick.addView(quickRow)
+        quickMediaStatus=TextView(this).apply{text=mediaStatus.text;setTextColor(Color.WHITE)};quick.addView(quickMediaStatus)
+        root.addView(quick,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
+        var displayMode=0
+        val modeButton=button("−"){}.apply {
+            contentDescription=tr("操作パネルを隠す")
+            setOnClickListener {
+                if(media.busy)return@setOnClickListener
+                renderer.touch=false
+                displayMode=(displayMode+1)%3
+                top.visibility=if(displayMode==2)View.GONE else View.VISIBLE
+                controls.visibility=if(displayMode==0)View.VISIBLE else View.GONE
+                quick.visibility=if(displayMode==1)View.VISIBLE else View.GONE
+                faceOverlay.visibility=if(displayMode==2)View.GONE else View.VISIBLE
+                text=if(displayMode==2)"+" else "−"
+                contentDescription=tr(if(displayMode==2)"操作パネルを表示" else "操作パネルを隠す")
+            }
+        }
+        root.addView(modeButton,FrameLayout.LayoutParams((52*resources.displayMetrics.density).toInt(),(52*resources.displayMetrics.density).toInt(),Gravity.TOP or Gravity.RIGHT).apply {topMargin=(72*resources.displayMetrics.density).toInt()})
+        root.setOnApplyWindowInsetsListener{_,insets->
+            val density=resources.displayMetrics.density
+            val pad=(12*density).toInt()
+            top.setPadding(pad+insets.systemWindowInsetLeft,insets.systemWindowInsetTop+pad,pad+insets.systemWindowInsetRight,pad)
+            bottom.setPadding(pad+insets.systemWindowInsetLeft,pad,pad+insets.systemWindowInsetRight,insets.systemWindowInsetBottom+pad)
+            quick.setPadding(pad+insets.systemWindowInsetLeft,pad,pad+insets.systemWindowInsetRight,insets.systemWindowInsetBottom+pad)
+            (modeButton.layoutParams as FrameLayout.LayoutParams).apply {topMargin=insets.systemWindowInsetTop+(64*density).toInt();rightMargin=insets.systemWindowInsetRight+pad}.also{modeButton.layoutParams=it}
+            insets
+        }
         setContentView(root)
+        updateMediaControls()
         surface.onPause()
     }
     private fun updateMediaControls(){
@@ -140,6 +185,12 @@ class ARPlacementActivity : ComponentActivity() {
         photoButton.isEnabled=ready&&!media.busy
         videoButton.isEnabled=media.recording||(ready&&!media.busy&&MagicEditionAccess.video(this))
         videoButton.text=if(media.recording)tr("■ 録画停止") else if(MagicEditionAccess.video(this))tr("● 動画") else tr("● 動画")+" PRO"
+        if(::quickPhotoButton.isInitialized){
+            quickPhotoButton.isEnabled=photoButton.isEnabled
+            quickVideoButton.isEnabled=videoButton.isEnabled
+            quickVideoButton.text=videoButton.text
+            quickMediaStatus.text=mediaStatus.text
+        }
         backButton.isEnabled=!media.busy;clearButton.isEnabled=!media.busy
     }
     private fun copyARFrame(w:Int,h:Int,done:(Bitmap?)->Unit){
@@ -428,7 +479,9 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
                 if(point!=null){simulation.cancelEmission();target.select(faces,point.first.toDouble()/width,point.second.toDouble()/height,faceNow)}
                 displayFaces=faces;displaySelected=target.selected
             }else if(point!=null){
-                val hit=frame.hitTest(point.first,point.second).firstOrNull{val p=it.trackable;p is Plane && p.type==Plane.Type.HORIZONTAL_UPWARD_FACING && p.isPoseInPolygon(it.hitPose)}
+                val candidates=frame.hitTest(point.first,point.second)
+                val hit=candidates.firstOrNull{val p=it.trackable;p is Plane && p.type==Plane.Type.HORIZONTAL_UPWARD_FACING && p.isPoseInPolygon(it.hitPose)}
+                    ?:candidates.firstOrNull{val p=it.trackable;p is Plane && p.type==Plane.Type.HORIZONTAL_UPWARD_FACING && p.isPoseInExtents(it.hitPose)}
                 if(hit!=null){anchor?.detach();anchor=hit.createAnchor();resetTarget();clearSimulation();tell(tr("配置しました。息を吹くか長押しで魔法を放てます"))}else tell(tr("床を認識できません。ゆっくりカメラを動かしてください"))
             }
             val a=anchor ?: run{clearSimulation();return}
