@@ -32,7 +32,8 @@ checks = {
     'Android magic starts at the 3D mouth':
         'if(creature==0) stageMouth?.invoke()?.let { sx=it.x; sy=it.y }' in main,
     'Android photo and video composite the 3D layer':
-        'stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.snapshotBitmap(w,h)' in main,
+        'CreatureStageCore.fillRect(view.width.toFloat(),view.height.toFloat(),w.toFloat(),h.toFloat())' in main
+        and 'view.snapshotBitmap(pw,ph)' in main,
     'Android stage lifecycle':
         'stage?.resume()' in main and 'stage?.pause()' in main and 'stage?.release()' in main,
     'Android jaw is independent of the clip':
