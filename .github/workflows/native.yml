@@ -1,10 +1,13 @@
 name: Native verification (public repository only)
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/blow-magic-no008-audit
 permissions:
   contents: read
 concurrency:
-  group: native-verification
+  group: native-verification-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   ios-and-core:
