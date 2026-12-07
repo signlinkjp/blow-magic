@@ -1,0 +1,127 @@
+{
+  "character": "Dragon",
+  "jaw_vertices": 40,
+  "nodes": 40,
+  "joints": [
+    "Root",
+    "BodyRoot",
+    "Body",
+    "Neck",
+    "Head",
+    "Face",
+    "Nose",
+    "Nose_end",
+    "Shoulder.L",
+    "Wing1.L",
+    "Wing2.L",
+    "Wing3.L",
+    "Wing4.L",
+    "Wing4.L_end",
+    "Shoulder.R",
+    "Wing1.R",
+    "Wing2.R",
+    "Wing3.R",
+    "Wing4.R",
+    "Wing4.R_end",
+    "UpperLeg.L",
+    "LowerLeg.L",
+    "Feet.L",
+    "Feet.L_end",
+    "UpperLeg.R",
+    "LowerLeg.R",
+    "Feet.R",
+    "Feet.R_end",
+    "Tail1",
+    "Tail2",
+    "Tail3",
+    "Tail4",
+    "Tail4_end",
+    "Jaw"
+  ],
+  "frames": 16,
+  "triangles": 1344,
+  "constants": {
+    "hinge": [
+      0.8,
+      0.452,
+      0.0
+    ],
+    "lip": [
+      1.15,
+      0.452,
+      0.0
+    ],
+    "jaw_max": 0.46,
+    "lip_z": 0.135,
+    "cavity": 0.34,
+    "eye": [
+      [
+        0.829,
+        0.606,
+        0.194
+      ],
+      [
+        0.829,
+        0.606,
+        -0.194
+      ]
+    ],
+    "eye_r": 0.062,
+    "head": [
+      0.4935,
+      0.3768,
+      -0.0
+    ],
+    "neck": [
+      0.4125,
+      0.2427,
+      -0.0
+    ],
+    "body": [
+      0.0878,
+      -0.2787,
+      -0.0
+    ],
+    "Shoulder.L": [
+      0.1751,
+      -0.0454,
+      0.1406
+    ],
+    "Shoulder.R": [
+      0.1751,
+      -0.0454,
+      -0.1427
+    ],
+    "Wing1.L": [
+      0.1766,
+      0.2065,
+      0.2069
+    ],
+    "Wing1.R": [
+      0.1766,
+      0.2065,
+      -0.2091
+    ],
+    "Tail1": [
+      -0.0067,
+      -0.281,
+      -0.0027
+    ],
+    "Tail2": [
+      -0.1594,
+      -0.1876,
+      -0.0027
+    ],
+    "Tail3": [
+      -0.4116,
+      -0.3093,
+      -0.0027
+    ],
+    "Tail4": [
+      -0.7612,
+      -0.4314,
+      -0.0027
+    ],
+    "rest_open": 0.3102
+  }
+}

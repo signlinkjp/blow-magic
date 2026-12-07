@@ -1,0 +1,3 @@
+kind=1 CPU pose+projection+sort+muzzle average_ms=1.818132625 JVM_used_bytes=21497272
+kind=2 CPU pose+projection+sort+muzzle average_ms=1.5310455416666668 JVM_used_bytes=57084312
+Desktop JVM only; excludes native Canvas, camera, encoding and device heat

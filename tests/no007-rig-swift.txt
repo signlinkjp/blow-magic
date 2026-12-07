@@ -1,0 +1,26 @@
+PASS dragon jaw opens with breath
+PASS dragon jaw travel is visible
+PASS dragon muzzle inside mouth
+PASS dragon mouth cavity only when open
+PASS dragon nothing added when closed
+PASS dragon jaw face keeps its shape
+PASS dragon body is rigid
+PASS dragon blink is bounded
+PASS dragon eyelids appear while blinking
+PASS dragon after-shot keeps a soft opening
+PASS dragon idle keeps breathing
+PASS dragon deterministic
+PASS trex jaw opens with breath
+PASS trex jaw travel is visible
+PASS trex muzzle inside mouth
+PASS trex mouth cavity only when open
+PASS trex nothing added when closed
+PASS trex jaw face keeps its shape
+PASS trex body is rigid
+PASS trex blink is bounded
+PASS trex eyelids appear while blinking
+PASS trex after-shot keeps a soft opening
+PASS trex idle keeps breathing
+PASS trex deterministic
+digest=101805766.039745644
+PASS 24 rig/animation checks

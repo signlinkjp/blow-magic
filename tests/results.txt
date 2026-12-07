@@ -1,0 +1,55 @@
+PASS silence
+PASS pure tone rejection
+PASS single frame debounce
+PASS weak noise response
+PASS stronger noise response
+PASS release
+PASS low sensitivity rejects
+PASS high sensitivity detects
+PASS emitter off
+PASS emitter weak
+PASS emitter strong
+PASS emitter cap
+PASS aspect fill center
+PASS aspect fill crop
+PASS aspect fill invalid
+PASS 3D off
+PASS dragon mesh
+PASS dinosaur mesh
+PASS 3D depth sort
+PASS muzzle mirror
+PASS jaw animation
+PASS flight target
+PASS flight stops at target
+PASS video dimensions aligned
+PASS invalid export size
+PASS photo bounds
+PASS fire light warms character
+PASS silence
+PASS pure tone rejection
+PASS single frame debounce
+PASS weak noise response
+PASS stronger noise response
+PASS release
+PASS low sensitivity rejects
+PASS high sensitivity detects
+PASS emitter off
+PASS emitter weak
+PASS emitter strong
+PASS emitter cap
+PASS 3D off
+PASS dragon mesh
+PASS dinosaur mesh
+PASS 3D depth sort
+PASS muzzle mirror
+PASS jaw animation
+PASS flight target
+PASS flight stops at target
+PASS video YUV black
+PASS video YUV white
+PASS video YUV red
+PASS video YUV odd size rejected
+PASS video dimensions aligned
+PASS invalid export size
+PASS photo bounds
+PASS fire light warms character

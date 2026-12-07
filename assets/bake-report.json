@@ -1,0 +1,8 @@
+{
+  "frames": 16,
+  "fps": 8,
+  "triangles": 1820,
+  "duration": 2.5,
+  "method": "offline glTF skinning, runtime triangle rendering",
+  "textures": 0
+}
