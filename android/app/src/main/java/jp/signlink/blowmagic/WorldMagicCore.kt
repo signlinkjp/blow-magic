@@ -10,9 +10,10 @@ internal class WorldMagicCore {
         private val z=((points.minOfOrNull{it.z}?:0.0)+(points.maxOfOrNull{it.z}?:0.0))/2
         fun local(p:CreatureMesh.V)=CreatureMesh.V(p.x-x,p.y-y,p.z-z)
     }
-    data class Particle(val id:Int,val effect:Int,val origin:CreatureMesh.V,val speed:Double,val drift:Double,val rise:Double,val ttl:Double,val radius:Double,var age:Double=0.0){
+    data class Particle(val id:Int,val effect:Int,val origin:CreatureMesh.V,val speed:Double,val drift:Double,val rise:Double,val ttl:Double,val radius:Double,var age:Double=0.0,val yaw:Double=0.0){
         val position get()=CreatureMesh.V(origin.x+speed*age,origin.y+rise*age,origin.z+drift*age)
         val opacity get()=max(0.0,1-age/ttl)
+        fun relativeTo(currentYaw:Double):CreatureMesh.V{val p=position;val a=yaw-currentYaw;return CreatureMesh.V(p.x*cos(a)+p.z*sin(a),p.y,-p.x*sin(a)+p.z*cos(a))}
     }
     var time=0.0; private set
     var power=0.0; private set
@@ -21,7 +22,7 @@ internal class WorldMagicCore {
     val particles:List<Particle> get()=items
     private var carry=0.0; private var serial=0; private var lastKind=0; private var lastEffect=-1
     fun clear(){time=0.0;power=0.0;afterglow=0.0;items.clear();carry=0.0;serial=0;lastKind=0;lastEffect=-1}
-    fun step(raw:Double,input:Double,kind:Int,effect:Int,bounds:Bounds,tracking:Boolean){
+    fun step(raw:Double,input:Double,kind:Int,effect:Int,bounds:Bounds,tracking:Boolean,aimYaw:Double=0.0){
         if(!tracking||kind !in 1..2||effect !in 0..5){clear();return}
         if(kind!=lastKind||effect!=lastEffect){items.clear();carry=0.0;afterglow=0.0;power=0.0;lastKind=kind;lastEffect=effect}
         val dt=if(raw.isFinite())raw.coerceIn(0.0,.08)else 0.0
@@ -39,10 +40,37 @@ internal class WorldMagicCore {
             val life=doubleArrayOf(.55,1.65,.7,.8,.65,1.2)[effect]
             val speed=doubleArrayOf(2.7,.95,3.5,2.1,2.8,1.1)[effect]*(.65+power*.7)
             val rise=doubleArrayOf(.08,.38,.24,.02,-.48,.28)[effect]+n*.18
-            items.add(Particle(serial,effect,mouth,speed,n*(.55+power*.55),rise,life,(.035+v*.045)*(.8+power*.5)))
+            items.add(Particle(serial,effect,mouth,speed,n*(.55+power*.55),rise,life,(.035+v*.045)*(.8+power*.5),yaw=aimYaw))
         }
     }
+    fun cancelEmission(){items.clear();carry=0.0;power=0.0;afterglow=0.0}
     companion object{
         fun color(effect:Int):FloatArray=arrayOf(floatArrayOf(.74f,.94f,1f),floatArrayOf(.55f,.92f,1f),floatArrayOf(1f,.43f,.08f),floatArrayOf(.38f,.85f,1f),floatArrayOf(.12f,.59f,1f),floatArrayOf(1f,.45f,.68f))[effect.coerceIn(0,5)]
+    }
+}
+
+
+// Screen-position association; not biometric identification.
+internal data class ARFaceTarget(val x:Double,val y:Double,val w:Double,val h:Double,val wx:Double,val wy:Double,val wz:Double){
+    fun contains(px:Double,py:Double)=abs(px-x)<=w/2&&abs(py-y)<=h/2
+}
+internal class ARTargetLock{
+    var selected:ARFaceTarget?=null;private set
+    private var timestamp=Double.NEGATIVE_INFINITY
+    fun clear(){selected=null;timestamp=Double.NEGATIVE_INFINITY}
+    fun select(faces:List<ARFaceTarget>,x:Double,y:Double,now:Double):Boolean{
+        val hits=faces.filter{it.contains(x,y)};if(hits.size!=1){clear();return false}
+        selected=hits[0];timestamp=now;return true
+    }
+    fun update(faces:List<ARFaceTarget>,now:Double){
+        val old=selected ?: return
+        if(now-timestamp>.5){clear();return}
+        val matches=faces.filter{hypot(it.x-old.x,it.y-old.y)<max(.045,min(.15,old.w*.8))&&it.w/max(.001,old.w)>.6&&it.w/max(.001,old.w)<1.65}
+        if(matches.size!=1){clear();return};selected=matches[0];timestamp=now
+    }
+    fun fresh(now:Double)=if(now>=timestamp&&now-timestamp<=.5)selected else null
+    companion object{
+        fun delta(from:Double,to:Double)=atan2(sin(to-from),cos(to-from))
+        fun turn(from:Double,to:Double,dt:Double):Double{val step=dt.coerceIn(0.0,.08)*3.2;return from+delta(from,to).coerceIn(-step,step)}
     }
 }

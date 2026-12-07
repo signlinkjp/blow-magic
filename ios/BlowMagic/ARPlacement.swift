@@ -2,6 +2,8 @@ import SwiftUI
 import ARKit
 import SceneKit
 import AVFoundation
+import Vision
+import simd
 
 // Separate experimental world-placement mode. Normal Capture is stopped before entry.
 struct ARPlacementScreen: View {
@@ -13,6 +15,10 @@ struct ARPlacementScreen: View {
     @State private var effect=2
     @State private var touch=false
     @State private var placed=false
+    @State private var faceMode=false
+    @State private var targetReady=false
+    @State private var faceBoxes:[ARFaceTarget]=[]
+    @State private var selectedFace:ARFaceTarget?
     @State private var settings=false
     @State private var kind = 1
     @State private var scale = 1.0
@@ -24,8 +30,14 @@ struct ARPlacementScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if ARWorldTrackingConfiguration.isSupported && allowed {
-                WorldScene(kind:kind, scale:scale, yaw:yaw, reset:reset, effect:effect, input:Double(max(touch ? 0.75:0,capture.power)), active:phase == .active, status:$status, placed:$placed)
+                WorldScene(kind:kind, scale:scale, yaw:yaw, reset:reset, effect:effect, input:Double(max(touch ? 0.75:0,capture.power)), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace)
                     .ignoresSafeArea()
+                GeometryReader { geo in
+                    ForEach(Array(faceBoxes.enumerated()),id:\.offset){item in
+                        let f=item.element, chosen=selectedFace==item.element
+                        RoundedRectangle(cornerRadius:8).stroke(chosen ? Color.green:Color.white.opacity(0.8),lineWidth:chosen ? 3:1.5).frame(width:CGFloat(f.w)*geo.size.width,height:CGFloat(f.h)*geo.size.height).position(x:CGFloat(f.x)*geo.size.width,y:CGFloat(f.y)*geo.size.height)
+                    }
+                }.ignoresSafeArea().allowsHitTesting(false)
             } else {
                 Text("AR非対応またはカメラ許可がありません。\n通常カメラへ戻ってください。").multilineTextAlignment(.center).padding()
             }
@@ -37,9 +49,10 @@ struct ARPlacementScreen: View {
                 Spacer(minLength:12)
                 VStack(spacing:8) {
                     Picker("キャラクター",selection:$kind){ Text("🐉 ドラゴン").tag(1); Text("🦖 恐竜").tag(2) }.pickerStyle(.segmented)
+                    HStack { Toggle("人物を狙う",isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? "追跡中":"顔をタップ") : "自由方向").font(.caption) }
                     if settings {
                         HStack { Text("サイズ"); Slider(value:$scale,in:0.5...2).accessibilityLabel("サイズ") }
-                        HStack { Text("向き"); Slider(value:$yaw,in:-180...180).accessibilityLabel("向き") }
+                        HStack { Text("向き"); Slider(value:$yaw,in:-180...180).accessibilityLabel("向き").disabled(faceMode) }
                         HStack { Text("感度"); Slider(value:$sensitivity,in:0.5...2).accessibilityLabel("感度") }
                     }
                     HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle("息検知",isOn:$mic).labelsHidden().accessibilityLabel("息検知") }
@@ -50,11 +63,11 @@ struct ARPlacementScreen: View {
                             .buttonStyle(.plain).accessibilityAddTraits(effect==item.offset ? .isSelected:[])
                         }
                     }
-                    Text(placed ? "魔法を放つ（長押し）":"床をタップして配置").font(.headline).frame(maxWidth:.infinity,minHeight:48)
+                    Text(!placed ? "床をタップして配置":faceMode && !targetReady ? "顔をタップして選択":"魔法を放つ（長押し）").font(.headline).frame(maxWidth:.infinity,minHeight:48)
                         .background(placed ? (touch ? Color.orange:Color.indigo):Color.gray,in:RoundedRectangle(cornerRadius:12))
-                        .gesture(DragGesture(minimumDistance:0).onChanged{_ in if placed {touch=true}}.onEnded{_ in touch=false})
+                        .gesture(DragGesture(minimumDistance:0).onChanged{_ in if placed && (!faceMode || targetReady) {touch=true}}.onEnded{_ in touch=false})
                         .accessibilityAddTraits(.isButton)
-                    HStack { Button("配置を解除") { touch=false;reset += 1 }; Spacer(); Text("撮影は通常カメラで").font(.caption2) }
+                    HStack { Button("配置を解除") { touch=false;faceMode=false;reset += 1 }; Spacer(); Text("撮影は通常カメラで").font(.caption2) }
                 }.padding(12).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
             }.padding(12).buttonStyle(.bordered)
         }.foregroundStyle(.white).preferredColorScheme(.dark)
@@ -69,6 +82,8 @@ struct ARPlacementScreen: View {
         .onChange(of:mic) {capture.setMic($0)}
         .onChange(of:sensitivity) {capture.setSensitivity(Float($0))}
         .onChange(of:placed) {if !$0 {touch=false}}
+        .onChange(of:targetReady) {if !$0 && faceMode {touch=false}}
+        .onChange(of:faceMode) {_ in touch=false;targetReady=false}
     }
 }
 
@@ -80,8 +95,12 @@ private struct WorldScene: UIViewRepresentable {
     let effect:Int
     let input:Double
     let active:Bool
+    let faceMode:Bool
     @Binding var status:String
     @Binding var placed:Bool
+    @Binding var targetReady:Bool
+    @Binding var faceBoxes:[ARFaceTarget]
+    @Binding var selectedFace:ARFaceTarget?
     func makeCoordinator()->Coordinator { Coordinator(self) }
     func makeUIView(context:Context)->ARSCNView {
         let view=ARSCNView(frame:.zero)
@@ -97,7 +116,9 @@ private struct WorldScene: UIViewRepresentable {
     }
     func updateUIView(_ view:ARSCNView,context:Context) {
         let c=context.coordinator
+        let changed=c.parent.faceMode != faceMode
         c.parent=self
+        if changed {c.resetTarget()}
         if active && !c.running {
             let config=ARWorldTrackingConfiguration()
             config.planeDetection=[.horizontal]
@@ -128,10 +149,19 @@ private struct WorldScene: UIViewRepresentable {
         var particleNodes:[Int:SCNNode]=[:]
         var lastTick=0.0
         var lastScale=1.0,lastYaw=0.0
+        var aimYaw=0.0
+        var target=ARTargetLock()
+        var faces:[ARFaceTarget]=[]
+        var lastFaces = -Double.infinity
+        var faceBusy=false
+        var faceGeneration=0
+        let faceQueue=DispatchQueue(label:"magic.ar.faces",qos:.userInitiated)
         init(_ parent:WorldScene){self.parent=parent}
         func message(_ value:String){DispatchQueue.main.async { [weak self] in self?.parent.status=value }}
         func startTimer(){timer=Timer.scheduledTimer(withTimeInterval:1.0/24,repeats:true){[weak self] _ in self?.refresh()}}
-        func suspend(){simulation.clear();lastTick=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)}
+        func resetTarget(){faceGeneration+=1;target.clear();faces=[];lastFaces = -Double.infinity;simulation.cancelEmission();publishTarget(ready:false)}
+        func publishTarget(ready:Bool){let boxes=faces,selected=target.selected;DispatchQueue.main.async{[weak self] in guard let self=self else{return};if self.parent.faceBoxes != boxes {self.parent.faceBoxes=boxes};if self.parent.selectedFace != selected {self.parent.selectedFace=selected};if self.parent.targetReady != ready {self.parent.targetReady=ready}}}
+        func suspend(){if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)}
         func setPlaced(_ value:Bool){if parent.placed != value {parent.placed=value}}
         func clear(){
             if let anchor=anchor {view?.session.remove(anchor:anchor)}
@@ -142,9 +172,16 @@ private struct WorldScene: UIViewRepresentable {
             guard running, let view=view, let frame=view.session.currentFrame,
                   case .normal=frame.camera.trackingState else {message("空間を認識中です");return}
             let point=gesture.location(in:view)
+            if parent.faceMode && content != nil {
+                let now=ProcessInfo.processInfo.systemUptime
+                guard now-lastFaces<=0.5,view.bounds.width>0,view.bounds.height>0 else{resetTarget();message("顔を認識中です");return}
+                simulation.cancelEmission()
+                if target.select(faces,x:Double(point.x/view.bounds.width),y:Double(point.y/view.bounds.height),now:now){message("人物を選択しました") }else{message("顔の枠を1つタップしてください")}
+                return
+            }
             guard let query=view.raycastQuery(from:point,allowing:.existingPlaneGeometry,alignment:.horizontal),
                   let hit=view.session.raycast(query).first else {message("床を認識できません。ゆっくりカメラを動かしてください");return}
-            clear()
+            resetTarget();clear()
             let next=ARAnchor(transform:hit.worldTransform)
             anchor=next
             view.session.add(anchor:next)
@@ -154,6 +191,34 @@ private struct WorldScene: UIViewRepresentable {
             DispatchQueue.main.async { [weak self, weak node] in
                 guard let self=self, let node=node, self.anchor?.identifier==anchor.identifier else{return}
                 let content=SCNNode();node.addChildNode(content);self.content=content;self.refresh()
+            }
+        }
+        func scanFaces(_ frame:ARFrame,view:ARSCNView,now:Double){
+            guard !faceBusy,now-lastFaces>=0.14,view.bounds.width>0,view.bounds.height>0 else{return}
+            faceBusy=true;let generation=faceGeneration
+            let image=frame.capturedImage, intr=frame.camera.intrinsics, pose=frame.camera.transform
+            let iw=Double(CVPixelBufferGetWidth(image)),ih=Double(CVPixelBufferGetHeight(image))
+            let transform=frame.displayTransform(for:.portrait,viewportSize:view.bounds.size)
+            faceQueue.async{[weak self] in
+                let request=VNDetectFaceRectanglesRequest()
+                let handler=VNImageRequestHandler(cvPixelBuffer:image,orientation:.right,options:[:])
+                let observations=(try? handler.perform([request])) != nil ? (request.results ?? []):[]
+                let result:[ARFaceTarget]=observations.compactMap{obs in
+                    let b=obs.boundingBox
+                    let corners=[CGPoint(x:b.minX,y:1-b.minY),CGPoint(x:b.maxX,y:1-b.minY),CGPoint(x:b.minX,y:1-b.maxY),CGPoint(x:b.maxX,y:1-b.maxY)]
+                    let raw=corners.map{CGPoint(x:$0.y,y:1-$0.x)};let screen=raw.map{$0.applying(transform)}
+                    guard let minX=screen.map({$0.x}).min(),let maxX=screen.map({$0.x}).max(),let minY=screen.map({$0.y}).min(),let maxY=screen.map({$0.y}).max() else{return nil}
+                    let x=Double((minX+maxX)/2),y=Double((minY+maxY)/2),w=Double(maxX-minX),h=Double(maxY-minY)
+                    guard x>=0,x<=1,y>=0,y<=1,w>0.015,h>0.015 else{return nil}
+                    let px=Double(1-b.midY)*iw,py=Double(1-b.midX)*ih
+                    let fx=Double(intr.columns.0.x),fy=Double(intr.columns.1.y),cx=Double(intr.columns.2.x),cy=Double(intr.columns.2.y)
+                    guard fx>0,fy>0 else{return nil}
+                    let extent=max(Double(b.width)*ih,Double(b.height)*iw)
+                    let depth=min(8,max(0.45,0.20*max(fx,fy)/max(1,extent)))
+                    let p=pose*SIMD4<Float>(Float((px-cx)/fx*depth),Float(-(py-cy)/fy*depth),Float(-depth),1)
+                    return ARFaceTarget(x:x,y:y,w:w,h:h,wx:Double(p.x),wy:Double(p.y),wz:Double(p.z))
+                }
+                DispatchQueue.main.async{[weak self] in guard let self=self else{return};self.faceBusy=false;guard self.running,self.parent.faceMode,self.faceGeneration==generation else{return};self.faces=result;self.lastFaces=now;self.target.update(result,now:now)}
             }
         }
         func refresh(){
@@ -169,10 +234,23 @@ private struct WorldScene: UIViewRepresentable {
                 simulation.clear();particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll()
                 lastScale=parent.scale;lastYaw=parent.yaw
             }
-            simulation.step(dt:dt,input:parent.input,kind:renderedKind,effect:parent.effect,bounds:bounds,tracking:true)
+            var ready=true
+            if parent.faceMode,let view=view,let anchor=anchor {
+                scanFaces(frame,view:view,now:now)
+                if now-lastFaces>0.5 {faces=[];target.clear()}
+                if let face=target.fresh(now) {
+                    let p=simd_inverse(anchor.transform)*SIMD4<Float>(Float(face.wx),Float(face.wy),Float(face.wz),1)
+                    let desired=atan2(-Double(p.z),Double(p.x))
+                    aimYaw=ARTargetLock.turn(aimYaw,desired,dt:dt)
+                    ready=hypot(Double(p.x),Double(p.z))>0.15 && abs(ARTargetLock.delta(aimYaw,desired))<0.30
+                }else{ready=false}
+                publishTarget(ready:ready)
+                if !ready {simulation.cancelEmission()}
+            }else{aimYaw=parent.yaw*Double.pi/180;ready=true}
+            simulation.step(dt:dt,input:ready ? parent.input:0,kind:renderedKind,effect:parent.effect,bounds:bounds,tracking:true,aimYaw:aimYaw)
             let scale=Float(parent.scale)*0.45
             content.scale=SCNVector3(scale,scale,scale)
-            content.eulerAngles.y=Float(parent.yaw*Double.pi/180)
+            content.eulerAngles.y=Float(aimYaw)
             meshNode?.geometry=Self.model(renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow,bounds:bounds).geometry
             let alive=Set(simulation.particles.map{$0.id})
             for id in Array(particleNodes.keys) where !alive.contains(id) {particleNodes.removeValue(forKey:id)?.removeFromParentNode()}
@@ -185,14 +263,14 @@ private struct WorldScene: UIViewRepresentable {
                     mat.diffuse.contents=color;mat.emission.contents=color;mat.lightingModel = .constant;mat.writesToDepthBuffer=false
                     shape.materials=[mat];node=SCNNode(geometry:shape);content.addChildNode(node);particleNodes[p.id]=node
                 }
-                let v=p.position, radius=Float(p.radius*(p.effect==2 ? 1+p.age:1))
+                let v=p.position(relativeTo:aimYaw), radius=Float(p.radius*(p.effect==2 ? 1+p.age:1))
                 node.position=SCNVector3(Float(v.x),Float(v.y),Float(v.z))
                 node.scale=SCNVector3(radius*(p.effect==0 ? 2.4:1),radius,radius)
                 node.opacity=CGFloat(p.opacity*(p.effect==1 ? 0.58:0.9))
             }
         }
         func session(_ session:ARSession,didFailWithError error:Error){message("ARを開始できません。通常カメラに戻ってください");DispatchQueue.main.async{[weak self] in self?.running=false;self?.suspend()}}
-        func sessionWasInterrupted(_ session:ARSession){message("ARが中断されました")}
+        func sessionWasInterrupted(_ session:ARSession){message("ARが中断されました");DispatchQueue.main.async{[weak self] in self?.resetTarget();self?.suspend()}}
         func sessionInterruptionEnded(_ session:ARSession){message("床を再認識して配置してください");DispatchQueue.main.async{[weak self] in self?.clear()}}
         static func model(_ kind:Int,time:Double,power:Double,afterglow:Double,bounds:WorldMagicCore.Bounds)->SCNNode {
             let faces=CreatureMesh.pose(kind:kind,time:time)+CreatureMesh.mouth(kind,time:time,power:power,afterglow:afterglow)+CreatureMesh.eyelids(kind,time:time)

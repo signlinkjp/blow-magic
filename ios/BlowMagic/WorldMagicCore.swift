@@ -16,8 +16,10 @@ struct WorldMagicCore {
     struct Particle {
         let id:Int, effect:Int, origin:CreatureMesh.V, speed:Double, drift:Double, rise:Double, ttl:Double, radius:Double
         var age:Double
+        var yaw:Double=0
         var position:CreatureMesh.V { .init(x:origin.x+speed*age,y:origin.y+rise*age,z:origin.z+drift*age) }
         var opacity:Double { max(0,1-age/ttl) }
+        func position(relativeTo currentYaw:Double)->CreatureMesh.V {let p=position,a=yaw-currentYaw;return .init(x:p.x*cos(a)+p.z*sin(a),y:p.y,z:-p.x*sin(a)+p.z*cos(a))}
     }
     private(set) var time=0.0
     private(set) var power=0.0
@@ -28,7 +30,7 @@ struct WorldMagicCore {
     private var lastKind=0
     private var lastEffect = -1
     mutating func clear(){self=WorldMagicCore()}
-    mutating func step(dt raw:Double,input:Double,kind:Int,effect:Int,bounds:Bounds,tracking:Bool){
+    mutating func step(dt raw:Double,input:Double,kind:Int,effect:Int,bounds:Bounds,tracking:Bool,aimYaw:Double=0){
         guard tracking, (1...2).contains(kind), (0...5).contains(effect) else {clear();return}
         if kind != lastKind || effect != lastEffect {particles.removeAll();carry=0;afterglow=0;power=0;lastKind=kind;lastEffect=effect}
         let dt=raw.isFinite ? min(0.08,max(0,raw)) : 0
@@ -50,10 +52,40 @@ struct WorldMagicCore {
             let life=[0.55,1.65,0.7,0.8,0.65,1.2][effect]
             let speed=[2.7,0.95,3.5,2.1,2.8,1.1][effect]*(0.65+power*0.7)
             let rise=[0.08,0.38,0.24,0.02,-0.48,0.28][effect]+n*0.18
-            particles.append(.init(id:serial,effect:effect,origin:mouth,speed:speed,drift:n*(0.55+power*0.55),rise:rise,ttl:life,radius:(0.035+v*0.045)*(0.8+power*0.5),age:0))
+            particles.append(.init(id:serial,effect:effect,origin:mouth,speed:speed,drift:n*(0.55+power*0.55),rise:rise,ttl:life,radius:(0.035+v*0.045)*(0.8+power*0.5),age:0,yaw:aimYaw))
         }
     }
+    mutating func cancelEmission(){particles.removeAll();carry=0;power=0;afterglow=0}
     static func color(_ effect:Int)->(Double,Double,Double) {
         [(0.74,0.94,1),(0.55,0.92,1),(1,0.43,0.08),(0.38,0.85,1),(0.12,0.59,1),(1,0.45,0.68)][min(5,max(0,effect))]
+    }
+}
+
+
+// Ephemeral screen-space association only; no identity recognition or retained face data.
+struct ARFaceTarget: Equatable {
+    let x:Double,y:Double,w:Double,h:Double,wx:Double,wy:Double,wz:Double
+    func contains(_ px:Double,_ py:Double)->Bool {abs(px-x)<=w/2 && abs(py-y)<=h/2}
+}
+struct ARTargetLock {
+    private(set) var selected:ARFaceTarget?
+    private(set) var timestamp = -Double.infinity
+    mutating func clear(){selected=nil;timestamp = -Double.infinity}
+    mutating func select(_ faces:[ARFaceTarget],x:Double,y:Double,now:Double)->Bool{
+        let hits=faces.filter{$0.contains(x,y)}
+        guard hits.count==1 else{clear();return false}
+        selected=hits[0];timestamp=now;return true
+    }
+    mutating func update(_ faces:[ARFaceTarget],now:Double){
+        guard let old=selected,now-timestamp<=0.5 else{clear();return}
+        let matches=faces.filter{hypot($0.x-old.x,$0.y-old.y)<max(0.045,min(0.15,old.w*0.8)) && $0.w/max(0.001,old.w)>0.6 && $0.w/max(0.001,old.w)<1.65}
+        guard matches.count==1 else{clear();return}
+        selected=matches[0];timestamp=now
+    }
+    func fresh(_ now:Double)->ARFaceTarget? {now>=timestamp && now-timestamp<=0.5 ? selected:nil}
+    static func delta(_ from:Double,_ to:Double)->Double {atan2(sin(to-from),cos(to-from))}
+    static func turn(_ from:Double,_ to:Double,dt:Double)->Double {
+        let maxStep=max(0,min(0.08,dt))*3.2
+        return from+max(-maxStep,min(maxStep,delta(from,to)))
     }
 }

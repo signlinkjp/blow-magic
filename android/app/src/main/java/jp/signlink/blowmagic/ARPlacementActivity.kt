@@ -4,6 +4,13 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.View
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
 import android.opengl.GLES11Ext
 import android.opengl.GLES20 as GL
 import android.opengl.GLSurfaceView
@@ -37,10 +44,12 @@ class ARPlacementActivity : Activity() {
     private lateinit var micStatus:TextView
     private lateinit var meter:ProgressBar
     private lateinit var cast:Button
+    private lateinit var faceOverlay:FaceOverlay
+    private lateinit var targetSwitch:Switch
     private var micEnabled=true
     private val audio=WorldBreath()
     private val handler=Handler(Looper.getMainLooper())
-    private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=audio.power;meter.progress=(max(audio.power,if(renderer.touch) .75f else 0f)*100).toInt();micStatus.text=if(micEnabled)audio.status else "息検知 OFF";cast.isEnabled=renderer.placed;cast.text=if(renderer.placed)"魔法を放つ（長押し）" else "床をタップして配置";handler.postDelayed(this,100)}}
+    private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=audio.power;meter.progress=(max(audio.power,if(renderer.touch) .75f else 0f)*100).toInt();micStatus.text=if(micEnabled)audio.status else "息検知 OFF";targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;cast.text=if(!renderer.placed)"床をタップして配置" else if(renderer.faceMode&&!renderer.targetReady)"顔をタップして選択" else "魔法を放つ（長押し）";faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();handler.postDelayed(this,100)}}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         val root=FrameLayout(this)
@@ -53,6 +62,7 @@ class ARPlacementActivity : Activity() {
         surface.setRenderer(renderer)
         surface.setOnTouchListener { _,e-> if(e.actionMasked==MotionEvent.ACTION_UP){renderer.tap.set(Pair(e.x,e.y));surface.performClick()};true }
         root.addView(surface,FrameLayout.LayoutParams(-1,-1))
+        faceOverlay=FaceOverlay(this);root.addView(faceOverlay,FrameLayout.LayoutParams(-1,-1))
         fun button(label:String,action:()->Unit)=Button(this).apply{text=label;setOnClickListener{action()}}
         fun panel()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(12,12,12,12);setBackgroundColor(0xcc101823.toInt())}
         val top=panel();val header=LinearLayout(this);header.addView(button("〈 通常カメラ"){finish()},LinearLayout.LayoutParams(0,-2,1f));val settingsButton=button("調整"){};header.addView(settingsButton);top.addView(header);top.addView(status)
@@ -63,6 +73,7 @@ class ARPlacementActivity : Activity() {
         dragon.setOnClickListener{renderer.kind=1;dragon.alpha=1f;rex.alpha=.65f};rex.setOnClickListener{renderer.kind=2;rex.alpha=1f;dragon.alpha=.65f}
         row.addView(dragon,LinearLayout.LayoutParams(0,-2,1f));row.addView(rex,LinearLayout.LayoutParams(0,-2,1f))
         bottom.addView(row)
+        targetSwitch=Switch(this).apply{text="人物を狙う（顔をタップ）";setTextColor(Color.WHITE);isEnabled=false;setOnCheckedChangeListener{_,on->renderer.faceMode=on;renderer.touch=false;renderer.targetReady=false;renderer.resetTargetRequested=true}};bottom.addView(targetSwitch)
         val settings=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=android.view.View.GONE};bottom.addView(settings)
         settingsButton.setOnClickListener{settings.visibility=if(settings.visibility==android.view.View.VISIBLE)android.view.View.GONE else android.view.View.VISIBLE}
         fun slider(label:String,maxValue:Int,start:Int,change:(Int)->Unit){
@@ -82,8 +93,8 @@ class ARPlacementActivity : Activity() {
         bottom.addView(micRow);meter=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100};bottom.addView(meter)
         val names=listOf("🌪️ 風","🫧 泡","🔥 炎","🧊 氷","💧 水","🌸 花");val choices=mutableListOf<Button>()
         for(group in 0..1){val line=LinearLayout(this);for(i in group*3 until group*3+3){val b=button(names[i]){renderer.effect=i;choices.forEachIndexed{j,v->v.alpha=if(i==j)1f else .65f}};b.alpha=if(i==2)1f else .65f;choices.add(b);line.addView(b,LinearLayout.LayoutParams(0,-2,1f))};bottom.addView(line)}
-        cast=button("床をタップして配置"){};cast.isEnabled=false;cast.setOnTouchListener{v,e->when(e.actionMasked){MotionEvent.ACTION_DOWN->{renderer.touch=renderer.placed;true};MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{renderer.touch=false;if(e.actionMasked==MotionEvent.ACTION_UP)v.performClick();true};else->true}};bottom.addView(cast)
-        val footer=LinearLayout(this);footer.addView(button("配置を解除"){renderer.touch=false;renderer.clearRequested=true});footer.addView(TextView(this).apply{text="撮影は通常カメラで";setTextColor(Color.WHITE)});bottom.addView(footer)
+        cast=button("床をタップして配置"){};cast.isEnabled=false;cast.setOnTouchListener{v,e->when(e.actionMasked){MotionEvent.ACTION_DOWN->{renderer.touch=renderer.placed&&(!renderer.faceMode||renderer.targetReady);true};MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{renderer.touch=false;if(e.actionMasked==MotionEvent.ACTION_UP)v.performClick();true};else->true}};bottom.addView(cast)
+        val footer=LinearLayout(this);footer.addView(button("配置を解除"){targetSwitch.isChecked=false;renderer.touch=false;renderer.clearRequested=true});footer.addView(TextView(this).apply{text="撮影は通常カメラで";setTextColor(Color.WHITE)});bottom.addView(footer)
 
         root.addView(bottom,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
         root.setOnApplyWindowInsetsListener{_,insets->top.setPadding(12,insets.systemWindowInsetTop+12,12,12);bottom.setPadding(12,12,12,insets.systemWindowInsetBottom+12);insets}
@@ -113,12 +124,12 @@ class ARPlacementActivity : Activity() {
         }catch(e:Exception){status.text="ARを開始できません（"+e.javaClass.simpleName+"）。通常カメラへ戻ってください"}
     }
     override fun onPause(){
-        renderer.running=false;renderer.touch=false;renderer.micPower=0f;handler.removeCallbacks(refresh);audio.stop()
+        renderer.running=false;renderer.resetTargetRequested=true;renderer.touch=false;renderer.micPower=0f;handler.removeCallbacks(refresh);audio.stop()
         if(resumed){surface.onPause();session?.pause();resumed=false}
         super.onPause()
     }
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==41&&resumed&&micEnabled&&grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)audio.start()}
-    override fun onDestroy(){handler.removeCallbacks(refresh);audio.stop();renderer.running=false;renderer.session=null;session?.close();session=null;super.onDestroy()}
+    override fun onDestroy(){handler.removeCallbacks(refresh);audio.stop();renderer.running=false;renderer.session=null;renderer.closeFaces();session?.close();session=null;super.onDestroy()}
 }
 private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLSurfaceView.Renderer{
     @Volatile var session:Session?=null
@@ -131,6 +142,23 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
     @Volatile var micPower=0f
     @Volatile var touch=false
     @Volatile var placed=false
+    @Volatile var faceMode=false
+    @Volatile var targetReady=false
+    @Volatile var resetTargetRequested=false
+    @Volatile var displayFaces:List<ARFaceTarget> = emptyList()
+    @Volatile var displaySelected:ARFaceTarget?=null
+    private val target=ARTargetLock()
+    private var aimYaw=0.0
+    private var faces:List<ARFaceTarget> = emptyList()
+    private var lastFaces=Double.NEGATIVE_INFINITY
+    private var lastScan=Double.NEGATIVE_INFINITY
+    @Volatile private var faceBusy=false
+    @Volatile private var faceGeneration=0
+    private data class FaceBatch(val generation:Int,val at:Double,val faces:List<ARFaceTarget>)
+    private val faceBatch=AtomicReference<FaceBatch?>(null)
+    private val detector=FaceDetection.getClient(FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).build())
+    fun closeFaces(){faceGeneration++;detector.close()}
+    private fun resetTarget(){faceGeneration++;faceBatch.set(null);target.clear();faces=emptyList();displayFaces=emptyList();displaySelected=null;lastFaces=Double.NEGATIVE_INFINITY;targetReady=false;simulation.cancelEmission()}
     private val simulation=WorldMagicCore()
     private var bounds=WorldMagicCore.Bounds(1)
     private var lastTick=0L
@@ -186,6 +214,39 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
         GL.glEnableVertexAttribArray(t);GL.glVertexAttribPointer(t,2,GL.GL_FLOAT,false,0,uv)
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP,0,4);GL.glDisableVertexAttribArray(p);GL.glDisableVertexAttribArray(t);GL.glDepthMask(true)
     }
+    // Transform raw camera-image coordinates into the displayed portrait view.
+    private fun scanFaces(frame:Frame,now:Double){
+        if(faceBusy||now-lastScan<.14)return
+        lastScan=now
+        val image=try{frame.acquireCameraImage()}catch(_:Exception){return}
+        val iw=image.width.toDouble();val ih=image.height.toDouble()
+        try{
+            val raw=buffer(floatArrayOf(0f,0f,iw.toFloat(),0f,0f,ih.toFloat()))
+            val out=buffer(FloatArray(6))
+            frame.transformCoordinates2d(Coordinates2d.IMAGE_PIXELS,raw,Coordinates2d.VIEW_NORMALIZED,out)
+            val x0=out.get(0).toDouble();val y0=out.get(1).toDouble();val dx=out.get(2)-x0;val dy=out.get(3)-y0;val ex=out.get(4)-x0;val ey=out.get(5)-y0
+            val rotation=if(abs(dx)>abs(dy)){if(dx>0)0 else 180}else{if(dy>0)90 else 270}
+            val intr=frame.camera.imageIntrinsics;val focal=intr.focalLength;val center=intr.principalPoint;val pose=frame.camera.pose
+            val token=faceGeneration;faceBusy=true
+            fun rawPoint(x:Double,y:Double):Pair<Double,Double> = when(rotation){90->Pair(y,ih-x);180->Pair(iw-x,ih-y);270->Pair(iw-y,x);else->Pair(x,y)}
+            fun screenPoint(x:Double,y:Double):Pair<Double,Double>{val p=rawPoint(x,y);return Pair(x0+dx*p.first/iw+ex*p.second/ih,y0+dy*p.first/iw+ey*p.second/ih)}
+            detector.process(InputImage.fromMediaImage(image,rotation)).addOnSuccessListener{found->
+                val result=found.mapNotNull{face->
+                    val b=face.boundingBox
+                    val corners=listOf(screenPoint(b.left.toDouble(),b.top.toDouble()),screenPoint(b.right.toDouble(),b.top.toDouble()),screenPoint(b.left.toDouble(),b.bottom.toDouble()),screenPoint(b.right.toDouble(),b.bottom.toDouble()))
+                    val minX=corners.minOf{it.first};val maxX=corners.maxOf{it.first};val minY=corners.minOf{it.second};val maxY=corners.maxOf{it.second}
+                    val x=(minX+maxX)/2;val y=(minY+maxY)/2;val w=maxX-minX;val h=maxY-minY
+                    if(x !in 0.0..1.0||y !in 0.0..1.0||w<=.015||h<=.015||focal[0]<=0||focal[1]<=0)return@mapNotNull null
+                    val point=rawPoint(b.exactCenterX().toDouble(),b.exactCenterY().toDouble())
+                    val depth=(.20*max(focal[0],focal[1])/max(1,max(b.width(),b.height()))).coerceIn(.45,8.0)
+                    val p=pose.transformPoint(floatArrayOf(((point.first-center[0])/focal[0]*depth).toFloat(),(-(point.second-center[1])/focal[1]*depth).toFloat(),-depth.toFloat()))
+                    ARFaceTarget(x,y,w,h,p[0].toDouble(),p[1].toDouble(),p[2].toDouble())
+                }
+                if(token==faceGeneration)faceBatch.set(FaceBatch(token,now,result))
+            }.addOnFailureListener{if(token==faceGeneration)faceBatch.set(FaceBatch(token,now,emptyList()))}
+                .addOnCompleteListener{image.close();faceBusy=false}
+        }catch(_:Exception){image.close();faceBusy=false}
+    }
     private fun mesh(model:Int){
         val t=simulation.time;val p=simulation.power;val glow=simulation.afterglow
         val faces=CreatureMesh.pose(model,t)+CreatureMesh.mouth(model,t,p,glow)+CreatureMesh.eyelids(model,t)
@@ -207,7 +268,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
     private fun drawParticles(mvp:FloatArray,projection:FloatArray,size:Float){
         if(simulation.particles.isEmpty()||particleProgram==0)return
         val a=FloatArray(simulation.particles.size*8);var i=0
-        for(p in simulation.particles){val v=p.position;val c=WorldMagicCore.color(p.effect)
+        for(p in simulation.particles){val v=p.relativeTo(aimYaw);val c=WorldMagicCore.color(p.effect)
             a[i++]=v.x.toFloat();a[i++]=v.y.toFloat();a[i++]=v.z.toFloat();a[i++]=c[0];a[i++]=c[1];a[i++]=c[2];a[i++]=(p.opacity*(if(p.effect==1).58 else .9)).toFloat();a[i++]=(p.radius*(if(p.effect==2)1+p.age else 1.0)).toFloat()}
         val b=buffer(a);GL.glUseProgram(particleProgram);GL.glEnable(GL.GL_BLEND);GL.glBlendFunc(GL.GL_SRC_ALPHA,GL.GL_ONE_MINUS_SRC_ALPHA);GL.glDepthMask(false)
         GL.glUniformMatrix4fv(GL.glGetUniformLocation(particleProgram,"mvp"),1,false,mvp,0)
@@ -226,23 +287,36 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
         try{
             s.setCameraTextureName(texture);s.setDisplayGeometry(rotation(),width,height)
             val frame=s.update();camera(frame)
-            if(clearRequested){anchor?.detach();anchor=null;clearRequested=false;clearSimulation();tell("床をタップして配置")}
+            if(resetTargetRequested){resetTargetRequested=false;resetTarget()}
+            if(clearRequested){anchor?.detach();anchor=null;clearRequested=false;resetTarget();clearSimulation();tell("床をタップして配置")}
             val point=tap.getAndSet(null)
-            if(frame.camera.trackingState!=TrackingState.TRACKING){clearSimulation();tell("空間を認識中です");return}
-            if(point!=null){
+            if(frame.camera.trackingState!=TrackingState.TRACKING){if(target.selected!=null||faces.isNotEmpty())resetTarget();clearSimulation();tell("空間を認識中です");return}
+            val faceNow=android.os.SystemClock.elapsedRealtime()/1000.0
+            if(faceMode&&anchor!=null){
+                scanFaces(frame,faceNow)
+                faceBatch.getAndSet(null)?.let{if(it.generation==faceGeneration){faces=it.faces;lastFaces=it.at;target.update(faces,it.at)}}
+                if(faceNow-lastFaces>.5){faces=emptyList();target.clear()}
+                if(point!=null){simulation.cancelEmission();target.select(faces,point.first.toDouble()/width,point.second.toDouble()/height,faceNow)}
+                displayFaces=faces;displaySelected=target.selected
+            }else if(point!=null){
                 val hit=frame.hitTest(point.first,point.second).firstOrNull{val p=it.trackable;p is Plane && p.type==Plane.Type.HORIZONTAL_UPWARD_FACING && p.isPoseInPolygon(it.hitPose)}
-                if(hit!=null){anchor?.detach();anchor=hit.createAnchor();clearSimulation();tell("配置しました。息を吹くか長押しで魔法を放てます")}else tell("床を認識できません。ゆっくりカメラを動かしてください")
+                if(hit!=null){anchor?.detach();anchor=hit.createAnchor();resetTarget();clearSimulation();tell("配置しました。息を吹くか長押しで魔法を放てます")}else tell("床を認識できません。ゆっくりカメラを動かしてください")
             }
             val a=anchor ?: run{clearSimulation();return}
-            if(a.trackingState!=TrackingState.TRACKING){clearSimulation();return}
-            placed=true;tell("配置しました。息を吹くか長押しで魔法を放てます")
+            if(a.trackingState!=TrackingState.TRACKING){resetTarget();clearSimulation();return}
+            placed=true;tell(if(faceMode){if(target.selected!=null)"人物を追跡中" else "顔の枠をタップして対象を選択"}else "配置しました。息を吹くか長押しで魔法を放てます")
             val model=kind;val now=android.os.SystemClock.elapsedRealtime()
             if(modelKind!=model){bounds=WorldMagicCore.Bounds(model);simulation.clear();lastTick=0}
             if(lastScale!=scale||lastYaw!=yaw){simulation.clear();lastTick=0;lastScale=scale;lastYaw=yaw}
-            if(lastTick==0L||now-lastTick>=40){val dt=if(lastTick==0L)1.0/24 else (now-lastTick)/1000.0;lastTick=now;simulation.step(dt,max(micPower,if(touch).75f else 0f).toDouble(),model,effect,bounds,true);mesh(model)}
+            if(lastTick==0L||now-lastTick>=40){val dt=if(lastTick==0L)1.0/24 else (now-lastTick)/1000.0;lastTick=now
+                var ready=true
+                if(faceMode){val f=target.fresh(faceNow);if(f!=null){val p=a.pose.inverse().transformPoint(floatArrayOf(f.wx.toFloat(),f.wy.toFloat(),f.wz.toFloat()));val desired=atan2(-p[2].toDouble(),p[0].toDouble());aimYaw=ARTargetLock.turn(aimYaw,desired,dt);ready=hypot(p[0].toDouble(),p[2].toDouble())>.15&&abs(ARTargetLock.delta(aimYaw,desired))<.30}else ready=false
+                    if(!ready){simulation.cancelEmission();touch=false}
+                }else aimYaw=yaw.toDouble()*PI/180
+                targetReady=ready;simulation.step(dt,if(ready)max(micPower,if(touch).75f else 0f).toDouble() else 0.0,model,effect,bounds,true,aimYaw);mesh(model)}
             val b=vertices ?: return;if(count==0)return
             val m=FloatArray(16);val v=FloatArray(16);val p=FloatArray(16);val vm=FloatArray(16);val mvp=FloatArray(16)
-            a.pose.toMatrix(m,0);Matrix.rotateM(m,0,yaw,0f,1f,0f)
+            a.pose.toMatrix(m,0);Matrix.rotateM(m,0,(aimYaw*180/PI).toFloat(),0f,1f,0f)
             val size=.45f*scale;Matrix.scaleM(m,0,size,size,size)
             frame.camera.getViewMatrix(v,0);frame.camera.getProjectionMatrix(p,0,.05f,100f)
             Matrix.multiplyMM(vm,0,v,0,m,0);Matrix.multiplyMM(mvp,0,p,0,vm,0)
@@ -254,7 +328,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
             b.position(0);GL.glEnableVertexAttribArray(pos);GL.glVertexAttribPointer(pos,3,GL.GL_FLOAT,false,24,b)
             b.position(3);GL.glEnableVertexAttribArray(col);GL.glVertexAttribPointer(col,3,GL.GL_FLOAT,false,24,b)
             GL.glDrawArrays(GL.GL_TRIANGLES,0,count);GL.glDisableVertexAttribArray(pos);GL.glDisableVertexAttribArray(col);drawParticles(mvp,p,size)
-        }catch(e:Exception){clearSimulation();tell("ARトラッキングエラー。通常カメラに戻ってください")}
+        }catch(e:Exception){resetTarget();clearSimulation();tell("ARトラッキングエラー。通常カメラに戻ってください")}
     }
 }
 
@@ -283,4 +357,15 @@ private class WorldBreath {
         }.apply{name="ar-breath-input";start()}
     }
     @Synchronized fun stop(){generation++;power=0f;status="息検知 OFF";try{recorder?.stop()}catch(_:Exception){};worker?.interrupt();worker=null}
+}
+
+
+private class FaceOverlay(context:android.content.Context):View(context){
+    var faces:List<ARFaceTarget> = emptyList()
+    var selected:ARFaceTarget?=null
+    private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE}
+    override fun onDraw(canvas:Canvas){super.onDraw(canvas)
+        for(f in faces){val chosen=f==selected;paint.color=if(chosen)Color.GREEN else Color.WHITE;paint.strokeWidth=if(chosen)6f else 3f
+            canvas.drawRoundRect(RectF(((f.x-f.w/2)*width).toFloat(),((f.y-f.h/2)*height).toFloat(),((f.x+f.w/2)*width).toFloat(),((f.y+f.h/2)*height).toFloat()),12f,12f,paint)}
+    }
 }

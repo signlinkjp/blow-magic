@@ -54,3 +54,9 @@ echo "== all No.007 checks done"
 "$D/ar-swift"
 "$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/BreathDetector.kt android/app/src/main/java/jp/signlink/blowmagic/WorldMagicCore.kt tests/WorldMagicTest.kt -include-runtime -d "$D/ar-kotlin.jar"
 "$JAVA" -jar "$D/ar-kotlin.jar"
+
+# No.011 ephemeral face selection and direction math
+"$SWIFTC" ios/BlowMagic/BreathDetector.swift ios/BlowMagic/WorldMagicCore.swift tests/ar-target/main.swift -o "$D/ar-target-swift"
+"$D/ar-target-swift"
+"$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/BreathDetector.kt android/app/src/main/java/jp/signlink/blowmagic/WorldMagicCore.kt tests/ARTargetTest.kt -include-runtime -d "$D/ar-target.jar"
+"$JAVA" -jar "$D/ar-target.jar"
