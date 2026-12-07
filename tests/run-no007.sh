@@ -66,3 +66,6 @@ python3 tests/ar_capture_contract.py
 
 # No.013 home/navigation source contracts
 python3 tests/home_settings_contract.py
+
+# No.014 localization catalog parity and completeness
+python3 tests/localization_contract.py

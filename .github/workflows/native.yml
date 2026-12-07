@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feat/blow-magic-no013-home-settings
+      - feat/blow-magic-no014-localization
 permissions:
   contents: read
 concurrency:

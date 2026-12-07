@@ -33,32 +33,32 @@ struct MagicScreen: View {
             .ignoresSafeArea()
             VStack(spacing:12) {
                 HStack {
-                    Button {guard !capture.media.busy,!arOpening else{return};touch=false;capture.stop();dismiss()} label:{Image(systemName:"house").frame(width:44,height:44)}.accessibilityLabel("ホームへ戻る")
-                    VStack(alignment:.leading) { Text("LIVE MAGIC").font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.7); Text("通常カメラ").font(.caption) }
+                    Button {guard !capture.media.busy,!arOpening else{return};touch=false;capture.stop();dismiss()} label:{Image(systemName:"house").frame(width:44,height:44)}.accessibilityLabel(tr("ホームへ戻る"))
+                    VStack(alignment:.leading) { Text("LIVE MAGIC").font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.7); Text(tr("通常カメラ")).font(.caption) }
                     Spacer()
                     Button("AR") {
                         guard !capture.media.busy, !arOpening else { return }
                         arOpening = true
                         capture.stop { showAR = true; arOpening = false }
-                    }.disabled(capture.media.busy || arOpening).accessibilityLabel("AR空間配置（試作）")
-                    Button { guard !capture.media.busy else{return}; autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel("カメラ切替")
+                    }.disabled(capture.media.busy || arOpening).accessibilityLabel(tr("AR空間配置（試作）"))
+                    Button { guard !capture.media.busy else{return}; autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
                 }.padding(12).background(.black.opacity(0.70),in:RoundedRectangle(cornerRadius:18))
                 if !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
                 Spacer()
                 ScrollView { VStack(spacing:10) {
-                    HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle("息検知",isOn:$mic).labelsHidden().onChange(of:mic){ capture.setMic($0) } }
-                    ProgressView(value:Double(max(touch ? 0.75 : 0,capture.power))).tint(.mint).accessibilityLabel("息の強さ")
-                    DisclosureGroup("感度・追跡設定",isExpanded:$advanced) {
-                    HStack { Text("感度").font(.caption); Slider(value:$sensitivity,in:0.5...2).onChange(of:sensitivity){ capture.setSensitivity(Float($0)) } }
-                    Toggle(capture.front ? "口元自動追跡" : "相手の顔を自動追跡", isOn:$autoTrack).font(.caption)
+                    HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle(tr("息検知"),isOn:$mic).labelsHidden().onChange(of:mic){ capture.setMic($0) } }
+                    ProgressView(value:Double(max(touch ? 0.75 : 0,capture.power))).tint(.mint).accessibilityLabel(tr("息の強さ"))
+                    DisclosureGroup(tr("感度・追跡設定"),isExpanded:$advanced) {
+                    HStack { Text(tr("感度")).font(.caption); Slider(value:$sensitivity,in:0.5...2).onChange(of:sensitivity){ capture.setSensitivity(Float($0)) } }
+                    Toggle(capture.front ? tr("口元自動追跡") : tr("相手の顔を自動追跡"), isOn:$autoTrack).font(.caption)
                     }.font(.caption)
-                    HStack { Toggle("3D合成",isOn:Binding(get:{creature != 0},set:{creature = $0 ? creatureChoice : 0})).font(.caption); if creature != 0 { Picker("キャラ",selection:$creatureChoice) { Text("🐉 ドラゴン").tag(1); Text("🦖 恐竜").tag(2) }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=$0} } }
+                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{creature = $0 ? creatureChoice : 0})).font(.caption); if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=$0} } }
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Magic.allCases,id:\.self) { m in
-                        Button { effect=m } label: { Text(m.rawValue).font(.headline).frame(maxWidth:.infinity,minHeight:48).background(effect==m ? Color.teal : Color.white.opacity(0.14),in:RoundedRectangle(cornerRadius:12)) }
+                        Button { effect=m } label: { Text(tr(m.rawValue)).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(effect==m ? Color.teal : Color.white.opacity(0.14),in:RoundedRectangle(cornerRadius:12)) }
                     }}
-                    Text("魔法を放つ").font(.headline).frame(maxWidth:.infinity,minHeight:48).background(touch ? Color.orange : Color.indigo,in:RoundedRectangle(cornerRadius:14)).gesture(DragGesture(minimumDistance:0).onChanged{ _ in touch=true }.onEnded{ _ in touch=false })
+                    Text(tr("魔法を放つ")).font(.headline).frame(maxWidth:.infinity,minHeight:48).background(touch ? Color.orange : Color.indigo,in:RoundedRectangle(cornerRadius:14)).gesture(DragGesture(minimumDistance:0).onChanged{ _ in touch=true }.onEnded{ _ in touch=false })
                     MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
-                    if advanced {Text("画面タッチで手動指定・顔追跡は再ON可能").font(.caption2)}
+                    if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
                 }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*0.58).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:20))
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
@@ -75,8 +75,8 @@ struct MediaControls: View {
     var body:some View {
         VStack(spacing:4){
             HStack {
-                Button {media.requestPhoto()} label:{Label("写真",systemImage:"camera").frame(maxWidth:.infinity,minHeight:44)}.disabled(media.busy || !cameraReady)
-                Button {if media.recording {media.stop()} else {media.start()}} label:{Label(media.recording ? "録画停止" : "動画",systemImage:media.recording ? "stop.circle.fill" : "record.circle").frame(maxWidth:.infinity,minHeight:44)}.disabled(!media.recording && (media.busy || !cameraReady))
+                Button {media.requestPhoto()} label:{Label(tr("写真"),systemImage:"camera").frame(maxWidth:.infinity,minHeight:44)}.disabled(media.busy || !cameraReady)
+                Button {if media.recording {media.stop()} else {media.start()}} label:{Label(media.recording ? tr("録画停止") : tr("動画"),systemImage:media.recording ? "stop.circle.fill" : "record.circle").frame(maxWidth:.infinity,minHeight:44)}.disabled(!media.recording && (media.busy || !cameraReady))
             }.buttonStyle(.borderedProminent)
             Text(media.status).font(.caption)
         }

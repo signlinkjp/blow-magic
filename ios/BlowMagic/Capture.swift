@@ -53,8 +53,8 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     private let faceRequest = VNDetectFaceLandmarksRequest()
     private var micEnabled = true
     @Published private(set) var power: Float = 0
-    @Published private(set) var cameraStatus = "カメラを準備中"
-    @Published private(set) var micStatus = "マイクを準備中"
+    @Published private(set) var cameraStatus = tr("カメラを準備中")
+    @Published private(set) var micStatus = tr("マイクを準備中")
     private var sensitivity: Float = 1 // audio queue only
 
     func setSensitivity(_ value: Float) { audioQueue.async { self.sensitivity = value } }
@@ -70,20 +70,20 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         cameraQueue.async { if self.session.isRunning { self.session.stopRunning() }; self.analysisEnabled = false; if let completion = completion { DispatchQueue.main.async(execute:completion) } }
         stopMic()
     }
-    func switchCamera() { guard !media.busy else {return}; cameraStatus="カメラ切替中"; clearFrame(); front.toggle(); mouth = nil; faces=[]; selectedFacePoint=nil; if active { requestCamera() } }
+    func switchCamera() { guard !media.busy else {return}; cameraStatus=tr("カメラ切替中"); clearFrame(); front.toggle(); mouth = nil; faces=[]; selectedFacePoint=nil; if active { requestCamera() } }
     func setMic(_ enabled: Bool) {
         micEnabled = enabled; generation += 1; power = 0
-        if enabled && active { requestMic() } else { stopMic(); micStatus = "息検知 OFF" }
+        if enabled && active { requestMic() } else { stopMic(); micStatus = tr("息検知 OFF") }
     }
     private func requestCamera() {
-        cameraStatus="カメラ準備中"; cameraToken += 1; let token = cameraToken; let position: AVCaptureDevice.Position = front ? .front : .back
+        cameraStatus=tr("カメラ準備中"); cameraToken += 1; let token = cameraToken; let position: AVCaptureDevice.Position = front ? .front : .back
         AVCaptureDevice.requestAccess(for:.video) { granted in
             DispatchQueue.main.async {
                 guard self.active, self.cameraToken == token, (self.front ? AVCaptureDevice.Position.front : .back) == position else { return }
-                guard granted else { self.cameraStatus = "カメラ許可が必要（設定で変更）"; return }
+                guard granted else { self.cameraStatus = tr("カメラ許可が必要（設定で変更）"); return }
                 self.cameraQueue.async {
                     guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for:.video, position:position), let input = try? AVCaptureDeviceInput(device:device) else {
-                        DispatchQueue.main.async { self.cameraStatus = "カメラ利用不可" }; return
+                        DispatchQueue.main.async { self.cameraStatus = tr("カメラ利用不可") }; return
                     }
                     self.session.beginConfiguration()
                     self.session.sessionPreset = .high
@@ -104,7 +104,7 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
                     self.session.commitConfiguration()
                     if ok && !self.session.isRunning { self.session.startRunning() }
                     let ready=self.analysisEnabled
-                    DispatchQueue.main.async { if self.active && self.cameraToken == token { self.cameraStatus = ready ? "" : "カメラ切替失敗" } }
+                    DispatchQueue.main.async { if self.active && self.cameraToken == token { self.cameraStatus = ready ? "" : tr("カメラ切替失敗") } }
                 }
             }
         }
@@ -147,10 +147,10 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         AVCaptureDevice.requestAccess(for:.audio) { granted in
             DispatchQueue.main.async {
                 guard self.active, self.micEnabled, self.generation == token else { return }
-                guard granted else { self.micStatus = "マイク許可なし・タッチで操作"; return }
+                guard granted else { self.micStatus = tr("マイク許可なし・タッチで操作"); return }
                 self.audioQueue.async {
                     guard !self.engine.isRunning else {
-                        DispatchQueue.main.async { if self.active && self.generation == token { self.micStatus = "息検知 ON" } }; return
+                        DispatchQueue.main.async { if self.active && self.generation == token { self.micStatus = tr("息検知 ON") } }; return
                     }
                     do {
                         let audio = AVAudioSession.sharedInstance()
@@ -169,11 +169,11 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
                             }
                         }
                         self.tapInstalled = true; self.engine.prepare(); try self.engine.start()
-                        DispatchQueue.main.async { if self.active && self.generation == token { self.micStatus = "息検知 ON" } }
+                        DispatchQueue.main.async { if self.active && self.generation == token { self.micStatus = tr("息検知 ON") } }
                     } catch {
                         self.engine.stop(); if self.tapInstalled { self.engine.inputNode.removeTap(onBus:0); self.tapInstalled = false }
                         try? AVAudioSession.sharedInstance().setActive(false)
-                        DispatchQueue.main.async { if self.active && self.generation == token { self.power = 0; self.micStatus = "マイク利用不可・タッチで操作" } }
+                        DispatchQueue.main.async { if self.active && self.generation == token { self.power = 0; self.micStatus = tr("マイク利用不可・タッチで操作") } }
                     }
                 }
             }
@@ -219,8 +219,8 @@ final class MagicMedia: ObservableObject {
     private var count=0
     private var dimensions=CGSize.zero
     private let ci=CIContext()
-    func requestPhoto() { guard !busy else{return}; photo=true; photoToken+=1; let token=photoToken; busy=true; status="写真を準備中"; DispatchQueue.main.asyncAfter(deadline:.now()+2) { if self.photo && self.photoToken==token {self.photo=false; self.busy=false; self.status="カメラ映像を取得できません"} } }
-    func start() { guard !busy else{return}; recording=true; busy=true; started=ProcessInfo.processInfo.systemUptime; last=0; count=0; status="● 録画中（最大15秒・無音）"; DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} } }
+    func requestPhoto() { guard !busy else{return}; photo=true; photoToken+=1; let token=photoToken; busy=true; status=tr("写真を準備中"); DispatchQueue.main.asyncAfter(deadline:.now()+2) { if self.photo && self.photoToken==token {self.photo=false; self.busy=false; self.status=tr("カメラ映像を取得できません")} } }
+    func start() { guard !busy else{return}; recording=true; busy=true; started=ProcessInfo.processInfo.systemUptime; last=0; count=0; status=tr("● 録画中（最大15秒・無音）"); DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} } }
     func wantsFrame(_ now:TimeInterval)->Bool { photo || (recording && now-last>=1.0/15.0) }
     func ingest(camera:UIImage, overlay:UIImage, viewSize:CGSize, now:TimeInterval) {
         guard wantsFrame(now),viewSize.width>0,viewSize.height>0 else{return}
@@ -266,7 +266,7 @@ final class MagicMedia: ObservableObject {
             let pts=CMTime(seconds:max(0,now-started),preferredTimescale:60000)
             guard adapter.append(buffer,withPresentationTime:pts) else {throw NSError(domain:"MagicMedia",code:2)}
             count+=1
-        } catch {fail("録画に失敗しました")}
+        } catch {fail(tr("録画に失敗しました"))}
     }
     private func setup(_ size:CGSize) throws {
         dimensions=size
@@ -280,19 +280,19 @@ final class MagicMedia: ObservableObject {
         w.startSession(atSourceTime:.zero); writer=w; input=i; adapter=a
     }
     func stop() {
-        if photo {photo=false; busy=false; status="撮影を中止しました"}
+        if photo {photo=false; busy=false; status=tr("撮影を中止しました")}
         guard recording else{return}; recording=false
-        guard count>0,let writer,let input,let url else{fail("録画できる映像がありません");return}
-        status="動画を保存中"; input.markAsFinished(); self.writer=nil; self.input=nil; self.adapter=nil; self.url=nil
-        writer.finishWriting { DispatchQueue.main.async { if writer.status == .completed {self.saveVideo(url)} else {try? FileManager.default.removeItem(at:url); self.busy=false;self.status="動画生成に失敗しました"} } }
+        guard count>0,let writer,let input,let url else{fail(tr("録画できる映像がありません"));return}
+        status=tr("動画を保存中"); input.markAsFinished(); self.writer=nil; self.input=nil; self.adapter=nil; self.url=nil
+        writer.finishWriting { DispatchQueue.main.async { if writer.status == .completed {self.saveVideo(url)} else {try? FileManager.default.removeItem(at:url); self.busy=false;self.status=tr("動画生成に失敗しました")} } }
     }
     private func fail(_ message:String){recording=false;busy=false;photo=false;writer?.cancelWriting();writer=nil;input=nil;adapter=nil;if let url {try? FileManager.default.removeItem(at:url)};url=nil;status=message}
     private func savePhoto(_ image:UIImage){ save { PHAssetChangeRequest.creationRequestForAsset(from:image) } }
     private func saveVideo(_ url:URL){ save(cleanup:url) { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL:url) } }
     private func save(cleanup:URL?=nil, changes:@escaping ()->Void){
         PHPhotoLibrary.requestAuthorization(for:.addOnly){ auth in
-            guard auth == .authorized || auth == .limited else { DispatchQueue.main.async {self.status="写真ライブラリへの追加許可が必要です";self.busy=false;if let cleanup {try? FileManager.default.removeItem(at:cleanup)}};return }
-            PHPhotoLibrary.shared().performChanges(changes){ok,_ in DispatchQueue.main.async {self.status=ok ? "写真アプリに保存しました" : "保存に失敗しました";self.busy=false;if let cleanup {try? FileManager.default.removeItem(at:cleanup)}}}
+            guard auth == .authorized || auth == .limited else { DispatchQueue.main.async {self.status=tr("写真ライブラリへの追加許可が必要です");self.busy=false;if let cleanup {try? FileManager.default.removeItem(at:cleanup)}};return }
+            PHPhotoLibrary.shared().performChanges(changes){ok,_ in DispatchQueue.main.async {self.status=ok ? tr("写真アプリに保存しました") : tr("保存に失敗しました");self.busy=false;if let cleanup {try? FileManager.default.removeItem(at:cleanup)}}}
         }
     }
 }

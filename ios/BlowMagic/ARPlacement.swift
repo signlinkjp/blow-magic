@@ -13,7 +13,7 @@ struct ARPlacementScreen: View {
     @StateObject private var arMedia=MagicMedia()
     @Binding var mic:Bool
     @Binding var sensitivity:Double
-    var backTitle="〈 通常カメラ"
+    var backTitle=tr("〈 通常カメラ")
     @State private var effect=2
     @State private var touch=false
     @State private var placed=false
@@ -26,7 +26,7 @@ struct ARPlacementScreen: View {
     @State private var scale = 1.0
     @State private var yaw = 0.0
     @State private var reset = 0
-    @State private var status = "床にカメラを向け、ゆっくり動かしてタップ"
+    @State private var status = tr("床にカメラを向け、ゆっくり動かしてタップ")
     @State private var allowed = AVCaptureDevice.authorizationStatus(for:.video) == .authorized
     var body: some View {
         ZStack {
@@ -41,36 +41,36 @@ struct ARPlacementScreen: View {
                     }
                 }.ignoresSafeArea().allowsHitTesting(false)
             } else {
-                Text("AR非対応またはカメラ許可がありません。\n戻るボタンで前の画面へ戻ってください。").multilineTextAlignment(.center).padding()
+                Text(tr("AR非対応またはカメラ許可がありません。\n戻るボタンで前の画面へ戻ってください。")).multilineTextAlignment(.center).padding()
             }
             VStack(spacing:8) {
                 VStack(spacing:6) {
-                    HStack { Button(backTitle) { touch=false;arMedia.stop();capture.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button("調整") { settings.toggle() } }
+                    HStack { Button(backTitle) { touch=false;arMedia.stop();capture.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button(tr("調整")) { settings.toggle() } }
                     Text(status).font(.caption).frame(maxWidth:.infinity)
                 }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14))
                 Spacer(minLength:12)
                 ScrollView { VStack(spacing:8) {
-                    Picker("キャラクター",selection:$kind){ Text("🐉 ドラゴン").tag(1); Text("🦖 恐竜").tag(2) }.pickerStyle(.segmented)
-                    HStack { Toggle("人物を狙う",isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? "追跡中":"顔をタップ") : "自由方向").font(.caption) }
+                    Picker(tr("キャラクター"),selection:$kind){ Text(tr("🐉 ドラゴン")).tag(1); Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented)
+                    HStack { Toggle(tr("人物を狙う"),isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? tr("追跡中"):tr("顔をタップ")) : tr("自由方向")).font(.caption) }
                     if settings {
-                        HStack { Text("サイズ"); Slider(value:$scale,in:0.5...2).accessibilityLabel("サイズ") }
-                        HStack { Text("向き"); Slider(value:$yaw,in:-180...180).accessibilityLabel("向き").disabled(faceMode) }
-                        HStack { Text("感度"); Slider(value:$sensitivity,in:0.5...2).accessibilityLabel("感度") }
+                        HStack { Text(tr("サイズ")); Slider(value:$scale,in:0.5...2).accessibilityLabel(tr("サイズ")) }
+                        HStack { Text(tr("向き")); Slider(value:$yaw,in:-180...180).accessibilityLabel(tr("向き")).disabled(faceMode) }
+                        HStack { Text(tr("感度")); Slider(value:$sensitivity,in:0.5...2).accessibilityLabel(tr("感度")) }
                     }
-                    HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle("息検知",isOn:$mic).labelsHidden().accessibilityLabel("息検知") }
-                    ProgressView(value:Double(max(touch ? 0.75:0,capture.power))).tint(.mint).accessibilityLabel("息の強さ")
+                    HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle(tr("息検知"),isOn:$mic).labelsHidden().accessibilityLabel(tr("息検知")) }
+                    ProgressView(value:Double(max(touch ? 0.75:0,capture.power))).tint(.mint).accessibilityLabel(tr("息の強さ"))
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:5) {
                         ForEach(Array(Magic.allCases.enumerated()),id:\.offset) { item in
-                            Button { effect=item.offset } label:{Text(item.element.rawValue).font(.subheadline).frame(maxWidth:.infinity,minHeight:44).background(effect==item.offset ? Color.teal:Color.white.opacity(0.12),in:RoundedRectangle(cornerRadius:9))}
+                            Button { effect=item.offset } label:{Text(tr(item.element.rawValue)).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:44).background(effect==item.offset ? Color.teal:Color.white.opacity(0.12),in:RoundedRectangle(cornerRadius:9))}
                             .buttonStyle(.plain).accessibilityAddTraits(effect==item.offset ? .isSelected:[])
                         }
                     }
-                    Text(!placed ? "床をタップして配置":faceMode && !targetReady ? "顔をタップして選択":"魔法を放つ（長押し）").font(.headline).frame(maxWidth:.infinity,minHeight:48)
+                    Text(!placed ? tr("床をタップして配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）")).font(.headline).frame(maxWidth:.infinity,minHeight:48)
                         .background(placed ? (touch ? Color.orange:Color.indigo):Color.gray,in:RoundedRectangle(cornerRadius:12))
                         .gesture(DragGesture(minimumDistance:0).onChanged{_ in if placed && (!faceMode || targetReady) {touch=true}}.onEnded{_ in touch=false})
                         .accessibilityAddTraits(.isButton)
                     MediaControls(media:arMedia,cameraReady:placed && phase == .active)
-                    HStack { Button("配置を解除") { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text("最大15秒・無音").font(.caption2) }
+                    HStack { Button(tr("配置を解除")) { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text(tr("最大15秒・無音")).font(.caption2) }
                 }.padding(12) }.frame(maxHeight:UIScreen.main.bounds.height*0.62).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
             }.padding(12).buttonStyle(.bordered)
         }.foregroundStyle(.white).preferredColorScheme(.dark)
@@ -170,27 +170,27 @@ private struct WorldScene: UIViewRepresentable {
         func clear(){
             if let anchor=anchor {view?.session.remove(anchor:anchor)}
             suspend();content?.removeFromParentNode(); content=nil; anchor=nil; renderedKind=0;meshNode=nil
-            message("床にカメラを向け、ゆっくり動かしてタップ")
+            message(tr("床にカメラを向け、ゆっくり動かしてタップ"))
         }
         @objc func place(_ gesture:UITapGestureRecognizer){
             guard running, let view=view, let frame=view.session.currentFrame,
-                  case .normal=frame.camera.trackingState else {message("空間を認識中です");return}
+                  case .normal=frame.camera.trackingState else {message(tr("空間を認識中です"));return}
             let point=gesture.location(in:view)
             if parent.media.busy && !parent.faceMode {return}
             if parent.faceMode && content != nil {
                 let now=ProcessInfo.processInfo.systemUptime
-                guard now-lastFaces<=0.5,view.bounds.width>0,view.bounds.height>0 else{resetTarget();message("顔を認識中です");return}
+                guard now-lastFaces<=0.5,view.bounds.width>0,view.bounds.height>0 else{resetTarget();message(tr("顔を認識中です"));return}
                 simulation.cancelEmission()
-                if target.select(faces,x:Double(point.x/view.bounds.width),y:Double(point.y/view.bounds.height),now:now){message("人物を選択しました") }else{message("顔の枠を1つタップしてください")}
+                if target.select(faces,x:Double(point.x/view.bounds.width),y:Double(point.y/view.bounds.height),now:now){message(tr("人物を選択しました")) }else{message(tr("顔の枠を1つタップしてください"))}
                 return
             }
             guard let query=view.raycastQuery(from:point,allowing:.existingPlaneGeometry,alignment:.horizontal),
-                  let hit=view.session.raycast(query).first else {message("床を認識できません。ゆっくりカメラを動かしてください");return}
+                  let hit=view.session.raycast(query).first else {message(tr("床を認識できません。ゆっくりカメラを動かしてください"));return}
             resetTarget();clear()
             let next=ARAnchor(transform:hit.worldTransform)
             anchor=next
             view.session.add(anchor:next)
-            message("配置しました。息を吹くか長押しで魔法を放てます")
+            message(tr("配置しました。息を吹くか長押しで魔法を放てます"))
         }
         func renderer(_ renderer:SCNSceneRenderer,didAdd node:SCNNode,for anchor:ARAnchor){
             DispatchQueue.main.async { [weak self, weak node] in
@@ -279,9 +279,9 @@ private struct WorldScene: UIViewRepresentable {
                 parent.media.ingestComposite(image,viewSize:view.bounds.size,now:now)
             }
         }
-        func session(_ session:ARSession,didFailWithError error:Error){message("ARを開始できません。通常カメラに戻ってください");DispatchQueue.main.async{[weak self] in self?.running=false;self?.suspend()}}
-        func sessionWasInterrupted(_ session:ARSession){message("ARが中断されました");DispatchQueue.main.async{[weak self] in self?.resetTarget();self?.suspend()}}
-        func sessionInterruptionEnded(_ session:ARSession){message("床を再認識して配置してください");DispatchQueue.main.async{[weak self] in self?.clear()}}
+        func session(_ session:ARSession,didFailWithError error:Error){message(tr("ARを開始できません。通常カメラに戻ってください"));DispatchQueue.main.async{[weak self] in self?.running=false;self?.suspend()}}
+        func sessionWasInterrupted(_ session:ARSession){message(tr("ARが中断されました"));DispatchQueue.main.async{[weak self] in self?.resetTarget();self?.suspend()}}
+        func sessionInterruptionEnded(_ session:ARSession){message(tr("床を再認識して配置してください"));DispatchQueue.main.async{[weak self] in self?.clear()}}
         static func model(_ kind:Int,time:Double,power:Double,afterglow:Double,bounds:WorldMagicCore.Bounds)->SCNNode {
             let faces=CreatureMesh.pose(kind:kind,time:time)+CreatureMesh.mouth(kind,time:time,power:power,afterglow:afterglow)+CreatureMesh.eyelids(kind,time:time)
             let points=faces.flatMap{ face in [face.a,face.b,face.c].map{bounds.local(CreatureMesh.transform(kind,$0,face.part,face.jaw,time,power,afterglow))}}

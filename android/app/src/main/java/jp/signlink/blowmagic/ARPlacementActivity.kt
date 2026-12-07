@@ -57,9 +57,10 @@ class ARPlacementActivity : ComponentActivity() {
     private var micEnabled=true
     private val audio=WorldBreath()
     private val handler=Handler(Looper.getMainLooper())
-    private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=audio.power;meter.progress=(max(audio.power,if(renderer.touch) .75f else 0f)*100).toInt();micStatus.text=if(micEnabled)audio.status else "息検知 OFF";targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;cast.text=if(!renderer.placed)"床をタップして配置" else if(renderer.faceMode&&!renderer.targetReady)"顔をタップして選択" else "魔法を放つ（長押し）";faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
+    private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=audio.power;meter.progress=(max(audio.power,if(renderer.touch) .75f else 0f)*100).toInt();micStatus.text=if(micEnabled)audio.status else tr("息検知 OFF");targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;cast.text=if(!renderer.placed)tr("床をタップして配置") else if(renderer.faceMode&&!renderer.targetReady)tr("顔をタップして選択") else tr("魔法を放つ（長押し）");faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        MagicLanguage.load(this)
         micEnabled=MagicPreferences.mic(this);audio.sensitivity=MagicPreferences.sensitivity(this)
         onBackPressedDispatcher.addCallback(this,object:androidx.activity.OnBackPressedCallback(true){override fun handleOnBackPressed(){if(!media.busy)finish() else if(media.recording)media.stop()}})
         val root=FrameLayout(this)
@@ -67,23 +68,23 @@ class ARPlacementActivity : ComponentActivity() {
         surface.setEGLContextClientVersion(2)
         surface.setEGLConfigChooser(8,8,8,8,24,0)
         surface.preserveEGLContextOnPause=true
-        status=TextView(this).apply { text="床にカメラを向け、ゆっくり動かしてタップ";setTextColor(Color.WHITE) }
+        status=TextView(this).apply { text=tr("床にカメラを向け、ゆっくり動かしてタップ");setTextColor(Color.WHITE) }
         renderer=WorldRenderer({msg->runOnUiThread{status.text=msg}},{windowManager.defaultDisplay.rotation})
         surface.setRenderer(renderer)
         surface.setOnTouchListener { _,e-> if(e.actionMasked==MotionEvent.ACTION_UP){renderer.tap.set(Pair(e.x,e.y));surface.performClick()};true }
         root.addView(surface,FrameLayout.LayoutParams(-1,-1))
         faceOverlay=FaceOverlay(this);root.addView(faceOverlay,FrameLayout.LayoutParams(-1,-1))
-        fun button(label:String,action:()->Unit)=Button(this).apply{text=label;setOnClickListener{action()}}
+        fun button(label:String,action:()->Unit)=Button(this).apply{text=label;isAllCaps=false;minHeight=(48*resources.displayMetrics.density).toInt();setSingleLine(false);setOnClickListener{action()}}
         fun panel()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(12,12,12,12);setBackgroundColor(0xcc101823.toInt())}
-        val top=panel();val header=LinearLayout(this);backButton=button(if(intent.getBooleanExtra("fromHome",false))"〈 ホーム" else "〈 通常カメラ"){if(!media.busy)finish()};header.addView(backButton,LinearLayout.LayoutParams(0,-2,1f));val settingsButton=button("調整"){};header.addView(settingsButton);top.addView(header);top.addView(status)
+        val top=panel();val header=LinearLayout(this);backButton=button(if(intent.getBooleanExtra("fromHome",false))tr("〈 ホーム") else tr("〈 通常カメラ")){if(!media.busy)finish()};header.addView(backButton,LinearLayout.LayoutParams(0,-2,1f));val settingsButton=button(tr("調整")){};header.addView(settingsButton);top.addView(header);top.addView(status)
         root.addView(top,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
         val bottom=panel()
         val row=LinearLayout(this)
-        val dragon=button("🐉 ドラゴン"){};val rex=button("🦖 恐竜"){};rex.alpha=.65f
+        val dragon=button(tr("🐉 ドラゴン")){};val rex=button(tr("🦖 恐竜")){};rex.alpha=.65f
         dragon.setOnClickListener{renderer.kind=1;dragon.alpha=1f;rex.alpha=.65f};rex.setOnClickListener{renderer.kind=2;rex.alpha=1f;dragon.alpha=.65f}
         row.addView(dragon,LinearLayout.LayoutParams(0,-2,1f));row.addView(rex,LinearLayout.LayoutParams(0,-2,1f))
         bottom.addView(row)
-        targetSwitch=Switch(this).apply{text="人物を狙う（顔をタップ）";setTextColor(Color.WHITE);isEnabled=false;setOnCheckedChangeListener{_,on->renderer.faceMode=on;renderer.touch=false;renderer.targetReady=false;renderer.resetTargetRequested=true}};bottom.addView(targetSwitch)
+        targetSwitch=Switch(this).apply{text=tr("人物を狙う（顔をタップ）");setTextColor(Color.WHITE);isEnabled=false;setOnCheckedChangeListener{_,on->renderer.faceMode=on;renderer.touch=false;renderer.targetReady=false;renderer.resetTargetRequested=true}};bottom.addView(targetSwitch)
         val settings=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=android.view.View.GONE};bottom.addView(settings)
         settingsButton.setOnClickListener{settings.visibility=if(settings.visibility==android.view.View.VISIBLE)android.view.View.GONE else android.view.View.VISIBLE}
         fun slider(label:String,maxValue:Int,start:Int,change:(Int)->Unit){
@@ -94,22 +95,22 @@ class ARPlacementActivity : ComponentActivity() {
                 override fun onStopTrackingTouch(s:SeekBar?){}
             })})
         }
-        slider("サイズ",150,50){renderer.scale=.5f+it/100f}
-        slider("向き",360,180){renderer.yaw=it-180f}
-        slider("感度",150,((audio.sensitivity-.5f)*100).toInt()){audio.sensitivity=.5f+it/100f;MagicPreferences.saveSensitivity(this,audio.sensitivity)}
-        val micRow=LinearLayout(this);micStatus=TextView(this).apply{text="息検知 準備中";setTextColor(Color.WHITE)}
+        slider(tr("サイズ"),150,50){renderer.scale=.5f+it/100f}
+        slider(tr("向き"),360,180){renderer.yaw=it-180f}
+        slider(tr("感度"),150,((audio.sensitivity-.5f)*100).toInt()){audio.sensitivity=.5f+it/100f;MagicPreferences.saveSensitivity(this,audio.sensitivity)}
+        val micRow=LinearLayout(this);micStatus=TextView(this).apply{text=tr("息検知 準備中");setTextColor(Color.WHITE)}
         micRow.addView(micStatus,LinearLayout.LayoutParams(0,-2,1f))
-        micRow.addView(Switch(this).apply{text="息検知";setTextColor(Color.WHITE);isChecked=micEnabled;setOnCheckedChangeListener{_,on->micEnabled=on;MagicPreferences.saveMic(this@ARPlacementActivity,on);if(on&&resumed){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),41)}else audio.stop()}})
+        micRow.addView(Switch(this).apply{text=tr("息検知");setTextColor(Color.WHITE);isChecked=micEnabled;setOnCheckedChangeListener{_,on->micEnabled=on;MagicPreferences.saveMic(this@ARPlacementActivity,on);if(on&&resumed){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),41)}else audio.stop()}})
         bottom.addView(micRow);meter=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100};bottom.addView(meter)
-        val names=listOf("🌪️ 風","🫧 泡","🔥 炎","🧊 氷","💧 水","🌸 花");val choices=mutableListOf<Button>()
+        val names=listOf(tr("🌪️ 風"),tr("🫧 泡"),tr("🔥 炎"),tr("🧊 氷"),tr("💧 水"),tr("🌸 花"));val choices=mutableListOf<Button>()
         for(group in 0..1){val line=LinearLayout(this);for(i in group*3 until group*3+3){val b=button(names[i]){renderer.effect=i;choices.forEachIndexed{j,v->v.alpha=if(i==j)1f else .65f}};b.alpha=if(i==2)1f else .65f;choices.add(b);line.addView(b,LinearLayout.LayoutParams(0,-2,1f))};bottom.addView(line)}
-        cast=button("床をタップして配置"){};cast.isEnabled=false;cast.setOnTouchListener{v,e->when(e.actionMasked){MotionEvent.ACTION_DOWN->{renderer.touch=renderer.placed&&(!renderer.faceMode||renderer.targetReady);true};MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{renderer.touch=false;if(e.actionMasked==MotionEvent.ACTION_UP)v.performClick();true};else->true}};bottom.addView(cast)
+        cast=button(tr("床をタップして配置")){};cast.isEnabled=false;cast.setOnTouchListener{v,e->when(e.actionMasked){MotionEvent.ACTION_DOWN->{v.parent.requestDisallowInterceptTouchEvent(true);renderer.touch=renderer.placed&&(!renderer.faceMode||renderer.targetReady);true};MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{v.parent.requestDisallowInterceptTouchEvent(false);renderer.touch=false;if(e.actionMasked==MotionEvent.ACTION_UP)v.performClick();true};else->true}};bottom.addView(cast)
                 val captureRow=LinearLayout(this)
-        photoButton=button("📷 写真"){if(renderer.captureReady)media.photo(surface.width,surface.height)}
-        videoButton=button("● 動画"){if(media.recording)media.stop() else if(renderer.captureReady)media.start(surface.width,surface.height)}
+        photoButton=button(tr("📷 写真")){if(renderer.captureReady)media.photo(surface.width,surface.height)}
+        videoButton=button(tr("● 動画")){if(media.recording)media.stop() else if(renderer.captureReady)media.start(surface.width,surface.height)}
         captureRow.addView(photoButton,LinearLayout.LayoutParams(0,-2,1f));captureRow.addView(videoButton,LinearLayout.LayoutParams(0,-2,1f));bottom.addView(captureRow)
-        mediaStatus=TextView(this).apply{text="最大15秒・無音";setTextColor(Color.WHITE)};bottom.addView(mediaStatus)
-        val footer=LinearLayout(this);clearButton=button("配置を解除"){if(!media.busy){targetSwitch.isChecked=false;renderer.touch=false;renderer.clearRequested=true}};footer.addView(clearButton);bottom.addView(footer)
+        mediaStatus=TextView(this).apply{text=tr("最大15秒・無音");setTextColor(Color.WHITE)};bottom.addView(mediaStatus)
+        val footer=LinearLayout(this);clearButton=button(tr("配置を解除")){if(!media.busy){targetSwitch.isChecked=false;renderer.touch=false;renderer.clearRequested=true}};footer.addView(clearButton);bottom.addView(footer)
         media=MagicMedia(this,{_,_->null},asyncCapture={w,h,done->copyARFrame(w,h,done)}){_,_,message->mediaStatus.text=message;updateMediaControls()}
         updateMediaControls()
 
@@ -123,7 +124,7 @@ class ARPlacementActivity : ComponentActivity() {
         val ready=resumed&&renderer.captureReady
         photoButton.isEnabled=ready&&!media.busy
         videoButton.isEnabled=media.recording||(ready&&!media.busy)
-        videoButton.text=if(media.recording)"■ 録画停止" else "● 動画"
+        videoButton.text=if(media.recording)tr("■ 録画停止") else tr("● 動画")
         backButton.isEnabled=!media.busy;clearButton.isEnabled=!media.busy
     }
     private fun copyARFrame(w:Int,h:Int,done:(Bitmap?)->Unit){
@@ -138,12 +139,12 @@ class ARPlacementActivity : ComponentActivity() {
     override fun onResume(){
         super.onResume()
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
-            status.text="カメラ許可が必要です。通常カメラへ戻ってください";return
+            status.text=tr("カメラ許可が必要です。通常カメラへ戻ってください");return
         }
         try{
             if(session==null){
                 val availability=ArCoreApk.getInstance().checkAvailability(this)
-                if(availability.isUnsupported){status.text="AR非対応端末です。通常カメラへ戻ってください";return}
+                if(availability.isUnsupported){status.text=tr("AR非対応端末です。通常カメラへ戻ってください");return}
                 if(ArCoreApk.getInstance().requestInstall(this,!installRequested)==ArCoreApk.InstallStatus.INSTALL_REQUESTED){installRequested=true;return}
                 val s=Session(this)
                 try{
@@ -153,9 +154,9 @@ class ARPlacementActivity : ComponentActivity() {
             }
             val s=session ?: return
             s.resume();renderer.session=s;renderer.running=true;surface.onResume();resumed=true;media.resume()
-            if(micEnabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else if(micEnabled)audio.status="マイク許可なし・タッチ操作"
+            if(micEnabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else if(micEnabled)audio.status=tr("マイク許可なし・タッチ操作")
             handler.removeCallbacks(refresh);handler.post(refresh)
-        }catch(e:Exception){status.text="ARを開始できません（"+e.javaClass.simpleName+"）。通常カメラへ戻ってください"}
+        }catch(e:Exception){status.text=tr("ARを開始できません。通常カメラに戻ってください")+" ("+e.javaClass.simpleName+")"}
     }
     override fun onPause(){
         media.pause();renderer.captureReady=false;renderer.running=false;renderer.resetTargetRequested=true;renderer.touch=false;renderer.micPower=0f;handler.removeCallbacks(refresh);audio.stop()
@@ -233,7 +234,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
             meshProgram=program("attribute vec3 p; attribute vec3 c; uniform mat4 mvp; varying vec3 color; void main(){gl_Position=mvp*vec4(p,1.);color=c;}",
                 "precision mediump float; varying vec3 color; uniform float light; void main(){gl_FragColor=vec4(clamp(color*light,0.,1.),1.);}")
             particleProgram=program("attribute vec3 p;attribute vec4 c;attribute float radius;uniform mat4 mvp;uniform float pixels;varying vec4 color;void main(){gl_Position=mvp*vec4(p,1.);gl_PointSize=clamp(radius*pixels/max(0.05,gl_Position.w),2.,64.);color=c;}", "precision mediump float;varying vec4 color;void main(){float r=length(gl_PointCoord-vec2(.5))*2.;if(r>1.)discard;gl_FragColor=vec4(color.rgb,color.a*(1.-smoothstep(.65,1.,r)));}")
-        }catch(e:Exception){cameraProgram=0;meshProgram=0;particleProgram=0;tell("AR描画を開始できません。通常カメラへ戻ってください")}
+        }catch(e:Exception){cameraProgram=0;meshProgram=0;particleProgram=0;tell(tr("AR描画を開始できません。通常カメラへ戻ってください"))}
     }
     override fun onSurfaceChanged(gl:GL10?,w:Int,h:Int){width=max(1,w);height=max(1,h);GL.glViewport(0,0,width,height)}
     private fun camera(frame:Frame){
@@ -323,9 +324,9 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
             s.setCameraTextureName(texture);s.setDisplayGeometry(rotation(),width,height)
             val frame=s.update();camera(frame)
             if(resetTargetRequested){resetTargetRequested=false;resetTarget()}
-            if(clearRequested){anchor?.detach();anchor=null;clearRequested=false;resetTarget();clearSimulation();tell("床をタップして配置")}
+            if(clearRequested){anchor?.detach();anchor=null;clearRequested=false;resetTarget();clearSimulation();tell(tr("床をタップして配置"))}
             val point=tap.getAndSet(null)
-            if(frame.camera.trackingState!=TrackingState.TRACKING){if(target.selected!=null||faces.isNotEmpty())resetTarget();clearSimulation();tell("空間を認識中です");return}
+            if(frame.camera.trackingState!=TrackingState.TRACKING){if(target.selected!=null||faces.isNotEmpty())resetTarget();clearSimulation();tell(tr("空間を認識中です"));return}
             val faceNow=android.os.SystemClock.elapsedRealtime()/1000.0
             if(faceMode&&anchor!=null){
                 scanFaces(frame,faceNow)
@@ -335,11 +336,11 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
                 displayFaces=faces;displaySelected=target.selected
             }else if(point!=null){
                 val hit=frame.hitTest(point.first,point.second).firstOrNull{val p=it.trackable;p is Plane && p.type==Plane.Type.HORIZONTAL_UPWARD_FACING && p.isPoseInPolygon(it.hitPose)}
-                if(hit!=null){anchor?.detach();anchor=hit.createAnchor();resetTarget();clearSimulation();tell("配置しました。息を吹くか長押しで魔法を放てます")}else tell("床を認識できません。ゆっくりカメラを動かしてください")
+                if(hit!=null){anchor?.detach();anchor=hit.createAnchor();resetTarget();clearSimulation();tell(tr("配置しました。息を吹くか長押しで魔法を放てます"))}else tell(tr("床を認識できません。ゆっくりカメラを動かしてください"))
             }
             val a=anchor ?: run{clearSimulation();return}
             if(a.trackingState!=TrackingState.TRACKING){resetTarget();clearSimulation();return}
-            placed=true;tell(if(faceMode){if(target.selected!=null)"人物を追跡中" else "顔の枠をタップして対象を選択"}else "配置しました。息を吹くか長押しで魔法を放てます")
+            placed=true;tell(if(faceMode){if(target.selected!=null)tr("人物を追跡中") else tr("顔の枠をタップして対象を選択")}else tr("配置しました。息を吹くか長押しで魔法を放てます"))
             val model=kind;val now=android.os.SystemClock.elapsedRealtime()
             if(modelKind!=model){bounds=WorldMagicCore.Bounds(model);simulation.clear();lastTick=0}
             if(lastScale!=scale||lastYaw!=yaw){simulation.clear();lastTick=0;lastScale=scale;lastYaw=yaw}
@@ -363,7 +364,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
             b.position(0);GL.glEnableVertexAttribArray(pos);GL.glVertexAttribPointer(pos,3,GL.GL_FLOAT,false,24,b)
             b.position(3);GL.glEnableVertexAttribArray(col);GL.glVertexAttribPointer(col,3,GL.GL_FLOAT,false,24,b)
             GL.glDrawArrays(GL.GL_TRIANGLES,0,count);GL.glDisableVertexAttribArray(pos);GL.glDisableVertexAttribArray(col);drawParticles(mvp,p,size);captureReady=frame.timestamp>0
-        }catch(e:Exception){resetTarget();clearSimulation();tell("ARトラッキングエラー。通常カメラに戻ってください")}
+        }catch(e:Exception){resetTarget();clearSimulation();tell(tr("ARトラッキングエラー。通常カメラに戻ってください"))}
     }
 }
 
@@ -372,26 +373,26 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
 private class WorldBreath {
     @Volatile var power=0f
     @Volatile var sensitivity=1f
-    @Volatile var status="息検知 OFF"
+    @Volatile var status=tr("息検知 OFF")
     @Volatile private var generation=0
     @Volatile private var recorder:AudioRecord?=null
     @Volatile private var worker:Thread?=null
     @Synchronized fun start(){
         if(worker?.isAlive==true)return
-        val token=++generation;status="マイク準備中"
+        val token=++generation;status=tr("マイク準備中")
         worker=Thread{
             var local:AudioRecord?=null
             try{
                 val rate=16000;val min=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);require(min>0)
                 val r=AudioRecord(MediaRecorder.AudioSource.MIC,rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(min,2048));local=r
-                synchronized(this){if(token!=generation)return@Thread;check(r.state==AudioRecord.STATE_INITIALIZED);r.startRecording();check(r.recordingState==AudioRecord.RECORDSTATE_RECORDING);recorder=r;status="息検知 ON"}
+                synchronized(this){if(token!=generation)return@Thread;check(r.state==AudioRecord.STATE_INITIALIZED);r.startRecording();check(r.recordingState==AudioRecord.RECORDSTATE_RECORDING);recorder=r;status=tr("息検知 ON")}
                 val pcm=ShortArray(320);val detector=BreathDetector()
                 while(token==generation&&!Thread.currentThread().isInterrupted){val n=r.read(pcm,0,pcm.size);if(n<0)break;if(n>1){val value=detector.process(FloatArray(n){pcm[it]/32768f},sensitivity);if(token==generation)power=value}}
-            }catch(e:Exception){if(token==generation){power=0f;status="マイク利用不可・タッチ操作"}}
-            finally{try{local?.stop()}catch(_:Exception){};local?.release();synchronized(this){if(recorder===local)recorder=null;if(worker===Thread.currentThread())worker=null;if(token==generation){power=0f;if(status=="息検知 ON")status="息検知停止・タッチ操作"}}}
+            }catch(e:Exception){if(token==generation){power=0f;status=tr("マイク利用不可・タッチ操作")}}
+            finally{try{local?.stop()}catch(_:Exception){};local?.release();synchronized(this){if(recorder===local)recorder=null;if(worker===Thread.currentThread())worker=null;if(token==generation){power=0f;if(status==tr("息検知 ON"))status=tr("息検知停止・タッチ操作")}}}
         }.apply{name="ar-breath-input";start()}
     }
-    @Synchronized fun stop(){generation++;power=0f;status="息検知 OFF";try{recorder?.stop()}catch(_:Exception){};worker?.interrupt();worker=null}
+    @Synchronized fun stop(){generation++;power=0f;status=tr("息検知 OFF");try{recorder?.stop()}catch(_:Exception){};worker?.interrupt();worker=null}
 }
 
 
