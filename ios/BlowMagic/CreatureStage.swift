@@ -1,7 +1,6 @@
 import SwiftUI
 import SceneKit
 import UIKit
-import AVFoundation
 import simd
 
 /// No.022-B: the real 3D creature inside the shipping LIVE MAGIC screen (iOS).
@@ -137,7 +136,6 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     private var rawPower: Double = 0
     private var aimScreen: CGPoint?
     private var mouthWorld = Vec3()
-    private var feetWorld = Vec3()
     private let lock = NSLock()
 
     init(model: CreatureModel, pose: CreatureLabPose, spec: CreatureLabSpec, sceneView: SCNView) {
@@ -464,7 +462,6 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
 
         lock.lock()
         mouthWorld = pose.mouthWorld
-        feetWorld = pose.localMatrices.isEmpty ? Vec3() : Vec3()
         lock.unlock()
     }
 

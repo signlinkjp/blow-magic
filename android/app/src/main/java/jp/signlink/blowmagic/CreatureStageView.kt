@@ -359,6 +359,8 @@ class CreatureStageView(context: Context) : TextureView(context) {
     }
 
     private fun draw(frameTimeNanos: Long) {
+        // hidden (3D off) or not laid out yet: keep the loop alive but do no GPU work
+        if (visibility != VISIBLE || width <= 0 || height <= 0) { lastFrameNanos = 0L; return }
         val seconds = (frameTimeNanos - startNanos) / 1e9f
         val dt = if (lastFrameNanos == 0L) 1f / 60f else ((frameTimeNanos - lastFrameNanos) / 1e9f)
         lastFrameNanos = frameTimeNanos
