@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feat/blow-magic-no017-performance
+      - release-prep/blow-magic-no018-device
 permissions:
   contents: read
 concurrency:
@@ -29,6 +29,32 @@ jobs:
         run: bash tests/run-no007.sh
       - name: iOS simulator build without signing
         run: xcodebuild -project ios/BlowMagic.xcodeproj -scheme BlowMagic -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+      - name: iPhone arm64 build without signing (not installable)
+        run: |
+          xcodebuild -project ios/BlowMagic.xcodeproj -scheme BlowMagic -sdk iphoneos -destination 'generic/platform=iOS' -configuration Debug -derivedDataPath "$RUNNER_TEMP/device-build" CODE_SIGNING_ALLOWED=NO build
+          mkdir -p "$RUNNER_TEMP/device-artifacts"
+          app="$RUNNER_TEMP/device-build/Build/Products/Debug-iphoneos/BlowMagic.app"
+          test -f "$app/BlowMagic"
+          lipo -verify_arch arm64 "$app/BlowMagic"
+          test "$(find "$app/audio" -name '*.wav' | wc -l | tr -d ' ')" = 15
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/device-artifacts/BlowMagic-iphoneos-UNSIGNED.zip"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/device-artifacts/commit.txt"
+          cd "$RUNNER_TEMP/device-artifacts"
+          shasum -a 256 BlowMagic-iphoneos-UNSIGNED.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BLOW-MAGIC-iPhone-UNSIGNED-No018
+          path: ${{ runner.temp }}/device-artifacts/
+          retention-days: 3
+          if-no-files-found: error
+      - name: Create source handoff with verified generated audio
+        run: python3 tools/package_device_source.py "$RUNNER_TEMP/source-handoff"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BLOW-MAGIC-source-No018
+          path: ${{ runner.temp }}/source-handoff/
+          retention-days: 3
+          if-no-files-found: error
   android:
     if: github.event.repository.private == false
     runs-on: ubuntu-latest
@@ -57,3 +83,20 @@ jobs:
       - name: Build debug APK and run local unit tests
         working-directory: android
         run: gradle --no-daemon assembleDebug testDebugUnitTest
+      - name: Verify and package Android debug APK
+        run: |
+          mkdir -p "$RUNNER_TEMP/device-artifacts"
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+          python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert len([n for n in z.namelist() if n.startswith("res/raw/") and n.endswith(".wav")]) == 15' "$apk"
+          cp "$apk" "$RUNNER_TEMP/device-artifacts/BlowMagic-Android-debug.apk"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/device-artifacts/commit.txt"
+          cd "$RUNNER_TEMP/device-artifacts"
+          sha256sum BlowMagic-Android-debug.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BLOW-MAGIC-Android-debug-No018
+          path: ${{ runner.temp }}/device-artifacts/
+          retention-days: 3
+          if-no-files-found: error
