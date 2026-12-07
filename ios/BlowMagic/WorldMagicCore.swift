@@ -17,7 +17,24 @@ struct WorldMagicCore {
         let id:Int, effect:Int, origin:CreatureMesh.V, speed:Double, drift:Double, rise:Double, ttl:Double, radius:Double
         var age:Double
         var yaw:Double=0
-        var position:CreatureMesh.V { .init(x:origin.x+speed*age,y:origin.y+rise*age,z:origin.z+drift*age) }
+        var position:CreatureMesh.V {
+            let phase=Double(id)*2.39996
+            let travel=speed*age
+            switch effect {
+            case 0: // Wind twists around the forward axis.
+                let swirl=0.06+0.19*age
+                return .init(x:origin.x+travel,y:origin.y+rise*age+sin(phase+age*18)*swirl,z:origin.z+drift*age+cos(phase+age*18)*swirl)
+            case 1: // Bubbles float with a gentle side-to-side drift.
+                return .init(x:origin.x+travel,y:origin.y+rise*age,z:origin.z+drift*age+sin(phase+age*5)*0.08*age)
+            case 2: // Flame lifts, flickers, then leaves a fading ember.
+                return .init(x:origin.x+travel,y:origin.y+rise*age+0.38*age*age,z:origin.z+drift*age+sin(phase+age*23)*0.045*age)
+            case 4: // Water falls under gravity.
+                return .init(x:origin.x+travel,y:origin.y+rise*age-0.55*age*age,z:origin.z+drift*age)
+            case 5: // Petals tumble in the airflow.
+                return .init(x:origin.x+travel,y:origin.y+rise*age-0.12*age*age+sin(phase+age*7)*0.05*age,z:origin.z+drift*age+sin(phase+age*9)*0.16*age)
+            default: return .init(x:origin.x+travel,y:origin.y+rise*age,z:origin.z+drift*age)
+            }
+        }
         var opacity:Double { max(0,1-age/ttl) }
         func position(relativeTo currentYaw:Double)->CreatureMesh.V {let p=position,a=yaw-currentYaw;return .init(x:p.x*cos(a)+p.z*sin(a),y:p.y,z:-p.x*sin(a)+p.z*cos(a))}
     }
