@@ -1,0 +1,43 @@
+PASS trex nodes 91
+PASS trex joints 84
+PASS trex meshes 6
+PASS trex materials 5
+PASS trex textures 12
+PASS trex animations 01_Idle,02_Walk,03_Run,04_Attack
+PASS trex animated channels 
+PASS trex jaw bone DEF-jaw 
+PASS trex head bone DEF-head 
+     mouth=-0.0684,0.3165,0.4782 aim=-0.353,0.067,0.933
+PASS trex mouth socket computed 
+PASS trex bounds -0.01..0.42
+PASS trex jaw opens downward closed.y=0.3165 open.y=0.2743
+PASS trex aim is normalised 
+PASS trex idle clip animates bones moved=88
+PASS trex jaw angle rises with breath 40.0 deg
+PASS trex jaw stays within the model limit 
+PASS fire-dragon nodes 57
+PASS fire-dragon joints 55
+PASS fire-dragon meshes 1
+PASS fire-dragon materials 9
+PASS fire-dragon textures 9
+PASS fire-dragon animations Idle,Walk,Fly,Roar,Attack
+PASS fire-dragon animated channels 
+PASS fire-dragon jaw bone Jaw 
+PASS fire-dragon head bone Head 
+     mouth=0.1390,2.8004,2.5031 aim=0.168,-0.179,0.969
+PASS fire-dragon mouth socket computed 
+PASS fire-dragon bounds 0.00..3.80
+PASS fire-dragon jaw opens downward closed.y=2.8004 open.y=2.7081
+PASS fire-dragon aim is normalised 
+PASS fire-dragon idle clip animates bones moved=55
+PASS fire-dragon jaw angle rises with breath 32.0 deg
+PASS fire-dragon jaw stays within the model limit 
+PASS envelope zero at start 
+PASS envelope zero at end 
+PASS envelope full in the middle 
+PASS burst size 14
+PASS sparks expire 10 alive
+PASS sparks fly forward 0.0472
+PASS trex mouth sits on the measured snout -0.068,0.317,0.478 vs -0.063,0.284,0.477
+PASS trex mouth height follows the idle neck lift 0.317 vs bind 0.284
+ALL LAB CHECKS PASSED

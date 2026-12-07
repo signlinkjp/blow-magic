@@ -121,3 +121,29 @@ refusing to allow a GitHub App to create or update workflow
 
 ## 追加費用
 0円（Filament は Apache-2.0、SceneKit は標準SDK、素材は既存の CC BY 4.0 / 自作のみ）
+
+## 再確認のしかた（この環境で、CIを消費せずに）
+
+```bash
+bash tests/run-no022.sh      # 変換・Swiftライグ17項目・Kotlin/Swift値の一致・既存契約テスト
+(cd android && gradle testDebugUnitTest assembleDebug)   # Kotlin側ユニットテストとAPK
+python3 tools/lab/verify_apk.py android/app/build/outputs/apk/debug/app-debug.apk
+```
+※このLinuxサンドボックスでは `SWIFT_SDK=/workspace/sysroot SWIFTC=<toolchain>/usr/bin/swiftc`
+が必要（macOSのXcode環境ではそのまま `swiftc` で動く）。
+
+## 実機で見るときの起動方法
+
+- Android（debug APK）:
+  `adb shell am start -n jp.signlink.blowmagic.prototype/jp.signlink.blowmagic.CreatureLabActivity --es model trex`
+  （`--es model fire-dragon`、カメラ合成は `--ez camera true`）。画面下のスライダーが息の強さ。
+- iOS（XcodeのDebugビルド）: 起動引数に `-creatureLab trex`（または `fire-dragon`）。
+  シミュレータでもスタジオモードは描画できる想定だが、**未確認**。
+
+## 成果物の場所（この作業環境）
+
+- `downloads/blow-magic-no022/blow-magic-no022-debug.apk`（CI生成・commit `11a484d`、77,193,768 B）
+- `downloads/blow-magic-no022/blow-magic-no022-iphoneos-UNSIGNED.zip`（CI生成・署名なし、7,970,241 B）
+- `downloads/blow-magic-no022/BLOW-MAGIC-No022-source.zip`（復元用ソース、約8.3MB）
+- `downloads/blow-magic-no022/test-results/`（KotlinユニットテストXML＋Swiftライグ結果）
+- 専用CIワークフロー（権限が付与されれば使える完成版）: `/workspace/work-dragon/no022-lab.yml.keep`
