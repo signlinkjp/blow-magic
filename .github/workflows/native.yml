@@ -9,7 +9,7 @@ concurrency:
 jobs:
   ios-and-core:
     if: github.event.repository.private == false
-    runs-on: macos-14
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +30,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
