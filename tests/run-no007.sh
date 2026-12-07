@@ -75,3 +75,10 @@ python3 tests/localization_contract.py
 "$D/breath-enhanced-swift"
 "$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/BreathDetector.kt android/app/src/main/java/jp/signlink/blowmagic/EnhancedBreathDetector.kt tests/BreathEnhancedTest.kt -include-runtime -d "$D/breath-enhanced.jar"
 "$JAVA" -jar "$D/breath-enhanced.jar"
+
+# No.016 edition truth table and lifecycle source contracts
+"$SWIFTC" ios/BlowMagic/EditionPolicy.swift tests/edition/main.swift -o "$D/edition-swift"
+"$D/edition-swift"
+"$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/EditionPolicy.kt tests/EditionTest.kt -include-runtime -d "$D/edition.jar"
+"$JAVA" -jar "$D/edition.jar"
+python3 tests/edition_contract.py

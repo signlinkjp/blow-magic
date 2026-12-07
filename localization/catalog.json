@@ -1903,6 +1903,76 @@
       "Con il soffio, un suono breve parte alla fine per evitare il ritorno audio. Tenendo premuto, il suono accompagna la magia.",
       "โหมดเป่าจะเล่นเสียงสั้นเมื่อหยุดเป่าเพื่อป้องกันเสียงย้อนกลับ กดค้างเพื่อฟังเสียงขณะปล่อยเวท",
       "Khi điều khiển bằng hơi thổi, âm thanh ngắn phát sau khi ngừng thổi để tránh phản hồi. Nhấn giữ để nghe âm khi tung phép."
+    ],
+    "無料版": [
+      "無料版",
+      "Free",
+      "免费版",
+      "免費版",
+      "무료 버전",
+      "Gratis",
+      "Gratuit",
+      "Kostenlos",
+      "Grátis",
+      "Gratis",
+      "ฟรี",
+      "Miễn phí"
+    ],
+    "開発用PROプレビュー": [
+      "開発用PROプレビュー",
+      "Developer PRO preview",
+      "开发用PRO预览",
+      "開發用PRO預覽",
+      "개발용 PRO 미리보기",
+      "Vista PRO de desarrollo",
+      "Aperçu PRO de développement",
+      "PRO-Entwicklungsvorschau",
+      "Prévia PRO de desenvolvimento",
+      "Anteprima PRO di sviluppo",
+      "ตัวอย่าง PRO สำหรับพัฒนา",
+      "Xem thử PRO cho phát triển"
+    ],
+    "無料版：6種類の魔法・通常カメラ・ドラゴンAR・写真保存": [
+      "無料版：6種類の魔法・通常カメラ・ドラゴンAR・写真保存",
+      "Free: six spells, live camera, dragon AR and photos",
+      "免费：六种魔法、普通相机、龙AR和照片保存",
+      "免費：六種魔法、一般相機、龍AR及照片儲存",
+      "무료: 마법 6종, 일반 카메라, 드래곤 AR, 사진 저장",
+      "Gratis: seis hechizos, cámara, dragón AR y fotos",
+      "Gratuit : six sorts, caméra, dragon RA et photos",
+      "Kostenlos: sechs Zauber, Kamera, Drachen-AR und Fotos",
+      "Grátis: seis magias, câmera, dragão AR e fotos",
+      "Gratis: sei magie, fotocamera, drago AR e foto",
+      "ฟรี: เวท 6 แบบ กล้องปกติ มังกร AR และภาพถ่าย",
+      "Miễn phí: 6 phép, camera, rồng AR và ảnh"
+    ],
+    "PRO：無料版の全機能＋恐竜・動画保存": [
+      "PRO：無料版の全機能＋恐竜・動画保存",
+      "PRO: all free features plus dinosaur and video saving",
+      "PRO：全部免费功能＋恐龙和视频保存",
+      "PRO：全部免費功能＋恐龍及影片儲存",
+      "PRO: 모든 무료 기능과 공룡, 영상 저장",
+      "PRO: todo lo gratis más dinosaurio y vídeos",
+      "PRO : toutes les fonctions gratuites, dinosaure et vidéos",
+      "PRO: alles Kostenlose plus Dino und Videos",
+      "PRO: tudo do grátis mais dinossauro e vídeos",
+      "PRO: tutte le funzioni gratuite più dinosauro e video",
+      "PRO: ทุกฟังก์ชันฟรี พร้อมไดโนเสาร์และบันทึกวิดีโอ",
+      "PRO: mọi tính năng miễn phí, thêm khủng long và lưu video"
+    ],
+    "開発用切替です。購入・請求は発生しません。": [
+      "開発用切替です。購入・請求は発生しません。",
+      "Development preview only. No purchase or charge.",
+      "仅供开发预览，不会购买或收费。",
+      "僅供開發預覽，不會購買或收費。",
+      "개발용 전환입니다. 구매나 결제가 발생하지 않습니다.",
+      "Solo para desarrollo. Sin compras ni cargos.",
+      "Aperçu de développement. Aucun achat ni débit.",
+      "Nur Entwicklungsvorschau. Kein Kauf und keine Kosten.",
+      "Apenas prévia de desenvolvimento. Sem compra ou cobrança.",
+      "Solo anteprima di sviluppo. Nessun acquisto o addebito.",
+      "ตัวอย่างสำหรับพัฒนาเท่านั้น ไม่มีการซื้อหรือเรียกเก็บเงิน",
+      "Chỉ dùng để thử nghiệm. Không mua hàng hay tính phí."
     ]
   }
 }

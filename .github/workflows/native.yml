@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feat/blow-magic-no015-audio-breath
+      - feat/blow-magic-no016-editions
 permissions:
   contents: read
 concurrency:
