@@ -28,3 +28,26 @@ GLB変換版: https://github.com/trebeljahr/quaternius-showcase/blob/main/public
 - 変換スクリプト: `tools/rig/build.py`（顎ボーン追加・16フレーム再ベイク・定数出力）。
 - 変更点の記録: `assets/Dragon-rigged.json` / `assets/Trex-rigged.json`（ボーン数・顎頂点数・ヒンジ位置・開口角）。
 - CC0 は改変・商用利用・再配布を許諾する。著作者表示は任意だが、原作者 Quaternius を維持する。
+
+## No.022 creature lab（開発専用アセット）
+
+ラボは debug ビルドにのみ含まれ、製品画面・App Store 提出物には入らない。公開リポジトリへ
+コミットしてよいのは CC BY 4.0 の2点のみ。**再配布禁止の Ashwing Drake Lite はリポジトリにも
+APKにも入れていない**（`tools/lab/verify_apk.py` が混入を検知して失敗する）。
+
+| ファイル | モデル | ライセンス | 出典 |
+|---|---|---|---|
+| `assets/creaturelab/models/trex.glb` | "Tyrannosaurus rex" by AnimalAnimator.com | CC BY 4.0 | https://animalanimator.com/free-3d-animated-t-rex-reference/ |
+| `assets/creaturelab/models/fire-dragon.glb` | "Fire Dragon" by vinish.dev | CC BY 4.0 | https://vinish.dev/free-3d-models/dragons |
+| `assets/creaturelab/models/lab-set.glb` | 自作（`tools/lab/make_effects_glb.py` が生成） | 当プロジェクト | — |
+
+変更: いずれもテクスチャを1024pxへ縮小した軽量版（配布元の軽量版をそのまま使用）。
+さらに iOS 用に、材質・骨格・アニメーションを保ったまま `tools/lab/convert_model.py` で
+BMC1 コンテナへ変換している（変換物はビルド時に生成し、リポジトリには含めない）。
+
+アプリ内クレジット表記用:
+```
+3D models:
+"Fire Dragon" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0 — textures resized to 1024px.
+"Tyrannosaurus rex" by AnimalAnimator.com (https://animalanimator.com/free-3d-animated-t-rex-reference/), CC BY 4.0 — textures resized to 1024px.
+```
