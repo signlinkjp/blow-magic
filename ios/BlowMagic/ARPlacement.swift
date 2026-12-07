@@ -154,6 +154,7 @@ private struct WorldScene: UIViewRepresentable {
         var frameCost=0.0
         var lastCameraTimestamp=0.0
         var cameraPeriod=0.0
+        var fastCameraFrames=0
         var simulation=WorldMagicCore()
         var bounds=WorldMagicCore.Bounds(kind:1)
         var meshNode:SCNNode?
@@ -179,7 +180,7 @@ private struct WorldScene: UIViewRepresentable {
             frameCost=frameCost==0 ? cost : frameCost*0.9+cost*0.1
             let thermal=ProcessInfo.processInfo.thermalState
             let idle=simulation.power<0.025 && simulation.particles.isEmpty && !parent.touch && !parent.faceMode && !parent.media.recording
-            let desired=ARRenderCadence.interval(cost:frameCost,cameraPeriod:cameraPeriod,thermalLimited:thermal == .serious || thermal == .critical,idle:idle)
+            let desired=ARRenderCadence.interval(cost:frameCost,cameraPeriod:fastCameraFrames>=8 ? cameraPeriod : 0,thermalLimited:thermal == .serious || thermal == .critical,idle:idle)
             if abs(desired-frameInterval)>0.001 {
                 frameInterval=desired
                 view?.preferredFramesPerSecond=Int((1.0/desired).rounded())
@@ -189,7 +190,7 @@ private struct WorldScene: UIViewRepresentable {
         func stopTimer(){timer?.invalidate();timer=nil}
         func resetTarget(){faceGeneration+=1;target.clear();faces=[];lastFaces = -Double.infinity;simulation.cancelEmission();publishTarget(ready:false)}
         func publishTarget(ready:Bool){let boxes=faces,selected=target.selected;DispatchQueue.main.async{[weak self] in guard let self=self else{return};if self.parent.faceBoxes != boxes {self.parent.faceBoxes=boxes};if self.parent.selectedFace != selected {self.parent.selectedFace=selected};if self.parent.targetReady != ready {self.parent.targetReady=ready}}}
-        func suspend(){guard !suspended || parent.media.recording || parent.placed else{return};suspended=true;parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)}
+        func suspend(){guard !suspended || parent.media.recording || parent.placed else{return};suspended=true;parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;fastCameraFrames=0;lastCameraTimestamp=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)}
         func setPlaced(_ value:Bool){if parent.placed != value {parent.placed=value}}
         func clear(){
             stopTimer()
@@ -256,7 +257,10 @@ private struct WorldScene: UIViewRepresentable {
             let frameStart=ProcessInfo.processInfo.systemUptime
             defer {updateFrameBudget(frameStart)}
             if frame.timestamp>0,frame.timestamp != lastCameraTimestamp {
-                if lastCameraTimestamp>0 {cameraPeriod=frame.timestamp-lastCameraTimestamp}
+                if lastCameraTimestamp>0 {
+                    cameraPeriod=frame.timestamp-lastCameraTimestamp
+                    fastCameraFrames=(0.010...0.022).contains(cameraPeriod) ? min(12,fastCameraFrames+1) : 0
+                }
                 lastCameraTimestamp=frame.timestamp
             }
             suspended=false;content.isHidden=false;setPlaced(true)
