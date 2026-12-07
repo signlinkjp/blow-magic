@@ -475,7 +475,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let point = sceneView.projectPoint(SCNVector3(Float(world.x), Float(world.y), Float(world.z)))
         guard point.x.isFinite, point.y.isFinite else { return nil }
         let bounds = sceneView.bounds
-        guard point.x >= -40, point.y >= -40, point.x <= bounds.width + 40, point.y <= bounds.height + 40 else { return nil }
+        guard point.x >= -40, point.y >= -40, point.x <= Float(bounds.width) + 40, point.y <= Float(bounds.height) + 40 else { return nil }
         return CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
     }
 
