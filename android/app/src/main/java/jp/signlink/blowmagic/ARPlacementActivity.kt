@@ -82,7 +82,8 @@ class ARPlacementActivity : ComponentActivity() {
         surface.setEGLConfigChooser(8,8,8,8,24,0)
         surface.preserveEGLContextOnPause=true
         status=TextView(this).apply { text=tr("床にカメラを向け、ゆっくり動かしてタップ");setTextColor(Color.WHITE) }
-        renderer=WorldRenderer({msg->runOnUiThread{status.text=msg}},{windowManager.defaultDisplay.rotation})
+        renderer=WorldRenderer({msg->runOnUiThread{status.text=msg}},{windowManager.defaultDisplay.rotation},this,
+            (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)
         surface.setRenderer(renderer)
         surface.renderMode=GLSurfaceView.RENDERMODE_WHEN_DIRTY
         surface.setOnTouchListener { _,e-> if(e.actionMasked==MotionEvent.ACTION_UP){renderer.tap.set(Pair(e.x,e.y));surface.performClick()};true }
@@ -174,14 +175,15 @@ class ARPlacementActivity : ComponentActivity() {
     }
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus&&::renderer.isInitialized){renderer.touch=false;renderer.micPower=0f;sfx.cancelCast()}}
     override fun onPause(){
-        sfx.pause();media.pause();renderer.captureReady=false;renderer.running=false;renderer.resetTargetRequested=true;renderer.touch=false;renderer.micPower=0f;handler.removeCallbacks(refresh);handler.removeCallbacks(renderTick);audio.stop()
+        sfx.pause();media.pause();renderer.captureReady=false;renderer.running=false;renderer.devMetrics?.reset();renderer.resetTargetRequested=true;renderer.touch=false;renderer.micPower=0f;handler.removeCallbacks(refresh);handler.removeCallbacks(renderTick);audio.stop()
         if(resumed){surface.onPause();session?.pause();resumed=false}
         super.onPause()
     }
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==41&&resumed&&micEnabled&&grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)audio.start()}
     override fun onDestroy(){handler.removeCallbacks(refresh);handler.removeCallbacks(renderTick);sfx.release();media.close();audio.stop();renderer.running=false;renderer.session=null;renderer.closeFaces();session?.close();session=null;super.onDestroy()}
 }
-private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLSurfaceView.Renderer{
+private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,context:android.content.Context,debug:Boolean):GLSurfaceView.Renderer{
+    val devMetrics=if(debug) ARDevMetrics(context.applicationContext) else null
     @Volatile var session:Session?=null
     @Volatile var running=false
     @Volatile var kind=1
@@ -393,6 +395,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
             frameCostMs=if(frameCostMs==0.0)cost else frameCostMs*.9+cost*.1
             frameIntervalMs=ARRenderCadence.intervalMs(frameCostMs,if(fastCameraFrames>=8)cameraPeriodMs else 0.0,thermalLimited,
                 simulation.power<.025 && simulation.particles.isEmpty() && !touch && !faceMode)
+            if(running)devMetrics?.frame(frameIntervalMs,thermalLimited)
         }
     }
     private fun drawFrame(){
@@ -458,6 +461,31 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int):GLS
     }
 }
 
+
+// Debug builds only. Sampling every five seconds avoids frame-by-frame profiler overhead.
+private class ARDevMetrics(private val context:android.content.Context){
+    private var startNs=0L
+    private var lastNs=0L
+    private var frames=0
+    private var worstGapNs=0L
+    private var cpuStartMs=0L
+    private var batteryStart=-1
+    private val battery=context.getSystemService(android.os.BatteryManager::class.java)
+    @Synchronized fun reset(){startNs=0;lastNs=0;frames=0;worstGapNs=0;cpuStartMs=0;batteryStart=-1}
+    @Synchronized fun frame(targetIntervalMs:Long,thermalLimited:Boolean){
+        val now=android.os.SystemClock.elapsedRealtimeNanos()
+        if(startNs==0L){startNs=now;lastNs=now;cpuStartMs=android.os.Process.getElapsedCpuTime();batteryStart=battery?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1;return}
+        worstGapNs=max(worstGapNs,now-lastNs);lastNs=now;frames++
+        val elapsed=(now-startNs)/1e9
+        if(elapsed<5.0)return
+        val cpuMs=android.os.Process.getElapsedCpuTime()-cpuStartMs
+        val memory=android.os.Debug.MemoryInfo()
+        android.os.Debug.getMemoryInfo(memory)
+        val capacity=battery?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        android.util.Log.d("BlowMagicDev", "AR fps=${"%.1f".format(java.util.Locale.US,frames/elapsed)} minInstantFps=${"%.1f".format(java.util.Locale.US,1e9/max(1L,worstGapNs))} processCpuMs=$cpuMs pssKiB=${memory.totalPss} thermalLimited=$thermalLimited batteryPercent=$capacity batteryDeltaPercent=${if(capacity>=0&&batteryStart>=0)capacity-batteryStart else "unknown"} targetIntervalMs=$targetIntervalMs windowSec=${"%.1f".format(java.util.Locale.US,elapsed)}")
+        startNs=now;frames=0;worstGapNs=0;cpuStartMs=android.os.Process.getElapsedCpuTime();batteryStart=capacity
+    }
+}
 
 // Audio is local, no file output. A generation token prevents stale reads after pause.
 private class WorldBreath(private val suppressed:()->Boolean) {
