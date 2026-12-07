@@ -159,15 +159,15 @@ private class MagicView(context:android.content.Context):View(context){
     fun updateFaces(boxes:List<Rect>){faceBoxes=boxes}
     private var running=false; private var ox=0.5f; private var oy=0.32f; private var front=false; private var creature=0; private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     private var mouth:PointF?=null; private var mouthTime=0L; private var last=0L
-    private var afterglow=0f; private var lastShot=-10f
+    private var afterglow=0f; private var lastShot=-10.0
     private data class Particle(val kind:Int,var x:Float,var y:Float,val vx:Float,val vy:Float,val radius:Float,var age:Float,val ttl:Float,val spin:Float,val flight:Float?=null,val seed:Float=0f)
     private val items=mutableListOf<Particle>()
     private val rng=kotlin.random.Random.Default
-    fun setCreature(kind:Int){creature=kind;items.clear();invalidate()}
+    fun setCreature(kind:Int){creature=kind;items.clear();lastShot=-10.0;afterglow=0f;invalidate()}
     fun setFront(value:Boolean){selectedFaceId=null;faceBoxes=emptyList();front=value;ox=.5f;oy=if(value).42f else .32f;autoTrack=true;items.clear();clearMouth()}
     fun setMouth(x:Float,y:Float){mouth=PointF(x,y); mouthTime=android.os.SystemClock.elapsedRealtime()}
     fun clearMouth(){mouth=null; mouthTime=0L}
-    fun resume(){running=true; last=0; invalidate()}; fun pause(){running=false; power=0f; items.clear(); clearMouth(); invalidate()}
+    fun resume(){running=true; last=0; lastShot=-10.0; afterglow=0f; invalidate()}; fun pause(){running=false; power=0f; items.clear(); lastShot=-10.0; afterglow=0f; clearMouth(); invalidate()}
     override fun onTouchEvent(e:MotionEvent):Boolean { if(selectingFace && e.actionMasked==MotionEvent.ACTION_MOVE)return true; if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL)selectingFace=false; if(e.actionMasked==MotionEvent.ACTION_DOWN && !front){val hit=faceBoxes.firstOrNull { it.contains(e.x.toInt(),e.y.toInt()) }; if(hit!=null){selectedX=hit.exactCenterX();selectedY=hit.exactCenterY();selectedFaceId=null;autoTrack=true;onFaceSelected?.invoke();selectingFace=true;return true}}; if(e.actionMasked==MotionEvent.ACTION_DOWN || e.actionMasked==MotionEvent.ACTION_MOVE){autoTrack=false; onManualOrigin?.invoke(); ox=(e.x/max(1,width)).coerceIn(0f,1f); oy=(e.y/max(1,height)).coerceIn(0f,1f)}; if(e.actionMasked==MotionEvent.ACTION_UP)performClick(); return true }
     override fun performClick():Boolean{super.performClick(); return true}
     private fun rand(a:Float,b:Float)=a+rng.nextFloat()*(b-a)
@@ -180,8 +180,9 @@ private class MagicView(context:android.content.Context):View(context){
         val m=mouth?.takeIf { autoTrack && now-mouthTime<450 && it.x in 0f..width.toFloat() && it.y in 0f..height.toFloat() }
         val tx=m?.x ?: ox*width; val ty=m?.y ?: oy*height; val flip=tx<width*.5f
         val cx=width*(if(flip).78f else .22f);val cy=height*.49f;val scale=min(width,height)*.155f;val time=(now%1000000)/1000.0
-        if(power>.025f)lastShot=time.toFloat()
-        afterglow=max(0f,1f-(time.toFloat()-lastShot)/1.1f)
+        val shotTime=now/1000.0
+        if(advance && power>.025f)lastShot=shotTime
+        afterglow=(1.0-(shotTime-lastShot)/1.1).coerceIn(0.0,1.0).toFloat()
         var sx=if(front)tx else width*.5f;var sy=if(front)ty else height*.60f
         if(creature!=0){paint.shader=RadialGradient(cx,cy+scale*.99f,scale*.9f,intArrayOf(0x55000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP);paint.style=Paint.Style.FILL;c.drawOval(cx-scale*.9f,cy+scale*.85f,cx+scale*.9f,cy+scale*1.13f,paint);paint.shader=null;val muzzle=CreatureMesh.muzzle(kind=creature,flip=flip,time=time,power=power.toDouble(),afterglow=afterglow.toDouble());sx=cx+muzzle.x.toFloat()*scale;sy=cy+muzzle.y.toFloat()*scale
             for(face in CreatureMesh.frame(creature,flip,time,power.toDouble(),afterglow.toDouble(),true)){paint.shader=null;paint.style=Paint.Style.FILL;paint.color=0xff000000.toInt() or MediaMath.litColor(face.color,face.shade,power.toDouble(),effect==2);val path=Path().apply{moveTo(cx+face.a.x.toFloat()*scale,cy+face.a.y.toFloat()*scale);lineTo(cx+face.b.x.toFloat()*scale,cy+face.b.y.toFloat()*scale);lineTo(cx+face.c.x.toFloat()*scale,cy+face.c.y.toFloat()*scale);close()};c.drawPath(path,paint)} }
@@ -206,10 +207,18 @@ private class MagicView(context:android.content.Context):View(context){
                     if((p.seed%1f)>.55f){val er=p.radius*.16f+0.8f*d;paint.color=Color.argb((a*(.55f+.45f*sin(p.age*40+p.seed))).toInt().coerceIn(0,255),255,240,180);c.drawCircle(x-r*.6f+sway,y-r*1.1f,er,paint)}
                     if(f>.45f){val sr=p.radius*(1.6f+f*1.2f);paint.color=Color.argb(((f-.45f)/.55f*(1-f)*.5f*255).toInt().coerceIn(0,255),140,140,145);c.drawCircle(x+sway*2,y-sr*1.2f,sr,paint)}
                 }
-                3->{val r=p.radius*(.9f+f*.9f);val ph=p.age*9+p.seed;for(k in 0..2){val off=k*r*.42f;val path=Path();path.moveTo(x-r*2.2f+off,y+r-off*.8f);path.quadTo(x+sin(ph+k)*r*.6f,y-r*1.5f+off,x+r*2.2f+off,y-r+off*.8f);paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.color=Color.argb((a*.18f).toInt(),120,225,255);paint.strokeWidth=r*.42f;c.drawPath(path,paint);paint.color=Color.argb((a*.85f).toInt(),255,255,255);paint.strokeWidth=max(1f,r*.10f);c.drawPath(path,paint)};paint.style=Paint.Style.FILL}
+                0->{val r=p.radius*(.9f+f*.9f);val ph=p.age*9+p.seed;for(k in 0..2){val off=k*r*.42f;val path=Path();path.moveTo(x-r*2.2f+off,y+r-off*.8f);path.quadTo(x+sin(ph+k)*r*.6f,y-r*1.5f+off,x+r*2.2f+off,y-r+off*.8f);paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.color=Color.argb((a*.18f).toInt(),120,225,255);paint.strokeWidth=r*.42f;c.drawPath(path,paint);paint.color=Color.argb((a*.85f).toInt(),255,255,255);paint.strokeWidth=max(1f,r*.10f);c.drawPath(path,paint)};paint.style=Paint.Style.FILL}
                 4->{val r=p.radius*(.7f+f*.7f);paint.shader=RadialGradient(x-r*.2f,y-r*.35f,r*1.4f,intArrayOf(Color.argb(a,255,255,255),Color.argb((a*.8f).toInt(),30,210,255),Color.argb((a*.25f).toInt(),0,80,255)),null,Shader.TileMode.CLAMP);c.drawOval(x-r*.55f,y-r,x+r*.55f,y+r,paint);paint.shader=null}
                 5->{val r=p.radius*(.7f+f*.7f);c.save();c.translate(x,y);c.rotate(p.spin+f*286);paint.shader=LinearGradient(0f,-r,0f,r,Color.argb(a,255,255,255),Color.argb(a,255,110,180),Shader.TileMode.CLAMP);c.drawOval(-r*.45f,-r,r*.45f,r,paint);paint.shader=null;c.restore()}
-                else->{paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;val path=Path().apply{moveTo(x-p.radius*2,y+p.radius);quadTo(x,y-p.radius*2,x+p.radius*2,y-p.radius)};paint.color=Color.argb(a/4,100,220,255);paint.strokeWidth=6*d;c.drawPath(path,paint);paint.color=Color.argb(a,255,255,255);paint.strokeWidth=1.7f*d;c.drawPath(path,paint);paint.style=Paint.Style.FILL}
+                3->{ // Ice: six crystal rays, not wind
+                    val r=p.radius*(.7f+f*.7f)
+                    val path=Path()
+                    for(i in 0 until 6){val angle=i*Math.PI/3.0+p.spin*Math.PI/180.0;path.moveTo(x,y);path.lineTo(x+(cos(angle)*r).toFloat(),y+(sin(angle)*r).toFloat())}
+                    paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND
+                    paint.color=Color.argb(a,80,220,255);paint.strokeWidth=3*d;c.drawPath(path,paint)
+                    paint.color=Color.argb(a,255,255,255);paint.strokeWidth=d;c.drawPath(path,paint);paint.style=Paint.Style.FILL
+                }
+                else->Unit
             }
         }
     }
