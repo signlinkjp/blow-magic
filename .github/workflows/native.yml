@@ -5,6 +5,7 @@ on:
     branches:
       - release-prep/blow-magic-no018-device
       - feat/blow-magic-astra-quality
+      - feat/blow-magic-no018b-performance
 permissions:
   contents: read
 concurrency:
