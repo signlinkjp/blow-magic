@@ -172,3 +172,69 @@ Run `48881168320` の `android-render` は success、5枚のPNGが3/3ゲート�
   今後 Android 側の撮影を直すのにワークフローの貼り替えは不要。
 - なお Run `48884299525`（`-gpu guest` に変えた push 分）も同じ絵で、GPU 指定の変更では
   直らないことまで確認済み。原因はアプリ側のビューポートだった。
+
+## 追試（2026-12-12 / Run 48889015472, commit `e39bbf0`）— ビューポート修正で3Dが出た
+
+`workflow_dispatch` 1回でAndroidを再検証した。**ビューポート修正は効いており、T. rex が
+LIVE MAGIC の画面に実描画された**。ただし同じエミュレータ環境で、約1秒後に Filament の描画が
+止まる別の問題が残っている（下記）。
+
+### 直ったこと（証拠）
+
+`logcat-stage-trex.txt`（アプリ pid 全ログ込み）:
+
+```
+CreatureStage: STAGE_SURFACE available 1080x2209 viewport=0x0   ← ここまでは修正前と同じ
+CreatureStage: STAGE_SWAPCHAIN chain=1 flags=1
+CreatureStage: STAGE_VIEWPORT 1080x2209 from uihelper           ← 修正後: 実サイズが入る
+CreatureStage: STAGE_MODEL_LOAD models/trex.glb bytes=4857848
+CreatureStage: STAGE_MODEL trex entities=91 jaw=20 head=19 anim=0 dur=8.0 ... ms=616
+CreatureStage: STAGE_FIRSTFRAME viewport=1080x2209 entities=91
+CreatureStage: STAGE_READY kind=2 after=500ms
+```
+
+- `01-stage-trex.png` / `01b-stage-trex.png`（1080×2400）に **T. rex がカメラ映像の上に合成されて
+  写っている**。枠も 022-F のソルバどおり（幅85%・接地位置が画面下部のパネル上）。
+- `app-probe-stage-probe-3.png`（アプリ自身が TextureView のバッファを書き出したもの）は
+  **透明背景に T. rex（顎を開けた状態）** が写っており、合成器を経由せずとも描画自体が
+  成立していることを示す。
+- `verify_captures.py` は 3/3 PASS。`01-stage-trex.png` の色数は 5,845（前回）→ 12,908 に増え、
+  キャラクターのディテールが画に入ったことと一致する。
+- 前回の原因記述（`FrameEvents` を根拠にした「フレームが渡っていない」）は誤りだったと確定。
+
+### 残っている問題（この環境の描画が約1秒で止まる）
+
+```
+CreatureStage: STAGE_BEGINFRAME_FAIL n=1   viewport=1080x2209   ← FIRSTFRAME の約1.2秒後
+CreatureStage: STAGE_BEGINFRAME_FAIL n=120 viewport=1080x2209
+CreatureStage: STAGE_BEGINFRAME_FAIL n=240 viewport=1080x2209
+```
+
+Filament 1.74 の `Renderer::beginFrame` が false を返すのは「フレームスキップ」か
+「エンジンに記録された backend 例外」の2つだけ（`details/Renderer.cpp` の `shouldRenderFrame`）。
+連続して false なので後者で、ANGLE/SwiftShader のパイプラインで例外が起きたと見られる。
+GL のエラーログは出ておらず、アプリはクラッシュしていない。
+
+このため、画面には**停止までにキューへ積まれたフレームが順に合成されていく**状態になり、
+「停止より前に3Dが合成された実行」（trex 立ち姿の 01/01b）は写り、
+「停止が合成前に来た実行」（`02-stage-trex-cast.png` / `03-stage-dragon-cast.png`）は
+カメラ＋2D魔法だけになる。同じ経路の debug ラボも `03-magic.png` でキャラを描いた後
+（fps表示 0）に同じ停止を起こしており、アプリ側の合成の問題ではなく**このエミュレータの
+ソフトウェアGL側の問題**と判断した。
+
+### 次にやるべきこと
+
+1. **実機（Android）での確認**。アーティファクト `BLOW-MAGIC-No022B-Android-render` の
+   `BlowMagic-No022B-debug.apk` を入れ、LIVE MAGIC で `3D合成` をONにして30秒以上見る。
+   実機で1秒停止が起きなければエミュレータ固有で、起きるなら Filament の描画設定
+   （ポストプロセス/ブルーム・透明スワップチェーン）を疑う。
+2. 停止からの復帰（製品コードの強化案）: `beginFrame` が連続N回 false になったら
+   SwapChain を作り直し、それでもだめなら Engine ごと再生成してステージを再初期化する。
+   今は `STAGE_BEGINFRAME_FAIL` で検知できる状態まで入れてある。
+
+### この追試で入れた撮影側の修正
+
+- 写真ボタンのラベルは実際には `📷 写真` で、完全一致では押せていなかった（部分一致に修正）。
+- `CreatureStage` / `Filament` タグの完全ログと、アプリ pid の全ログを保存。
+- `run-as` で `files/probe/*.png`（アプリ自身の描画結果）を回収。
+- 同一 Filament 経路の不透明ラボ（`CreatureLabActivity`）を最後に1回だけ撮るA/Bを追加。
