@@ -140,8 +140,9 @@ pull_probe() {
 
 # The app draws the creature into its own stage bitmap before the compositor sees it, so its 写真
 # button answers a question the screenshots cannot: did Filament render the creature at all? When
-# `FrameEvents: updateAcquireFence: Did not find frame` keeps the 3D layer off the screen, this is
-# the only picture of it the emulator can give.
+# the 3D layer is missing, `-es stageprobe 1` (files/probe/*.png via run-as) is the dependable
+# route: the LIVE MAGIC screen animates every frame, so `uiautomator dump` never sees an idle
+# state and the button tap below can find nothing (runs 48881168320 and 48889015472).
 photo_probe() {
   local name=$1 shot
   say "photo probe ($name)"
