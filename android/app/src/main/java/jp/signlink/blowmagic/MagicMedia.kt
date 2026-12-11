@@ -14,28 +14,64 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
 
 // Main thread owns capture/UI; one worker owns encoder/files. Silent video by design.
-internal class MagicMedia(private val activity:ComponentActivity, private val capture:(Int,Int)->Bitmap?,private val update:(Boolean,Boolean,String)->Unit){
+internal class MagicMedia(private val activity:ComponentActivity, private val capture:(Int,Int)->Bitmap?,private val asyncCapture:((Int,Int,(Bitmap?)->Unit)->Unit)?=null,private val onSound:((String)->Unit)?=null,private val update:(Boolean,Boolean,String)->Unit){
     private val handler=Handler(Looper.getMainLooper());private val worker=Executors.newSingleThreadExecutor();private val inFlight=AtomicBoolean(false)
     var busy=false;private set
     var recording=false;private set
     private var closing=false;private var active=false;private var pickerOpen=false;private var started=0L;private var width=0;private var height=0
+    private var generation=0L;private var pendingPhoto=false
     private var encoder:SilentEncoder?=null // worker only
     private var pending:File?=null;private var pendingMime=""
     private val create=activity.registerForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")){uri->completeLegacy(uri)}
     private val createVideo=activity.registerForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")){uri->completeLegacy(uri)}
     private fun status(message:String){if(!closing)update(busy,recording,message)}
     private fun finish(message:String){busy=false;recording=false;status(message)}
-    fun photo(w:Int,h:Int){if(busy)return;val (x,y)=MediaMath.dimensions(w,h,false)?:return;val image=runCatching{capture(x,y)}.getOrNull()?:run{status("カメラ映像を取得できません");return};busy=true;status("写真を保存中")
-        worker.execute {var f:File?=null;try{f=temp("jpg");f.outputStream().use{check(image.compress(Bitmap.CompressFormat.JPEG,92,it))};publish(f,"image/jpeg")}catch(e:Exception){f?.delete();handler.post{finish("写真保存に失敗しました")}}finally{image.recycle()}}
+    // Main-thread callbacks; stale results are disposed, never handed to a new recording.
+    private fun obtain(w:Int,h:Int,done:(Bitmap?)->Unit){
+        val async=asyncCapture
+        if(async==null){done(runCatching{capture(w,h)}.getOrNull());return}
+        try{async(w,h,done)}catch(_:Exception){done(null)}
     }
-    fun start(w:Int,h:Int){if(busy)return;val (x,y)=MediaMath.dimensions(w,h,true)?:return;width=x;height=y;busy=true;recording=true;started=SystemClock.elapsedRealtime();status("● 録画中（最大15秒・無音）")
-        worker.execute {try{encoder=SilentEncoder(temp("mp4"),x,y)}catch(e:Exception){handler.post{if(recording){recording=false;handler.removeCallbacks(tick);finish("動画エンコーダー利用不可")}}}}
+    fun photo(w:Int,h:Int){
+        if(busy||closing)return
+        val (x,y)=MediaMath.dimensions(w,h,false)?:return
+        val token=++generation;busy=true;pendingPhoto=true;onSound?.invoke("ui_shutter");status(tr("写真を準備中"))
+        handler.postDelayed({if(pendingPhoto&&generation==token){pendingPhoto=false;generation++;finish(tr("カメラ映像を取得できません"))}},2000)
+        obtain(x,y){image->
+            if(closing||generation!=token||!pendingPhoto){image?.recycle();return@obtain}
+            pendingPhoto=false
+            if(image==null){finish(tr("カメラ映像を取得できません"));return@obtain}
+            status(tr("写真を保存中"))
+            worker.execute{var f:File?=null;try{f=temp("jpg");f.outputStream().use{check(image.compress(Bitmap.CompressFormat.JPEG,92,it))};publish(f,"image/jpeg")}catch(e:Exception){f?.delete();handler.post{finish(tr("写真保存に失敗しました"))}}finally{image.recycle()}}
+        }
+    }
+    fun start(w:Int,h:Int){
+        if(busy||closing||!MagicEditionAccess.video(activity))return
+        val (x,y)=MediaMath.dimensions(w,h,true)?:return
+        val token=++generation;width=x;height=y;busy=true;recording=true;onSound?.invoke("rec_start");started=SystemClock.elapsedRealtime();inFlight.set(false);status(tr("● 録画中（最大15秒・無音）"))
+        worker.execute{try{encoder=SilentEncoder(temp("mp4"),x,y)}catch(e:Exception){handler.post{if(recording&&generation==token){generation++;handler.removeCallbacks(tick);finish(tr("動画エンコーダー利用不可"))}}}}
         handler.post(tick)
     }
-    private val tick:Runnable=object:Runnable{override fun run(){if(!recording)return;val elapsed=SystemClock.elapsedRealtime()-started;if(elapsed>=15000){stop();return}
-        if(inFlight.compareAndSet(false,true)){val image=runCatching{capture(width,height)}.getOrNull();if(image==null)inFlight.set(false) else worker.execute{try{encoder?.frame(image,elapsed*1000)}catch(e:Exception){encoder?.abort();encoder=null;handler.post{if(recording){recording=false;handler.removeCallbacks(tick);finish("録画に失敗しました")}}}finally{image.recycle();inFlight.set(false)}}};handler.postDelayed(this,67)
+    private val tick:Runnable=object:Runnable{override fun run(){
+        if(!recording)return
+        val elapsed=SystemClock.elapsedRealtime()-started
+        if(elapsed>=15000){stop();return}
+        val token=generation
+        if(inFlight.compareAndSet(false,true)){
+            obtain(width,height){image->
+                if(closing||!recording||generation!=token){image?.recycle();return@obtain}
+                if(image==null){inFlight.set(false);return@obtain}
+                worker.execute{try{encoder?.frame(image,elapsed*1000)}catch(e:Exception){encoder?.abort();encoder=null;handler.post{if(recording&&generation==token){generation++;handler.removeCallbacks(tick);finish(tr("録画に失敗しました"))}}}finally{image.recycle();inFlight.set(false)}}
+            }
+        }
+        handler.postDelayed(this,67)
     }}
-    fun stop(){if(!recording)return;recording=false;handler.removeCallbacks(tick);status("動画を保存中");worker.execute{val e=encoder;encoder=null;try{checkNotNull(e);val f=e.finish();publish(f,"video/mp4")}catch(ex:Exception){e?.abort();handler.post{finish("動画生成に失敗しました")}}}}
+    fun stop(){
+        if(pendingPhoto){pendingPhoto=false;generation++;finish(tr("撮影を中止しました"))}
+        if(!recording)return
+        recording=false;generation++;handler.removeCallbacks(tick);onSound?.invoke("rec_stop");status(tr("動画を保存中"))
+        worker.execute{val e=encoder;encoder=null;try{checkNotNull(e);val f=e.finish();publish(f,"video/mp4")}catch(ex:Exception){e?.abort();handler.post{finish(tr("動画生成に失敗しました"))}}}
+    }
     fun resume(){active=true;launchLegacy()}
     fun pause(){active=false;stop()}
     fun close(){closing=true;stop();pending?.delete();pending=null;worker.shutdown()}
@@ -44,11 +80,11 @@ internal class MagicMedia(private val activity:ComponentActivity, private val ca
         if(Build.VERSION.SDK_INT>=29){val video=mime.startsWith("video");val collection=if(video)MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             val values=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,"BLOW-MAGIC-${System.currentTimeMillis()}.${if(video)"mp4" else "jpg"}");put(MediaStore.MediaColumns.MIME_TYPE,mime);put(MediaStore.MediaColumns.RELATIVE_PATH,if(video)"Movies/BlowMagic" else "Pictures/BlowMagic");put(MediaStore.MediaColumns.IS_PENDING,1)}
             val resolver=activity.contentResolver;var uri:android.net.Uri?=null
-            try{uri=checkNotNull(resolver.insert(collection,values));resolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");check(resolver.update(uri,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0);handler.post{finish("端末に保存しました")}}catch(e:Exception){uri?.let{runCatching{resolver.delete(it,null,null)}};handler.post{finish("保存に失敗しました")}}finally{file.delete()}
+            try{uri=checkNotNull(resolver.insert(collection,values));resolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");check(resolver.update(uri,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0);handler.post{finish(tr("端末に保存しました"))}}catch(e:Exception){uri?.let{runCatching{resolver.delete(it,null,null)}};handler.post{finish(tr("保存に失敗しました"))}}finally{file.delete()}
         }else handler.post{if(closing){file.delete();return@post};pending=file;pendingMime=mime;launchLegacy()}
     }
-    private fun launchLegacy(){val file=pending?:return;if(!active||pickerOpen||closing)return;pickerOpen=true;try{if(pendingMime.startsWith("video"))createVideo.launch("BLOW-MAGIC.mp4")else create.launch("BLOW-MAGIC.jpg")}catch(e:Exception){pickerOpen=false;pending=null;file.delete();finish("保存先を開けません")}}
-    private fun completeLegacy(uri:android.net.Uri?){pickerOpen=false;val file=pending?:return;pending=null;if(uri==null){file.delete();finish("保存をキャンセルしました");return};worker.execute{try{activity.contentResolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");handler.post{finish("選択した場所に保存しました")}}catch(e:Exception){handler.post{finish("保存に失敗しました")}}finally{file.delete()}}}
+    private fun launchLegacy(){val file=pending?:return;if(!active||pickerOpen||closing)return;pickerOpen=true;try{if(pendingMime.startsWith("video"))createVideo.launch("BLOW-MAGIC.mp4")else create.launch("BLOW-MAGIC.jpg")}catch(e:Exception){pickerOpen=false;pending=null;file.delete();finish(tr("保存先を開けません"))}}
+    private fun completeLegacy(uri:android.net.Uri?){pickerOpen=false;val file=pending?:return;pending=null;if(uri==null){file.delete();finish(tr("保存をキャンセルしました"));return};worker.execute{try{activity.contentResolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");handler.post{finish(tr("選択した場所に保存しました"))}}catch(e:Exception){handler.post{finish(tr("保存に失敗しました"))}}finally{file.delete()}}}
 }
 
 private class SilentEncoder(val file:File,private val w:Int,private val h:Int){

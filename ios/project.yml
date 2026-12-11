@@ -6,17 +6,15 @@ targets:
   BlowMagic:
     type: application
     platform: iOS
-    sources: [BlowMagic]
+    sources:
+      - BlowMagic
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: jp.signlink.blowmagic.prototype
+        PRODUCT_BUNDLE_IDENTIFIER: jp.signlink.BlowMagic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: '5.0'
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_NSCameraUsageDescription: 魔法を現実の映像に重ねるためにカメラを使用します。
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: 息を検知するためにマイクを使用します。音声は保存・送信しません。
-        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 魔法を合成した写真と動画を保存します。
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: BlowMagic/Info.plist
         MARKETING_VERSION: '0.5.0'
         CURRENT_PROJECT_VERSION: '4'
         TARGETED_DEVICE_FAMILY: '1'

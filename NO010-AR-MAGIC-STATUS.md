@@ -1,0 +1,10 @@
+# No.010 — AR magic integration (prototype)
+Base: a6fa7e99f3c5cf0c6babc1a133785a862c71671a; native builds and prior regression suite passed (run 47731959445).
+
+## Architecture / Astra handoff
+- WorldMagicCore.swift / .kt: pure simulation, fixed neutral model origin, animated local muzzle, input smoothing, 96 particle cap, per-effect color/velocity/lifetime. Preserve this contract when replacing renderer/model; coordinate forward +X, up +Y. New particles spawn from same model time/power/afterglow as geometry. Changing scale/yaw clears existing effects, anchor remains fixed. Tracking loss suppresses emission and clears transient state.
+- ARPlacement.swift / ARPlacementActivity.kt: platform AR session, rendering and compact controls. 24fps mesh update target. Existing rig is reused, including jaw, blink, neck, wings, tail, mouth interior. Magic is basic 3D particles (six color/motion presets), not production-quality visual assets. No face target in AR mode yet; direction = creature's +X, user adjusts yaw. Normal camera remains unchanged except mic transition and AR screen presentation.
+- Microphone: same on-device BreathDetector; no recording/network. Long press fallback; permission refusal does not disable touch. Sensitivity and power meter; settings collapsed by default; reset, return, character and six effects. iOS reuses Capture for audio-only; Android uses a separate generation-scoped worker.
+- Not yet implemented: AR recording, AR face targeting, ground shadows, occlusion, production renderer, persisted settings, full accessibility/localization. Physical-device camera/mic lifecycle, AR tracking quality, real breath recognition, performance/thermal and layout verification still required.
+- New pure tests: 84 per platform (2 characters x 6 effects x 7 checks), included after original suite. Build results separate from device acceptance. Do not claim tests passed until CI reports success.
+- Preserve main and earlier successful branch; no store upload or paid contract. PHOTO/MOVIE MAGIC out of scope.

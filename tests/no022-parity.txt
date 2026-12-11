@@ -1,0 +1,17 @@
+PASS TREX.upperLipLocalInHead [-0.01512, 0.17682, -0.02466]
+PASS TREX.lowerLipLocalInJaw [-0.01472, 0.12439, -0.0016]
+PASS TREX.forwardLocalInHead [-0.05449, 0.99797, -0.03283]
+PASS TREX.restMouthWorld [-0.06338, 0.28422, 0.47683]
+PASS TREX.jawOpenSign -1.0
+PASS TREX.maxExtraJawDegrees 40.0
+INFO TREX kotlin jawBone=DEF-jaw
+INFO TREX swift jawBone=?
+PASS FIRE_DRAGON.upperLipLocalInHead [-0.00071, -0.16042, 0.59593]
+PASS FIRE_DRAGON.lowerLipLocalInJaw [0.00011, -0.19851, 0.38961]
+PASS FIRE_DRAGON.forwardLocalInHead [-0.00238, -0.16217, 0.98676]
+PASS FIRE_DRAGON.restMouthWorld [-0.0003, 2.84704, 2.47677]
+PASS FIRE_DRAGON.jawOpenSign 1.0
+PASS FIRE_DRAGON.maxExtraJawDegrees 32.0
+INFO FIRE_DRAGON kotlin jawBone=Jaw
+INFO FIRE_DRAGON swift jawBone=?
+ALL PARITY CHECKS PASSED

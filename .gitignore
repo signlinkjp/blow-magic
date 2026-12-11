@@ -6,3 +6,5 @@ android/.gradle/
 android/app/build/
 android/build/
 android/local.properties
+# No.022 lab: converted models are generated from assets/creaturelab by tools/lab/convert_model.py
+ios/BlowMagic/models/*.bmc

@@ -1,0 +1,6 @@
+# No.013 — Home, settings and navigation
+Base a916842d301a04f84651a9ba6b32512c26dbe6e0. No.012 iOS/core passed; Android compileDebugKotlin failed at ARPlacementActivity.kt:163 due to ComponentActivity permission override Array<out String> instead of Array<String>. Fixed signature; CI required to confirm.
+- iOS MagicHome / Android HomeActivity launch normal camera and AR directly. Home/settings do not activate camera or microphone. Return controls, shared saved mic and sensitivity, reset, usage and local privacy explanation, OS app settings, version. Camera permissions only when entering camera. AR unsupported on iOS shows fallback; Android AR availability still checked in AR activity.
+- Existing camera/AR recording, six magic types and face targeting retained. Added scrollable control panels and busy/recording back guards. Actual layout, gestures (including scrolling vs long press), mode switching, permission lifecycle, persistence across process death and actual media output must be checked on devices.
+- Japanese UI only; no store/legal privacy policy URL, language selector, purchases or gallery import added. Local explanation is not a complete published privacy policy. No new paid service or store submission. Main untouched.
+- 10 source-contract checks appended; not runtime UI tests. Full CI status separate.

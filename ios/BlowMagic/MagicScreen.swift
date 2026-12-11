@@ -1,25 +1,44 @@
 import SwiftUI
 import UIKit
 
+extension MagicScreen {
+    /// Used by the No.022-B render workflow: `-stage trex|dragon -stageCast` opens LIVE MAGIC with
+    /// the real 3D creature already on, optionally holding the breath so a screenshot shows it.
+    static func launchConfiguration() -> (kind: Int, cast: Bool)? {
+        let args = CommandLine.arguments
+        guard let index = args.firstIndex(of: "-stage") else { return nil }
+        let value = index + 1 < args.count ? args[index + 1] : "trex"
+        return (value == "dragon" ? 1 : 2, args.contains("-stageCast"))
+    }
+}
+
 enum Magic: String, CaseIterable { case wind="🌪️ 風", bubble="🫧 泡", fire="🔥 炎", ice="🧊 氷", water="💧 水", petals="🌸 花" }
 
 struct MagicScreen: View {
     @StateObject private var capture = Capture()
+    @StateObject private var stage = CreatureStageHandle()
+    var initialCreature: Int = 0
+    var forceCast: Bool = false
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var effect: Magic = .bubble
-    @State private var mic = true
+    @AppStorage("magic.mic") private var mic = true
     @State private var touch = false
-    @State private var sensitivity = 1.0
+    @AppStorage("magic.sensitivity") private var sensitivity = 1.0
     @State private var autoTrack = true
     @State private var origin = CGPoint(x:0.5,y:0.32)
     @State private var creature = 0
     @State private var creatureChoice = 1
     @State private var advanced = false
+    @State private var showAR = false
+    @State private var arOpening = false
+    @State private var displayMode = 0 // 0 full, 1 essential controls, 2 viewing
     var body: some View {
         ZStack {
             CameraPreview(session:capture.session,front:capture.front).ignoresSafeArea()
+            CreatureStageView(handle:stage,kind:creature).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
-                MagicParticles(capture:capture, effect:effect, power:max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:capture.front, creature:creature).id(capture.front)
+                MagicParticles(capture:capture, stage:stage, effect:effect, power:max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:capture.front, creature:creature,touch:touch).id(capture.front)
                     .allowsHitTesting(false)
                 Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged { value in
                     if autoTrack && capture.selectFace(at:value.location,in:geo.size) { return }
@@ -29,33 +48,68 @@ struct MagicScreen: View {
             }
             .ignoresSafeArea()
             VStack(spacing:12) {
-                HStack {
-                    VStack(alignment:.leading) { Text("BLOW MAGIC!!").font(.headline.bold()); Text("v0.5.0 • 息の魔法").font(.caption) }
+                if displayMode != 2 { HStack {
+                    Button {guard !capture.media.busy,!arOpening else{return};touch=false;capture.stop();dismiss()} label:{Image(systemName:"house").frame(width:44,height:44)}.accessibilityLabel(tr("ホームへ戻る"))
+                    VStack(alignment:.leading) { Text("LIVE MAGIC").font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.7); Text(tr("通常カメラ")).font(.caption) }
                     Spacer()
-                    Button { guard !capture.media.busy else{return}; autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel("カメラ切替")
-                }.padding(12).background(.black.opacity(0.70),in:RoundedRectangle(cornerRadius:18))
-                if !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
+                    Button("AR") {
+                        guard !capture.media.busy, !arOpening else { return }
+                        arOpening = true;touch=false
+                        capture.stop { showAR = true; arOpening = false }
+                    }.disabled(capture.media.busy || arOpening).accessibilityLabel(tr("AR空間配置（試作）"))
+                    Button { guard !capture.media.busy else{return}; touch=false;autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
+                }.padding(12).background(.black.opacity(0.70),in:RoundedRectangle(cornerRadius:18)) }
+                if displayMode == 0 && !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
                 Spacer()
-                VStack(spacing:10) {
-                    HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle("息検知",isOn:$mic).labelsHidden().onChange(of:mic){ capture.setMic($0) } }
-                    ProgressView(value:Double(max(touch ? 0.75 : 0,capture.power))).tint(.mint).accessibilityLabel("息の強さ")
-                    DisclosureGroup("感度・追跡設定",isExpanded:$advanced) {
-                    HStack { Text("感度").font(.caption); Slider(value:$sensitivity,in:0.5...2).onChange(of:sensitivity){ capture.setSensitivity(Float($0)) } }
-                    Toggle(capture.front ? "口元自動追跡" : "相手の顔を自動追跡", isOn:$autoTrack).font(.caption)
+                HStack {
+                    Spacer()
+                    Button {
+                        guard !capture.media.busy else { return }
+                        touch = false
+                        displayMode = (displayMode + 1) % 3
+                    } label: {
+                        Image(systemName: displayMode == 2 ? "eye" : "eye.slash")
+                            .frame(width: 44, height: 44)
+                            .background(.black.opacity(0.72), in: Circle())
+                    }
+                    .accessibilityLabel(displayMode == 2 ? tr("操作パネルを表示") : tr("操作パネルを隠す"))
+                }
+                if displayMode == 1 {
+                    VStack(spacing:6) {
+                        HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR,held:$touch)
+                        MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
+                    }.padding(10).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
+                }
+                if displayMode == 2 && capture.media.recording {
+                    Button(tr("録画停止")) { capture.media.stop() }.buttonStyle(.borderedProminent)
+                }
+                if displayMode == 0 {
+                ScrollView { VStack(spacing:10) {
+                    HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle(tr("息検知"),isOn:$mic).labelsHidden().onChange(of:mic){ capture.setMic($0) } }
+                    ProgressView(value:Double(max(touch ? 0.75 : 0,capture.power))).tint(.mint).accessibilityLabel(tr("息の強さ"))
+                    DisclosureGroup(tr("感度・追跡設定"),isExpanded:$advanced) {
+                    HStack { Text(tr("感度")).font(.caption); Slider(value:$sensitivity,in:0.5...2).onChange(of:sensitivity){ capture.setSensitivity(Float($0)) } }
+                    Toggle(capture.front ? tr("口元自動追跡") : tr("相手の顔を自動追跡"), isOn:$autoTrack).font(.caption)
                     }.font(.caption)
-                    HStack { Toggle("3D合成",isOn:Binding(get:{creature != 0},set:{creature = $0 ? creatureChoice : 0})).font(.caption); if creature != 0 { Picker("キャラ",selection:$creatureChoice) { Text("🐉 ドラゴン").tag(1); Text("🦖 恐竜").tag(2) }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=$0} } }
+                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{creature = $0 ? MagicEditionAccess.creature(creatureChoice) : 0})).font(.caption); if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=MagicEditionAccess.creature($0)} } }
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Magic.allCases,id:\.self) { m in
-                        Button { effect=m } label: { Text(m.rawValue).font(.headline).frame(maxWidth:.infinity,minHeight:48).background(effect==m ? Color.teal : Color.white.opacity(0.14),in:RoundedRectangle(cornerRadius:12)) }
+                        Button { capture.sfx.ui("ui_tap");effect=m } label: { Text(tr(m.rawValue)).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(effect==m ? Color.teal : Color.white.opacity(0.14),in:RoundedRectangle(cornerRadius:12)) }
                     }}
-                    Text("魔法を放つ").font(.headline).frame(maxWidth:.infinity,minHeight:48).background(touch ? Color.orange : Color.indigo,in:RoundedRectangle(cornerRadius:14)).gesture(DragGesture(minimumDistance:0).onChanged{ _ in touch=true }.onEnded{ _ in touch=false })
+                    HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR && !arOpening,held:$touch)
                     MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
-                    if advanced {Text("画面タッチで手動指定・顔追跡は再ON可能").font(.caption2)}
-                }.padding(12).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:20))
+                    if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
+                }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*0.58).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:20))
+                }
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
-        .onAppear { if phase == .active { capture.start() } }
-        .onDisappear { capture.stop(); touch=false }
-        .onChange(of:phase) { p in if p == .active { capture.start() } else { capture.stop(); touch=false } }
+        .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.start() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }
+        .onAppear {
+            if initialCreature != 0 { creature = initialCreature; creatureChoice = initialCreature }
+            if forceCast { touch = true }
+            if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() }
+        }
+        .onDisappear { if !showAR && !arOpening {capture.stop()}; touch=false }
+        .onChange(of:phase) { p in guard !showAR && !arOpening else {return}; if p == .active { capture.start() } else { capture.stop(); touch=false } }
     }
 }
 
@@ -65,8 +119,8 @@ struct MediaControls: View {
     var body:some View {
         VStack(spacing:4){
             HStack {
-                Button {media.requestPhoto()} label:{Label("写真",systemImage:"camera").frame(maxWidth:.infinity,minHeight:44)}.disabled(media.busy || !cameraReady)
-                Button {if media.recording {media.stop()} else {media.start()}} label:{Label(media.recording ? "録画停止" : "動画",systemImage:media.recording ? "stop.circle.fill" : "record.circle").frame(maxWidth:.infinity,minHeight:44)}.disabled(!media.recording && (media.busy || !cameraReady))
+                Button {media.requestPhoto()} label:{Label(tr("写真"),systemImage:"camera").frame(maxWidth:.infinity,minHeight:44)}.disabled(media.busy || !cameraReady)
+                Button {if media.recording {media.stop()} else {media.start()}} label:{Label(media.recording ? tr("録画停止") : (MagicEditionAccess.video ? tr("動画") : tr("動画")+" PRO"),systemImage:media.recording ? "stop.circle.fill" : "record.circle").frame(maxWidth:.infinity,minHeight:44)}.disabled(!media.recording && (media.busy || !cameraReady || !MagicEditionAccess.video))
             }.buttonStyle(.borderedProminent)
             Text(media.status).font(.caption)
         }
@@ -75,7 +129,8 @@ struct MediaControls: View {
 
 struct MagicParticles: View {
     let capture:Capture
-    let effect: Magic; let power: Float; let origin: CGPoint; let mouth: MouthSample?; let front:Bool; let creature:Int
+    @ObservedObject var stage:CreatureStageHandle
+    let effect: Magic; let power: Float; let origin: CGPoint; let mouth: MouthSample?; let front:Bool; let creature:Int; let touch:Bool
     @Environment(\.scenePhase) private var phase
     @State private var particles: [Particle] = []
     @State private var last: Date?
@@ -83,19 +138,27 @@ struct MagicParticles: View {
     @State private var lastShot: Double = -10
     struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; let vx: CGFloat; let vy: CGFloat; let radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0 }
     func step(_ now: Date, size: CGSize) {
-        guard phase == .active else { particles.removeAll(); last=nil; return }
+        guard phase == .active else { particles.removeAll(); last=nil; lastShot = -10; afterglow = 0; return }
         let dt = min(0.05,max(0,now.timeIntervalSince(last ?? now))); last = now
         particles = particles.compactMap { original in
             var p = original; let move = CGFloat(p.flight.map { MagicMath.flightStep(age:p.age,dt:dt,seconds:$0) } ?? dt); p.age += dt; p.x += p.vx*move; p.y += p.vy*move
             return p.age < p.ttl ? p : nil
         }
-        let nowT = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
+        let nowT = ProcessInfo.processInfo.systemUptime
         if power > 0.025 { lastShot = nowT }
-        afterglow = max(0, 1 - (nowT - lastShot) / 1.1)
-        guard power > 0.025, size.width > 0, size.height > 0 else { return }
-        let aim = target(size); let layout = placement(size,aim:aim); let t = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
+        afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
+        capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:power,touch:touch,ready:size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
+        guard capture.cameraStatus.isEmpty,power > 0.025, size.width > 0, size.height > 0 else { return }
+        let aim = target(size)
+        stage.setPower(power)
+        let aimPoint:CGPoint? = mouth == nil ? nil : aim
+        stage.setAim(aimPoint, in: size)
+        let layout = placement(size,aim:aim); let t = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
         var start = front ? aim : CGPoint(x:size.width*0.5,y:size.height*0.60)
-        if creature != 0 { let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power)); start=CGPoint(x:layout.x+CGFloat(m.x)*layout.scale,y:layout.y+CGFloat(m.y)*layout.scale) }
+        if creature != 0 {
+            if stage.ready { start = stage.mouthPoint() ?? start }
+            else { let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power),afterglow:afterglow); start=CGPoint(x:layout.x+CGFloat(m.x)*layout.scale,y:layout.y+CGFloat(m.y)*layout.scale) }
+        }
         let strength=CGFloat(power)
         for _ in 0..<MagicMath.spawnCount(power:power,live:particles.count) {
             let spread: CGFloat = effect == .fire ? 75 : 125
@@ -115,7 +178,7 @@ struct MagicParticles: View {
     }
     func placement(_ size:CGSize,aim:CGPoint)->(x:CGFloat,y:CGFloat,scale:CGFloat,flip:Bool) { let flip=aim.x<size.width*0.5; return (size.width*(flip ? 0.78:0.22),size.height*0.49,min(size.width,size.height)*0.155,flip) }
     func draw(_ ctx:GraphicsContext,size:CGSize,now:Date) {
-                    if creature != 0 {
+                    if creature != 0 && !stage.ready {
                         let l=placement(size,aim:target(size)), t=now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
                         let shadow=Path(ellipseIn:CGRect(x:l.x-l.scale*0.9,y:l.y+l.scale*0.85,width:l.scale*1.8,height:l.scale*0.28))
                         ctx.fill(shadow,with:.radialGradient(Gradient(colors:[.black.opacity(0.34),.clear]),center:CGPoint(x:l.x,y:l.y+l.scale*0.99),startRadius:0,endRadius:l.scale*0.9))
@@ -129,15 +192,50 @@ struct MagicParticles: View {
                         let x=p.x, y=p.y, center=CGPoint(x:x,y:y), rect=CGRect(x:x-r,y:y-r,width:r*2,height:r*2)
                         let circle=Path(ellipseIn:rect)
                         switch p.kind {
-                        case .bubble:
-                            ctx.fill(circle,with:.radialGradient(Gradient(colors:[.clear,.cyan.opacity(a*0.1),.pink.opacity(a*0.35)]),center:center,startRadius:0,endRadius:r))
-                            ctx.stroke(circle,with:.linearGradient(Gradient(colors:[.white.opacity(a),.pink.opacity(a),.cyan.opacity(a)]),startPoint:CGPoint(x:x-r,y:y-r),endPoint:CGPoint(x:x+r,y:y+r)),lineWidth:1.8)
-                            ctx.fill(Path(ellipseIn:CGRect(x:x-r*0.55,y:y-r*0.6,width:r*0.6,height:r*0.22)),with:.color(.white.opacity(a)))
                         case .fire:
-                            ctx.fill(circle,with:.radialGradient(Gradient(colors:[.white.opacity(a),.yellow.opacity(a),.orange.opacity(a*0.8),.red.opacity(0)]),center:center,startRadius:0,endRadius:r))
+                            // layered flame: white core, yellow body, orange edge, ember, smoke tail
+                            let flare=CGFloat(1+f*1.5)
+                            let r=p.radius*flare
+                            let sway=CGFloat(sin(p.age*11+p.seed))*r*0.22
+                            let rect=CGRect(x:x-r+sway,y:y-r*1.35,width:r*2,height:r*2.7)
+                            ctx.fill(Path(ellipseIn:rect),with:.radialGradient(Gradient(colors:[.white.opacity(a*0.95),.yellow.opacity(a*0.9),.orange.opacity(a*0.62),.red.opacity(0)]),center:CGPoint(x:x+sway,y:y),startRadius:0,endRadius:r*1.45))
+                            let core=CGRect(x:x-r*0.42+sway*0.5,y:y-r*0.55,width:r*0.84,height:r*1.25)
+                            ctx.fill(Path(ellipseIn:core),with:.radialGradient(Gradient(colors:[.white.opacity(a*0.95),.yellow.opacity(a*0.45),.clear]),center:CGPoint(x:x,y:y),startRadius:0,endRadius:r*0.8))
+                            if p.seed.truncatingRemainder(dividingBy:1) > 0.55 {
+                                let er=p.radius*0.16+0.8
+                                ctx.fill(Path(ellipseIn:CGRect(x:x-r*0.6+sway,y:y-r*1.1,width:er*2,height:er*2)),with:.color(.white.opacity(a*(0.6+0.4*sin(p.age*40+p.seed)))))
+                            }
+                            if f > 0.45 {
+                                let smokeR=p.radius*CGFloat(1.6+f*1.2), sa=(f-0.45)/0.55*(1-f)*0.5
+                                ctx.fill(Path(ellipseIn:CGRect(x:x-smokeR+sway*2,y:y-smokeR*1.6,width:smokeR*2,height:smokeR*2)),with:.color(Color(white:0.55).opacity(sa)))
+                            }
+                        case .bubble:
+                            let wobble=CGFloat(sin(p.age*7+p.seed))*p.radius*0.12
+                            let bob=CGFloat(sin(p.age*4.3+p.seed*2))*p.radius*0.08
+                            let bx=x+wobble, by=y+bob
+                            let r=p.radius*CGFloat(0.75+f*0.65)
+                            let circle=Path(ellipseIn:CGRect(x:bx-r,y:by-r,width:r*2,height:r*2))
+                            ctx.fill(circle,with:.radialGradient(Gradient(colors:[.clear,.cyan.opacity(a*0.10),.pink.opacity(a*0.30),.clear]),center:CGPoint(x:bx,y:by),startRadius:r*0.2,endRadius:r))
+                            ctx.stroke(circle,with:.linearGradient(Gradient(colors:[.white.opacity(a*0.95),.pink.opacity(a*0.55),.cyan.opacity(a*0.75),.white.opacity(a*0.9)]),startPoint:CGPoint(x:bx-r,y:by-r),endPoint:CGPoint(x:bx+r,y:by+r)),lineWidth:max(1.1,r*0.10))
+                            ctx.fill(Path(ellipseIn:CGRect(x:bx-r*0.55,y:by-r*0.62,width:r*0.55,height:r*0.26)),with:.color(.white.opacity(a*0.9)))
+                            ctx.fill(Path(ellipseIn:CGRect(x:bx+r*0.28,y:by+r*0.30,width:r*0.28,height:r*0.16)),with:.color(.white.opacity(a*0.35)))
+                            if f > 0.86 {   // pop
+                                let pr=r*CGFloat(1+(f-0.86)*6), pa=(1-f)/0.14
+                                ctx.stroke(Path(ellipseIn:CGRect(x:bx-pr,y:by-pr,width:pr*2,height:pr*2)),with:.color(.cyan.opacity(pa*0.7)),lineWidth:1.2)
+                            }
                         case .wind:
-                            var path=Path(); path.move(to:CGPoint(x:x-r*2,y:y+r)); path.addQuadCurve(to:CGPoint(x:x+r*2,y:y-r),control:CGPoint(x:x,y:y-r*2))
-                            ctx.stroke(path,with:.color(.cyan.opacity(a*0.25)),style:StrokeStyle(lineWidth:6,lineCap:.round)); ctx.stroke(path,with:.color(.white.opacity(a)),style:StrokeStyle(lineWidth:1.7,lineCap:.round))
+                            let dir:CGFloat = p.vx >= 0 ? 1 : -1
+                            let r=p.radius*CGFloat(0.9+f*0.9)
+                            let phase=p.age*9+p.seed
+                            for k in 0..<3 {
+                                let off=CGFloat(k)*r*0.42
+                                var path=Path()
+                                let sx=x-r*2.2*dir+off*dir, sy=y+r-off*0.8
+                                path.move(to:CGPoint(x:sx,y:sy))
+                                path.addQuadCurve(to:CGPoint(x:x+r*2.2*dir+off*dir,y:y-r+off*0.8),control:CGPoint(x:x+CGFloat(sin(phase+Double(k)))*r*0.6,y:y-r*1.5+off))
+                                ctx.stroke(path,with:.color(.cyan.opacity(a*0.18)),style:StrokeStyle(lineWidth:r*0.42,lineCap:.round))
+                                ctx.stroke(path,with:.color(.white.opacity(a*0.85)),style:StrokeStyle(lineWidth:max(1,r*0.10),lineCap:.round))
+                            }
                         case .ice:
                             var path=Path(); for i in 0..<6 { let angle=Double(i)*Double.pi/3+p.spin; path.move(to:center); path.addLine(to:CGPoint(x:x+cos(angle)*r,y:y+sin(angle)*r)) }
                             ctx.stroke(path,with:.color(.cyan.opacity(a)),lineWidth:3); ctx.stroke(path,with:.color(.white.opacity(a)),lineWidth:1)
@@ -151,18 +249,46 @@ struct MagicParticles: View {
     }
     var body: some View {
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval:1.0/30)) { timeline in
+            TimelineView(.animation(minimumInterval:(power>0.025 || !particles.isEmpty || creature != 0 || capture.media.busy) ? 1.0/30 : 0.10,paused:phase != .active)) { timeline in
                 Canvas { ctx,size in draw(ctx,size:size,now:timeline.date) }.onChange(of:timeline.date) { date in
                     step(date,size:geo.size)
                     let now=ProcessInfo.processInfo.systemUptime
                     if phase == .active,capture.cameraStatus.isEmpty,capture.media.wantsFrame(now),let camera=capture.cameraImage(),geo.size.width>0,geo.size.height>0 {
                         let renderer=ImageRenderer(content:Canvas { ctx,size in draw(ctx,size:size,now:date) }.frame(width:geo.size.width,height:geo.size.height))
                         renderer.scale=capture.media.recording ? 1 : min(1080/geo.size.width,1920/geo.size.height)
-                        if let overlay=renderer.uiImage {capture.media.ingest(camera:camera,overlay:overlay,viewSize:geo.size,now:now)}
+                        if let canvas=renderer.uiImage {
+                            let overlay:UIImage
+                            if creature != 0, let scene=stage.snapshot(size:geo.size) {
+                                overlay=UIGraphicsImageRenderer(size:geo.size).image { _ in
+                                    scene.draw(in:CGRect(origin:.zero,size:geo.size))
+                                    canvas.draw(in:CGRect(origin:.zero,size:geo.size))
+                                }
+                            } else { overlay=canvas }
+                            capture.media.ingest(camera:camera,overlay:overlay,viewSize:geo.size,now:now)
+                        }
                     }
                 }
-                .onChange(of:creature) { _ in particles.removeAll() }
+                .onChange(of:creature) { _ in particles.removeAll(); lastShot = -10; afterglow = 0 }
             }
         }
+    }
+}
+
+
+// GestureState resets on cancel as well as normal release; no persistent latch.
+struct HoldCastButton:View {
+    let label:String
+    let enabled:Bool
+    @Binding var held:Bool
+    @GestureState private var pressing=false
+    var body:some View{
+        Text(label).font(.headline).multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:48)
+            .background(enabled ? (held ? Color.orange:Color.indigo):Color.gray,in:RoundedRectangle(cornerRadius:14))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance:0).updating($pressing){_,state,_ in state=true},including:enabled ? .all:.none)
+            .onChange(of:pressing){held=$0 && enabled}
+            .onChange(of:enabled){if !$0{held=false}}
+            .onDisappear{held=false}
+            .accessibilityAddTraits(.isButton)
     }
 }
