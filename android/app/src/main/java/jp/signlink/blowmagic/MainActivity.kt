@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.*
 import android.media.*
 import android.os.Bundle
+import android.util.Log
 import android.view.*
 import android.widget.*
 import androidx.activity.ComponentActivity
@@ -21,6 +22,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import java.io.File
 import kotlin.math.*
 
 class MainActivity : ComponentActivity() {
@@ -161,7 +163,7 @@ class MainActivity : ComponentActivity() {
             i
         }
         setContentView(root)
-        intent.getStringExtra("stage")?.let { want-> if(stageAssetsAvailable()){ totalStage=if(want=="trex")2 else 1; stageIntent=totalStage; modelToggle.isChecked=true; modelChoice.visibility=View.VISIBLE; if(modelChoice.adapter.count>totalStage-1)modelChoice.setSelection(totalStage-1,false); setStageCreature(totalStage); if(intent.getBooleanExtra("stagecast",false)){ touch=true; refreshPower() } } }
+        intent.getStringExtra("stage")?.let { want-> if(stageAssetsAvailable()){ totalStage=if(want=="trex")2 else 1; stageIntent=totalStage; modelToggle.isChecked=true; modelChoice.visibility=View.VISIBLE; if(modelChoice.adapter.count>totalStage-1)modelChoice.setSelection(totalStage-1,false); setStageCreature(totalStage); if(intent.getBooleanExtra("stagecast",false)){ touch=true; refreshPower() } ; if(intent.getStringExtra("stageprobe")!=null) scheduleProbes() } }
         val missing=(if(micEnabled&&!intent.getBooleanExtra("fromHome",false))listOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO)else listOf(Manifest.permission.CAMERA)).filterNot(::allowed)
         if(missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
     }
@@ -217,9 +219,36 @@ class MainActivity : ComponentActivity() {
         if(kind==0||view==null||!stageAssetsAvailable()){ view?.setCreature(0); view?.visibility=View.GONE; stageKind=0; particles.setCreature(kind); return }
         stageKind=kind; view.visibility=View.VISIBLE; view.setCreature(kind); view.setPower(particles.power)
         particles.setCreature(0)
-        if(!view.ready) view.postDelayed({ if(stageKind==kind && !view.ready){ view.visibility=View.GONE; particles.setCreature(kind) } },1500)
+        watchStageLoad(kind,0)
+    }
+    /**
+     * The 3D view stays up while the GLB loads. It used to be hidden 1.5 s after the switch was
+     * flipped, which on a slow device (and always on the software-rendered emulator) took the
+     * stage away before the model was ready and left no way back: the intent path ignores the
+     * toggle, so nothing could bring it back. The stage is now hidden only when the load has
+     * actually failed; a slow load just keeps the (transparent) view up.
+     */
+    private fun watchStageLoad(kind:Int,tries:Int){
+        val view=stage?:return
+        if(stageKind!=kind) return
+        if(view.ready){ if(tries>0) Log.i("CreatureStage","STAGE_READY kind=$kind after=${tries*500}ms"); return }
+        if(view.failed){ Log.w("CreatureStage","STAGE_FALLBACK kind=$kind reason=load-failed"); view.visibility=View.GONE; particles.setCreature(kind); return }
+        if(tries>=60){ Log.w("CreatureStage","STAGE_FALLBACK kind=$kind reason=timeout after=${tries*500}ms"); return }
+        view.postDelayed({ watchStageLoad(kind,tries+1) },500)
     }
     private fun stageAssetsAvailable()=runCatching { assets.open("models/trex.glb").close(); true }.getOrDefault(false)
+    /**
+     * Debug/CI only (`-es stageprobe 1`): write what the 3D view actually drew, three times, into
+     * the app's own files directory. `adb exec-out run-as <pkg> cat files/stage-probe-N.png`
+     * retrieves it, so the render can be judged even when the compositor shows nothing.
+     */
+    private fun scheduleProbes(){
+        val dir=File(filesDir,"probe").apply{ mkdirs() }
+        Log.i("CreatureStage","STAGE_PROBE_SCHEDULED ${dir.absolutePath}")
+        for((index,delay) in listOf(5_000L,10_000L,16_000L).withIndex()){
+            android.os.Handler(mainLooper).postDelayed({ stage?.probeTo(File(dir,"stage-probe-${index+1}.png"),20L) },delay)
+        }
+    }
     private fun setAim(x:Float,y:Float){ particles.setMouth(x,y); stage?.setAim(x,y,true) }
     private fun clearAim(){ particles.clearMouth(); stage?.setAim(0f,0f,false) }
     private fun stopMic(){ synchronized(micLock){generation++;try{liveRecorder?.stop()}catch(_:Exception){};micThread?.interrupt();micThread=null}; micPower=0f; refreshPower(); status.text=tr("息検知 OFF") }

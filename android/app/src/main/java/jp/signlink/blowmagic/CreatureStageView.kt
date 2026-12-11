@@ -25,6 +25,8 @@ import com.google.android.filament.gltfio.Gltfio
 import com.google.android.filament.gltfio.MaterialProvider
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
+import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
@@ -108,6 +110,18 @@ class CreatureStageView(context: Context) : TextureView(context) {
     private var pendingModel: String? = null
     val ready: Boolean get() = creature != null
 
+    /** True once a load has definitively failed (unreadable asset or unparsable GLB). */
+    @Volatile private var loadFailed = false
+    val failed: Boolean get() = loadFailed
+
+    // ------------------------------------------------------------------ diagnostics
+    private var framesDrawn = 0L
+    private var beginFrameFailures = 0
+    private var swapChainsCreated = 0
+    private var noChainLogged = false
+    private var probeFile: File? = null
+    private var probeAtFrame = 0L
+
     init {
         isOpaque = false
         uiHelper.setOpaque(false)
@@ -117,30 +131,69 @@ class CreatureStageView(context: Context) : TextureView(context) {
         uiHelper.renderCallback = object : UiHelper.RendererCallback {
             override fun onNativeWindowChanged(surface: android.view.Surface) {
                 swapChain?.let { engine.destroySwapChain(it) }
-                swapChain = engine.createSwapChain(surface, uiHelper.swapChainFlags)
+                swapChain = try {
+                    engine.createSwapChain(surface, uiHelper.swapChainFlags)
+                } catch (error: Exception) {
+                    Log.e(TAG, "STAGE_SWAPCHAIN_FAIL ${error.message}")
+                    null
+                }
+                swapChainsCreated++
+                noChainLogged = false
+                Log.i(TAG, "STAGE_SWAPCHAIN chain=$swapChainsCreated flags=${uiHelper.swapChainFlags}")
             }
 
             override fun onDetachedFromSurface() {
                 swapChain?.let { engine.destroySwapChain(it); swapChain = null }
+                Log.i(TAG, "STAGE_SWAPCHAIN detach")
             }
 
             override fun onResized(width: Int, height: Int) {
-                view.viewport = com.google.android.filament.Viewport(0, 0, width, height)
+                // UiHelper passes its *desired* size here when the TextureView surface is first
+                // attached, and that is 0x0 unless setDesiredSize() was called (see
+                // UiHelper.TextureViewHandler). Applying 0x0 as the Filament viewport is what kept
+                // the 3D layer invisible on Android: a zero-size viewport draws nothing at all, so
+                // every frame reached the screen as a transparent clear.
+                applyViewport(width, height, "uihelper")
             }
         }
         surfaceTextureListener = object : SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                Log.i(TAG, "STAGE_SURFACE available ${w}x$h viewport=${view.viewport.width}x${view.viewport.height}")
+                // The desired size must be set before attach: UiHelper hands it to onResized().
+                if (w > 0 && h > 0) uiHelper.setDesiredSize(w, h)
                 uiHelper.attachTo(this@CreatureStageView)
+                applyViewport(w, h, "surface")
                 pendingModel?.let { load(it); pendingModel = null }
             }
 
-            override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+            override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                Log.i(TAG, "STAGE_SURFACE size ${w}x$h")
+                applyViewport(w, h, "surface-size")
+            }
+
             override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                Log.i(TAG, "STAGE_SURFACE destroyed")
                 uiHelper.detach(); return true
             }
 
             override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
         }
+    }
+
+    /**
+     * Sets the Filament viewport to a real pixel size. Zero sizes (UiHelper reports its unset
+     * desired width/height as 0 before [UiHelper.setDesiredSize] has run) never reach the view.
+     */
+    private fun applyViewport(width: Int, height: Int, source: String) {
+        val w = if (width > 0) width else this.width
+        val h = if (height > 0) height else this.height
+        if (w <= 0 || h <= 0) {
+            Log.w(TAG, "STAGE_VIEWPORT skip ${width}x$height from $source")
+            return
+        }
+        if (view.viewport.width == w && view.viewport.height == h) return
+        view.viewport = com.google.android.filament.Viewport(0, 0, w, h)
+        Log.i(TAG, "STAGE_VIEWPORT ${w}x$h from $source")
     }
 
     // ------------------------------------------------------------------ public API
@@ -289,16 +342,20 @@ class CreatureStageView(context: Context) : TextureView(context) {
         }
         bones.clear(); boneAxes.clear(); preModify.clear(); lastSet.clear(); eyes = emptyList(); nameOfEntity.clear()
         spec = CreatureLabRig.spec(key)
+        loadFailed = false
+        val started = System.nanoTime()
         val asset = try {
             val bytes = context.assets.open(spec.assetName).use { it.readBytes() }
             val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
             buffer.put(bytes); buffer.flip()
+            Log.i(TAG, "STAGE_MODEL_LOAD ${spec.assetName} bytes=${bytes.size}")
             assetLoader.createAsset(buffer)
         } catch (error: Exception) {
-            Log.e(TAG, "failed to load ${spec.assetName}: ${error.message}")
+            Log.e(TAG, "STAGE_MODEL_ERROR ${spec.assetName}: ${error.javaClass.simpleName} ${error.message}")
             null
         }
         if (asset == null) {
+            loadFailed = true
             Log.e(TAG, "STAGE_MODEL_MISSING ${spec.assetName}")
             return
         }
@@ -348,7 +405,12 @@ class CreatureStageView(context: Context) : TextureView(context) {
         anim?.applyAnimation(max(0, animIndex), 0f)
         anim?.updateBoneMatrices()
         applyRoot()
-        Log.i(TAG, "STAGE_MODEL ${spec.key} jaw=$jawEntity head=$headEntity anim=$animIndex dur=$animDuration")
+        Log.i(
+            TAG,
+            "STAGE_MODEL ${spec.key} entities=${asset.entities.size} jaw=$jawEntity head=$headEntity" +
+                " anim=$animIndex dur=$animDuration box=${box.center.joinToString(",")}" +
+                " half=${box.halfExtent.joinToString(",")} ms=${(System.nanoTime() - started) / 1_000_000}"
+        )
         invalidateFrame()
     }
 
@@ -379,8 +441,10 @@ class CreatureStageView(context: Context) : TextureView(context) {
         val dt = if (lastFrameNanos == 0L) 1f / 60f else ((frameTimeNanos - lastFrameNanos) / 1e9f)
         lastFrameNanos = frameTimeNanos
 
-        val widthPx = view.viewport.width.takeIf { it > 0 } ?: width
-        val heightPx = view.viewport.height.takeIf { it > 0 } ?: height
+        // A zero viewport means Filament draws an empty frame, so it is repaired here every frame.
+        if (view.viewport.width <= 0 || view.viewport.height <= 0) applyViewport(width, height, "frame")
+        val widthPx = view.viewport.width
+        val heightPx = view.viewport.height
         if (widthPx <= 0 || heightPx <= 0) return
 
         animator?.let { anim -> if (animIndex >= 0) anim.applyAnimation(animIndex, seconds % animDuration) }
@@ -424,12 +488,94 @@ class CreatureStageView(context: Context) : TextureView(context) {
         feetScreen.set(feet.x, feet.y)
 
         val chain = swapChain
-        if (chain != null) {
-            if (renderer.beginFrame(chain, frameTimeNanos)) {
-                renderer.render(view)
-                renderer.endFrame()
+        if (chain == null) {
+            if (!noChainLogged) {
+                noChainLogged = true
+                Log.w(TAG, "STAGE_NO_CHAIN available=$isAvailable visible=$visibility viewport=${widthPx}x$heightPx")
+            }
+            return
+        }
+        if (renderer.beginFrame(chain, frameTimeNanos)) {
+            renderer.render(view)
+            renderer.endFrame()
+            framesDrawn++
+            when {
+                framesDrawn == 1L -> Log.i(
+                    TAG,
+                    "STAGE_FIRSTFRAME viewport=${widthPx}x$heightPx entities=${creature?.entities?.size ?: 0}"
+                )
+                framesDrawn % 120L == 0L -> Log.i(
+                    TAG,
+                    "STAGE_FRAME n=$framesDrawn viewport=${widthPx}x$heightPx entities=${creature?.entities?.size ?: 0}"
+                )
+            }
+            maybeWriteProbe()
+        } else {
+            beginFrameFailures++
+            if (beginFrameFailures == 1 || beginFrameFailures % 120 == 0) {
+                Log.w(TAG, "STAGE_BEGINFRAME_FAIL n=$beginFrameFailures viewport=${widthPx}x$heightPx")
             }
         }
+    }
+
+    // ------------------------------------------------------------------ CI probe
+
+    /**
+     * Debug/CI only: after [atFrame] more drawn frames, write what the TextureView buffer holds to
+     * [file] and log how much of it is not transparent. It answers, without the compositor, whether
+     * Filament drew the creature at all.
+     */
+    fun probeTo(file: File, atFrame: Long = 30L) {
+        probeFile = file
+        probeAtFrame = framesDrawn + atFrame
+    }
+
+    private fun maybeWriteProbe() {
+        val file = probeFile ?: return
+        if (framesDrawn < probeAtFrame) return
+        probeFile = null
+        val w = (view.viewport.width / 2).coerceAtLeast(1)
+        val h = (view.viewport.height / 2).coerceAtLeast(1)
+        val bitmap = try {
+            getBitmap(w, h)
+        } catch (error: Exception) {
+            Log.e(TAG, "STAGE_PROBE_NULL ${file.name} ${error.javaClass.simpleName} ${error.message}")
+            null
+        }
+        if (bitmap == null) {
+            Log.w(TAG, "STAGE_PROBE_NULL ${file.name} frames=$framesDrawn")
+            return
+        }
+        var opaque = 0
+        var counted = 0
+        val colours = HashSet<Int>()
+        val stepX = (bitmap.width / 60).coerceAtLeast(1)
+        val stepY = (bitmap.height / 60).coerceAtLeast(1)
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                val colour = bitmap.getPixel(x, y)
+                counted++
+                if ((colour ushr 24) and 0xFF > 8) opaque++
+                colours.add(colour)
+                x += stepX
+            }
+            y += stepY
+        }
+        try {
+            file.parentFile?.mkdirs()
+            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            Log.i(
+                TAG,
+                "STAGE_PROBE ${file.absolutePath} ${bitmap.width}x${bitmap.height}" +
+                    " opaque=${opaque * 100 / counted.coerceAtLeast(1)}% colours=${colours.size}" +
+                    " frames=$framesDrawn viewport=${view.viewport.width}x${view.viewport.height}"
+            )
+        } catch (error: Exception) {
+            Log.e(TAG, "STAGE_PROBE_FAIL ${error.message}")
+        }
+        bitmap.recycle()
     }
 
     private fun updateCamera(widthPx: Int, heightPx: Int, framing: CreatureStageCore.Framing) {

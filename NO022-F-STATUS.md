@@ -129,19 +129,46 @@ Run `48881168320` の `android-render` は success、5枚のPNGが3/3ゲート�
 3Dキャラクターが写らない。
 
 - アプリ側ログに `FrameEvents: updateAcquireFence: Did not find frame` が各ステージで
-  16〜52回。Filament の `TextureView` が SurfaceFlinger にフレームを渡せておらず、
-  透明なまま（下のカメラ映像が見える）＝3D層だけが合成されていない。
-- Filament 自体は起動している（`OpenGL ES 3.0 (SwiftShader 4.0.0.1)`、feature level 1、
-  エラーなし）。同じ画面で UI と2D魔法は正常描画。アプリのクラッシュではない。
+  16〜52回出ていたが、**これは原因ではない**。Google の Issue Tracker 349781042 で「描画先の
+  サーフェスが画面に出ていない場面で出るだけで無害、Android 14 では削除されたログ」と明記されて
+  いる（HWUI/frame-tracking の雑音）。前回これを「フレームが SurfaceFlinger に渡っていない」と
+  読んだのは誤りだった。
+- Filament 自体は起動している（`OpenGL ES 3.1 (ANGLE/SwiftShader)`、feature level 1、エラーなし）。
+  さらに `EGL_emulation: app_time_stats` が Filament の描画スレッド（pid 3697 / tid 3816）で
+  `count=5 avg=229ms` と出ており、**毎秒4〜5フレームの描画とスワップは実際に行われていた**。
+  つまり 3D は描かれていたが、フレームが**完全な透明**だった。
+
+#### 原因（コードで特定）: Filament のビューポートが 0×0 になっていた
+
+`UiHelper.attachTo(TextureView)` は内部の `TextureViewHandler` を作り、その中で
+`onSurfaceTextureAvailable(surfaceTexture, mDesiredWidth, mDesiredHeight)` を呼ぶ。
+`mDesiredWidth/Height` は `UiHelper.setDesiredSize()` を呼ぶまで **0** なので、この経路の
+`onResized(0, 0)` がアプリのコールバックに届き、`view.viewport = Viewport(0, 0, 0, 0)` を
+設定していた。Filament はビューポートが 0 のフレームではジオメトリを一切描かないため、
+毎フレーム「透明なクリアだけのフレーム」がスワップされていた。
+`CreatureStageView` は描画ループの中で `view.viewport` が 0 のとき**自分の View サイズで
+代用して計算**していたが、`view.viewport` 自体は書き戻していなかったため、レイアウトが
+変わらない限り（＝ほぼ常に）0×0 のままだった。これで「カメラ映像は見えるが3Dだけ出ない」
+という見え方と、Filament が正常起動・無エラー・4fpsで描画という記録がすべて説明できる。
+同じ穴は debug 専用ラボ `CreatureLabActivity` にもあった（同じ `UiHelper` の使い方）。
+
+#### 対策（このブランチで実装）
+
+| ファイル | 変更 |
+|---|---|
+| `CreatureStageView.kt` | サーフェス取得時に `uiHelper.setDesiredSize(w,h)` を `attachTo` の**前**に呼ぶ。`onResized` は 0 を受け取ったら View の実サイズで補い、0×0 は絶対に適用しない。描画ループの先頭でも viewport が 0 なら実サイズへ修復する。 |
+| `CreatureStageView.kt` | 診断ログを追加: `STAGE_MODEL`（entities・bbox・読込ms）/ `STAGE_MODEL_MISSING` / `STAGE_MODEL_ERROR` / `STAGE_SWAPCHAIN` / `STAGE_VIEWPORT` / `STAGE_FIRSTFRAME` / `STAGE_FRAME`（120フレーム毎）/ `STAGE_BEGINFRAME_FAIL` / `STAGE_NO_CHAIN` / `STAGE_FALLBACK`。 |
+| `CreatureStageView.kt` | `-es stageprobe` 用に、TextureView のバッファ内容を PNG で書き出す `probeTo()` を追加（透明でないピクセル率と色数をログ）。合成を経由せずに「Filament がキャラを描いたか」を判定できる。 |
+| `MainActivity.kt` | `3D合成` 投入後 1.5 秒で無条件に隠していた処理を、500ms 間隔の監視（最大30秒）に変更。**ロードが実際に失敗したときだけ**ソフトウェア描画へ戻す。遅い端末で GLB ロードが 1.5 秒を超えると二度と 3D が出せなかった（intent 経路はスイッチを無視するため復帰不可だった）。 |
+| `MainActivity.kt` | `-es stageprobe 1` で 5/10/16 秒後に `files/probe/stage-probe-N.png` を書き出す。 |
+| `CreatureLabActivity.kt`（debugのみ） | 同じ viewport 修正。`shots` に相対名を渡すと `filesDir` 配下へ書く（`run-as` で取り出せる）。撮影時刻を 5/8/11 秒へ延長。 |
+| `tools/lab/android-render.sh` | `CreatureStage`/`Filament` タグの完全ログ、アプリ pid の全ログ、`run-as` での probe PNG 回収、写真ボタンのラベルを部分一致（`📷 写真`）に修正、最後に**同一 Filament 経路の不透明ラボ**を A/B として 1 回撮る。 |
+
+対策後の検証は Run（このブランチの `workflow_dispatch` 1回）で行う。
 - ランチャーを `pm disable-user` すると FallbackHome（「Pixel is starting…」）が前面に出て
   状況が悪化したので、ANR ダイアログは `uiautomator` でボタンをタップして消す方式に変更した。
 - 撮影スクリプトは `tools/lab/android-render.sh` に分離した（`android-emulator-runner` は
   `script:` を1行ずつ別シェルで実行するため、変数・関数をインラインで書くと落ちる）。
   今後 Android 側の撮影を直すのにワークフローの貼り替えは不要。
-
-**Android の実描画確認は未達**。次に試す価値がある順:
-1. 実機で確認する（アーティファクト同梱の `BlowMagic-No022B-debug.apk`、署名なしdebug）。
-2. エミュレータの GPU 指定を変える（`emulator-options` の `-gpu swiftshader_indirect` →
-   `guest` / `swiftshader`）。ワークフロー1行の変更なので要承認。
-3. アプリ側に「ステージのビットマップをPNGで書き出す」デバッグ項目を足す（ただし
-   スナップショットも同じ `TextureView` のバッファを読むため、効く保証はない）。
+- なお Run `48884299525`（`-gpu guest` に変えた push 分）も同じ絵で、GPU 指定の変更では
+  直らないことまで確認済み。原因はアプリ側のビューポートだった。

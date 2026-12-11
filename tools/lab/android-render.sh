@@ -15,10 +15,13 @@
 #   * `adb shell screenrecord` on this software-rendered emulator wedges the emulator. The
 #     recording goes last and bounded; the screenshots are the render the run is judged on.
 #   * disabling the launcher removed the "Pixel Launcher isn't responding" dialog but handed the
-#     screen to FallbackHome ("Pixel is starting…") and the Filament surface then reported
-#     `FrameEvents: updateAcquireFence: Did not find frame` — 40 times — so the 3D layer was
-#     never composited and only the UI and the 2D magic were captured. The launcher now stays
-#     enabled and only the dialog's own button is tapped.
+#     screen to FallbackHome ("Pixel is starting…") and only the UI and the 2D magic were
+#     captured. The launcher now stays enabled and only the dialog's own button is tapped.
+#   * the `FrameEvents: updateAcquireFence: Did not find frame` lines that were read as "Filament
+#     never hands a frame to SurfaceFlinger" are benign: Google's tracker (349781042) says the log
+#     only means a surface being rendered into was not presented, and it was removed in Android 14.
+#     The missing 3D layer was the Filament viewport: UiHelper hands `onResized(0, 0)` to a
+#     TextureView whose desired size was never set, and a zero-size viewport draws nothing.
 set -u
 set -o pipefail
 
@@ -63,7 +66,7 @@ for label in ("Wait", "\u5f85\u6a5f", "Close app", "\u30a2\u30d7\u30ea\u3092\u95
 dump_log() {
   local name=$1
   adbs logcat -d -t 500 > "$OUT/logcat-$name.txt"
-  adbs logcat -d | grep -iE 'filament|swiftshader|EGL|GLES|OpenGL|vulkan|BlowMagic|blowmagic' \
+  adbs logcat -d | grep -iE 'filament|swiftshader|EGL|GLES|OpenGL|vulkan|BlowMagic|blowmagic|CreatureStage' \
     > "$OUT/logcat-gfx-$name.txt"
   say "log $name: $(wc -c < "$OUT/logcat-$name.txt") bytes, gfx $(wc -c < "$OUT/logcat-gfx-$name.txt")"
 }
@@ -88,6 +91,53 @@ if m:
   timeout 30 adb shell input tap $bounds >/dev/null 2>&1
 }
 
+# Same, but the label only has to appear inside the button's text: the photo button reads
+# "📷 写真" in the dump, so an exact match for "写真" never found it (run 48881168320).
+tap_text_contains() {
+  local label=$1 bounds xml
+  timeout 60 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || return 1
+  xml=$(timeout 30 adb exec-out cat /sdcard/ui.xml 2>/dev/null) || return 1
+  bounds=$(printf '%s' "$xml" | LABEL="$label" python3 -c '
+import os, re, sys
+xml = sys.stdin.read()
+label = os.environ["LABEL"]
+m = re.search(r"text=\"[^\"]*%s[^\"]*\"[^>]*bounds=\"[\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\"" % re.escape(label), xml)
+if m:
+    x1, y1, x2, y2 = (int(g) for g in m.groups())
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+' 2>/dev/null)
+  [ -n "$bounds" ] || return 1
+  say "tapping $label at $bounds"
+  # shellcheck disable=SC2086
+  timeout 30 adb shell input tap $bounds >/dev/null 2>&1
+}
+
+# The app logs its own Filament stage under the CreatureStage tag. A -s dump keeps those lines
+# whole (the 500-line tail used before had rotated them away) and is what a missing model, a
+# zero viewport or a failing swap chain shows up in.
+dump_app_log() {
+  local name=$1 pid
+  pid=$(adbs shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r')
+  if [ -n "$pid" ]; then
+    timeout 90 adb logcat -d --pid="$pid" > "$OUT/logcat-app-$name.txt" 2>/dev/null || true
+  fi
+  timeout 90 adb logcat -d -s CreatureStage:V Filament:V CreatureLab:V UiHelper:V \
+    > "$OUT/logcat-stage-$name.txt" 2>/dev/null || true
+  say "stage log $name: $(wc -c < "$OUT/logcat-stage-$name.txt" 2>/dev/null || echo 0) bytes"
+}
+
+# The app writes what the 3D view itself drew into files/probe (debug build, so run-as reads it).
+pull_probe() {
+  local name=$1
+  timeout 60 adb exec-out run-as "$PACKAGE" cat "files/probe/$name" > "$OUT/app-probe-$name" 2>/dev/null || true
+  if [ "$(head -c 1 "$OUT/app-probe-$name" 2>/dev/null | od -An -tx1 | tr -d ' \n')" != "89" ]; then
+    rm -f "$OUT/app-probe-$name"
+    say "no app probe $name"
+  else
+    say "app probe $name $(wc -c < "$OUT/app-probe-$name") bytes"
+  fi
+}
+
 # The app draws the creature into its own stage bitmap before the compositor sees it, so its 写真
 # button answers a question the screenshots cannot: did Filament render the creature at all? When
 # `FrameEvents: updateAcquireFence: Did not find frame` keeps the 3D layer off the screen, this is
@@ -96,7 +146,7 @@ photo_probe() {
   local name=$1 shot
   say "photo probe ($name)"
   timeout 60 adb shell rm -rf /sdcard/Pictures/BlowMagic /sdcard/DCIM/BlowMagic >/dev/null 2>&1 || true
-  tap_text "写真" || say "no 写真 button on screen"
+  tap_text_contains "写真" || say "no 写真 button on screen"
   sleep 8
   timeout 60 adb shell find /sdcard -type f -name '*.jpg' -newermt '-3 minutes' 2>/dev/null \
     > "$OUT/gallery-$name.txt" || true
@@ -156,7 +206,8 @@ capture() {
 }
 
 # 1) the creature standing in the live screen, breathing on its own
-launch --ez fromHome true --es stage trex || say "trex launch failed"
+#    `stageprobe 1` asks the app to write what its own 3D view drew (files/probe/*.png).
+launch --ez fromHome true --es stage trex --es stageprobe 1 || say "trex launch failed"
 say "pid: $(adbs shell pidof "$PACKAGE" | tr -d '\r')"
 # The rigged GLB and its PBR shaders take a while on the emulator's software GL, so the first
 # shot is late and there are three of them to catch the model once it is up.
@@ -168,6 +219,8 @@ capture 01-stage-trex.png
 sleep 12
 capture 01b-stage-trex.png
 photo_probe trex
+for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_probe "$probe"; done
+dump_app_log trex
 dump_log trex
 
 # 2) a cast: jaw open, magic leaving the 3D mouth
@@ -177,6 +230,7 @@ sleep 8
 capture 02-stage-trex-cast.png
 sleep 4
 capture 02b-stage-trex-cast.png
+dump_app_log trex-cast
 dump_log trex-cast
 
 # 3) the other creature
@@ -187,7 +241,34 @@ sleep 10
 capture 03-stage-dragon-cast.png
 sleep 6
 capture 03b-stage-dragon-cast.png
+dump_app_log dragon
 dump_log dragon
+
+# 4) A/B: the debug-only render lab draws the same GLBs through the same Filament path on an
+#    opaque surface, in a window of its own. Its own PNGs say whether the creature renders at all
+#    on this emulator, which tells a renderer problem apart from a compositing one. Best effort:
+#    the captures above are already on disk and the gate does not depend on this.
+lab_probe() {
+  say "render lab (opaque, same Filament path)"
+  adbs shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+  timeout 60 adb shell am start -W -n "$PACKAGE/jp.signlink.blowmagic.CreatureLabActivity" \
+    --es model trex --es shots lab >/dev/null 2>&1 || { say "lab launch failed"; return 0; }
+  sleep 20
+  timeout 90 adb logcat -d -s CreatureLab:V Filament:V CreatureStage:V > "$OUT/logcat-lab.txt" 2>/dev/null || true
+  local name first
+  for name in 01-idle.png 02-jaw-open.png 03-magic.png; do
+    timeout 60 adb exec-out run-as "$PACKAGE" cat "files/lab/$name" > "$OUT/lab-$name" 2>/dev/null || true
+    first=$(head -c 1 "$OUT/lab-$name" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    if [ "$first" = "89" ]; then
+      say "lab shot $name $(wc -c < "$OUT/lab-$name") bytes"
+    else
+      rm -f "$OUT/lab-$name"
+      say "no lab shot $name"
+    fi
+  done
+  adbs shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
+}
+lab_probe || say "render lab probe skipped"
 
 # counters: not a benchmark, just the numbers this run actually had
 adbs shell dumpsys gfxinfo "$PACKAGE" > "$OUT/gfxinfo.txt" || true

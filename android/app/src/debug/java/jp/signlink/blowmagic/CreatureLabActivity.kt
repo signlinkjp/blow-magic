@@ -142,7 +142,11 @@ class CreatureLabActivity : ComponentActivity() {
         cameraMode = intent.getBooleanExtra("camera", false)
         spec = CreatureLabRig.spec(intent.getStringExtra("model"))
         jawOverride = intent.getFloatExtra("jaw", -1f)
-        shotDir = intent.getStringExtra("shots")?.let { File(it).also { d -> d.mkdirs() } }
+        shotDir = intent.getStringExtra("shots")?.let { raw ->
+            // A relative name lands in the app's own files/ directory, which `adb exec-out run-as`
+            // can read on a debug build (scoped storage keeps /sdcard out of reach on API 34).
+            (if (raw.startsWith("/")) File(raw) else File(filesDir, raw)).also { d -> d.mkdirs() }
+        }
 
         engine = Engine.create()
         renderer = engine.createRenderer()
@@ -172,7 +176,14 @@ class CreatureLabActivity : ComponentActivity() {
             }
 
             override fun onResized(width: Int, height: Int) {
-                view.viewport = com.google.android.filament.Viewport(0, 0, width, height)
+                // UiHelper reports its unset desired size as 0x0 on the first attach; a zero
+                // Filament viewport draws nothing at all (same bug as the shipping stage view).
+                val w = if (width > 0) width else filmView?.width ?: 0
+                val h = if (height > 0) height else filmView?.height ?: 0
+                if (w > 0 && h > 0) {
+                    view.viewport = com.google.android.filament.Viewport(0, 0, w, h)
+                    Log.i(TAG, "CREATURELAB_VIEWPORT ${w}x$h")
+                }
             }
         }
 
@@ -449,6 +460,7 @@ class CreatureLabActivity : ComponentActivity() {
             is TextureView -> {
                 v.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                        if (w > 0 && h > 0) uiHelper.setDesiredSize(w, h)
                         uiHelper.attachTo(v)
                     }
                     override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
@@ -674,15 +686,15 @@ class CreatureLabActivity : ComponentActivity() {
         main.postDelayed({
             breathPower = 0f
             shot("01-idle.png")
-        }, 2200)
+        }, 5000)
         main.postDelayed({
             breathPower = 1f
             breathStart = -1.0
             shot("02-jaw-open.png")
-        }, 3600)
-        main.postDelayed({ startBreath(); breathPower = 1f }, 4200)
-        main.postDelayed({ shot("03-magic.png") }, 4900)
-        main.postDelayed({ Log.i(TAG, "CREATURELAB_SHOTS_DONE $dir"); finish() }, 6200)
+        }, 8000)
+        main.postDelayed({ startBreath(); breathPower = 1f }, 9000)
+        main.postDelayed({ shot("03-magic.png") }, 11000)
+        main.postDelayed({ Log.i(TAG, "CREATURELAB_SHOTS_DONE $dir"); finish() }, 14000)
     }
 
     private fun captureTo(file: File) {
