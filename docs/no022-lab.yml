@@ -250,28 +250,40 @@ jobs:
           set +e
           set -x
           APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/BlowMagic.app"
+          mkdir -p "$RUNNER_TEMP/shots"
+          # The identifier is read from the built app, not hardcoded. No.022-E renamed the app to
+          # jp.signlink.BlowMagic while this script still launched jp.signlink.blowmagic.prototype,
+          # so every `simctl launch` failed with FBSOpenApplicationServiceErrorDomain 4
+          # ("The request to open ... failed") and nothing was ever captured.
+          BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          echo "bundle: $BUNDLE"
+          # The simulator has no ARKit, so a shipping plist that requires `arkit` installs but can
+          # refuse to open. Only this simulator copy is relaxed; the device build below keeps the
+          # real Info.plist.
+          /usr/libexec/PlistBuddy -c 'Delete :UIRequiredDeviceCapabilities' "$APP/Info.plist" || true
           UDID=$(python3 tools/lab/pick_simulator.py)
           echo "simulator: $UDID"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "$APP"
-          mkdir -p "$RUNNER_TEMP/shots"
+          # Which identifier actually landed on the device, in case a launch is refused again.
+          xcrun simctl listapps "$UDID" 2>/dev/null | grep -B1 -A3 -i blowmagic > "$RUNNER_TEMP/shots/installed-apps.txt" || true
 
           # A permission alert lands in the capture instead of the LIVE screen. Granting the
           # microphone (and the camera where this Xcode knows that service) keeps it away.
-          xcrun simctl privacy "$UDID" grant microphone jp.signlink.blowmagic.prototype
-          xcrun simctl privacy "$UDID" grant camera jp.signlink.blowmagic.prototype || true
+          xcrun simctl privacy "$UDID" grant microphone "$BUNDLE" || true
+          xcrun simctl privacy "$UDID" grant camera "$BUNDLE" || true
 
           # Launch is retried: a first launch can fail while the simulator settles after boot.
           launch() {
             local attempt
             for attempt in 1 2 3; do
-              if xcrun simctl launch "$UDID" jp.signlink.blowmagic.prototype "$@"; then
+              if xcrun simctl launch "$UDID" "$BUNDLE" "$@"; then
                 return 0
               fi
               echo "launch attempt $attempt failed"
-              xcrun simctl terminate "$UDID" jp.signlink.blowmagic.prototype
-              sleep 3
+              xcrun simctl terminate "$UDID" "$BUNDLE"
+              sleep 5
             done
             return 1
           }
@@ -285,7 +297,7 @@ jobs:
           launch -stage trex
           sleep 12
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/01-stage-trex.png"
-          xcrun simctl terminate "$UDID" jp.signlink.blowmagic.prototype
+          xcrun simctl terminate "$UDID" "$BUNDLE"
 
           # 2) a cast, plus a 10 s recording
           launch -stage trex -stageCast
@@ -297,13 +309,16 @@ jobs:
           sleep 2
           kill -INT "$REC"
           wait "$REC"
-          xcrun simctl terminate "$UDID" jp.signlink.blowmagic.prototype
+          xcrun simctl terminate "$UDID" "$BUNDLE"
 
           # 3) the other creature
           launch -stage dragon -stageCast
           sleep 10
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/03-stage-dragon-cast.png"
-          xcrun simctl terminate "$UDID" jp.signlink.blowmagic.prototype
+          xcrun simctl terminate "$UDID" "$BUNDLE"
+
+          # Whatever happened, one last picture of the screen tells a dialog from a stuck app.
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/99-final-screen.png"
 
           # Always keep the app log: it separates a missing model from a dialog.
           save_log 3m
