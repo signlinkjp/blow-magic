@@ -268,7 +268,6 @@ lab_probe() {
   done
   adbs shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
 }
-lab_probe || say "render lab probe skipped"
 
 # counters: not a benchmark, just the numbers this run actually had
 adbs shell dumpsys gfxinfo "$PACKAGE" > "$OUT/gfxinfo.txt" || true
@@ -290,6 +289,9 @@ if [ "$RECORD" = 1 ]; then
   fi
   adbs shell rm -f /sdcard/stage-trex.mp4 || true
 fi
+
+# The lab goes last: it force-stops the app, so every shipping capture and counter is already on disk.
+lab_probe || say "render lab probe skipped"
 
 adbs shell am force-stop "$PACKAGE" || true
 # The launcher was never disabled, so nothing has to be restored.
