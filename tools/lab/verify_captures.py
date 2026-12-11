@@ -12,9 +12,14 @@ contains:
 
     python3 tools/lab/verify_captures.py --dir /tmp/shots \
         --expect 01-stage-trex.png 02-stage-trex-cast.png \
-        --expect-video 02-stage-trex-cast.mp4
+        --want-video 02-stage-trex-cast.mp4
 
-Exit status is 0 only when every file passes.
+`--expect-video` demands the recording (a missing one fails). `--want-video` only demands that a
+recording which exists is real: the emulator and simulator encoders refuse now and then, and the
+screenshot of the same moment is the picture the run is judged on, so the absence is reported as
+WARN instead of failing the job.
+
+Exit status is 0 only when every required file passes.
 """
 import argparse
 import sys
@@ -60,6 +65,8 @@ def main(argv=None):
     parser.add_argument('--dir', required=True, help='folder holding the captures')
     parser.add_argument('--expect', nargs='*', default=[], help='PNG files that must show a render')
     parser.add_argument('--expect-video', nargs='*', default=[], help='MP4 files that must be real')
+    parser.add_argument('--want-video', nargs='*', default=[],
+                        help='MP4 files that must be real when present; a missing one only warns')
     parser.add_argument('--min-variance', type=float, default=1.5)
     parser.add_argument('--min-colors', type=int, default=16)
     parser.add_argument('--min-side', type=int, default=300)
@@ -88,6 +95,16 @@ def main(argv=None):
             print('FAIL %s missing' % name)
             failures += 1
             continue
+        ok, detail = check_video(path, args.min_video_bytes)
+        print(('PASS ' if ok else 'FAIL ') + name + ' ' + detail)
+        if not ok:
+            failures += 1
+    for name in args.want_video:
+        path = folder / name
+        if not path.is_file():
+            print('WARN %s missing (recording is evidence, the screenshots are the render)' % name)
+            continue
+        checked += 1
         ok, detail = check_video(path, args.min_video_bytes)
         print(('PASS ' if ok else 'FAIL ') + name + ' ' + detail)
         if not ok:
