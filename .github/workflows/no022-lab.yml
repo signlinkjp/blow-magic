@@ -93,89 +93,10 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back emulated -camera-front none
-          script: |
-            set +e
-            set -x
-            # The emulator often raises a "Pixel Launcher isn't responding" ANR dialog over the app
-            # right after boot. Left alone it is what a screenshot captures instead of the LIVE
-            # screen, so dismiss it (and the launcher behind it) before anything is recorded.
-            adb shell am force-stop com.google.android.apps.nexuslauncher
-            adb shell input keyevent 4
-            adb logcat -c
-            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm grant jp.signlink.blowmagic.prototype android.permission.CAMERA
-            adb shell pm grant jp.signlink.blowmagic.prototype android.permission.RECORD_AUDIO
-            adb shell settings put system screen_off_timeout 600000
-            adb shell settings put global window_animation_scale 0
-            adb shell settings put global transition_animation_scale 0
-            OUT="$RUNNER_TEMP/render-artifacts/android"
-            mkdir -p "$OUT"
-
-            # A start that raced the ANR dialog is retried instead of ending the whole capture.
-            launch() {
-              local attempt
-              for attempt in 1 2 3; do
-                if adb shell am start -W -n jp.signlink.blowmagic.prototype/jp.signlink.blowmagic.MainActivity "$@"; then
-                  return 0
-                fi
-                echo "launch attempt $attempt failed"
-                adb shell am force-stop jp.signlink.blowmagic.prototype
-                adb shell am force-stop com.google.android.apps.nexuslauncher
-                adb shell input keyevent 4
-                sleep 3
-              done
-              return 1
-            }
-
-            capture() {
-              adb exec-out screencap -p > "$OUT/$1"
-              ls -l "$OUT/$1"
-            }
-
-            # Record in the background and stop it with SIGINT. A foreground, full-size, high
-            # bitrate screenrecord is what took the emulator down; a small size and bitrate plus
-            # an explicit stop keeps the encoder (and the emulator) alive.
-            record() {
-              local name="$1"
-              local seconds="$2"
-              adb shell rm -f "/sdcard/$name"
-              adb shell screenrecord --size 540x1200 --bit-rate 2000000 --time-limit "$((seconds + 5))" "/sdcard/$name" &
-              local recorder=$!
-              sleep "$seconds"
-              adb shell pkill -INT screenrecord
-              wait "$recorder"
-              adb pull "/sdcard/$name" "$OUT/$name" || true
-              adb shell rm -f "/sdcard/$name"
-              ls -l "$OUT/$name" || true
-            }
-
-            # 1) the creature standing in the live screen, breathing on its own
-            launch --ez fromHome true --es stage trex
-            sleep 20
-            capture 01-stage-trex.png
-
-            # 2) a cast: jaw open, magic leaving the 3D mouth, 10 s recording
-            adb shell am force-stop jp.signlink.blowmagic.prototype
-            launch --ez fromHome true --es stage trex --ez stagecast true
-            sleep 6
-            capture 02-stage-trex-cast.png
-            record 02-stage-trex-cast.mp4 10
-
-            # 3) the other creature
-            adb shell am force-stop jp.signlink.blowmagic.prototype
-            launch --ez fromHome true --es stage dragon --ez stagecast true
-            sleep 8
-            capture 03-stage-dragon-cast.png
-            record 03-stage-dragon-cast.mp4 8
-
-            # counters: not a benchmark, just the numbers this run actually had
-            adb shell dumpsys gfxinfo jp.signlink.blowmagic.prototype > "$OUT/gfxinfo.txt" || true
-            adb shell dumpsys meminfo jp.signlink.blowmagic.prototype > "$OUT/meminfo.txt" || true
-            # The last screen and the window list tell a dialog apart from a stuck app.
-            adb exec-out screencap -p > "$OUT/99-final-screen.png" || true
-            adb shell dumpsys window windows > "$OUT/windows.txt" || true
-            adb logcat -d > "$OUT/logcat.txt" || true
-            adb shell am force-stop jp.signlink.blowmagic.prototype || true
+          # The whole capture lives in tools/lab/android-render.sh: this action runs every
+          # line of `script:` in its own /bin/sh, so variables and functions written
+          # inline do not survive to the next line (No.022-F died at mkdir for that).
+          script: bash tools/lab/android-render.sh
 
       - name: Record the emulator outcome
         if: always()
@@ -199,7 +120,7 @@ jobs:
           # A file that exists is not a render: the image must not be one flat colour.
           python3 tools/lab/verify_captures.py --dir "$RUNNER_TEMP/render-artifacts/android" \
             --expect 01-stage-trex.png 02-stage-trex-cast.png 03-stage-dragon-cast.png \
-            --expect-video 02-stage-trex-cast.mp4 03-stage-dragon-cast.mp4
+            --want-video 02-stage-trex-cast.mp4 03-stage-dragon-cast.mp4
 
   ios-render:
     if: >-
@@ -360,4 +281,4 @@ jobs:
           # A file that exists is not a render: the image must not be one flat colour.
           python3 tools/lab/verify_captures.py --dir "$RUNNER_TEMP/shots" \
             --expect 01-stage-trex.png 02-stage-trex-cast.png 03-stage-dragon-cast.png \
-            --expect-video 02-stage-trex-cast.mp4
+            --want-video 02-stage-trex-cast.mp4
