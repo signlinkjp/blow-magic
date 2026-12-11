@@ -4,13 +4,19 @@
 # `reactivecircus/android-emulator-runner` runs every line of its `script:` input in its own
 # `/bin/sh -c`, so a block written inline loses every variable, function and `set` flag from the
 # line before it. No.022-F's inline block died at `mkdir -p "$OUT"` for exactly that reason
-# (run 48862501920: `mkdir: cannot create directory '': No such file or directory`), and the
-# function calls would have failed next. Keeping the whole capture in this one file gives it a
-# real shell: one process, real variables, real error handling. The workflow's single line
-# `script: bash tools/lab/android-render.sh` therefore never needs to change again.
+# (run 48862501920). Keeping the whole capture in this one file gives it a real shell, and the
+# workflow's single line `script: bash tools/lab/android-render.sh` never has to change again —
+# every later fix to the Android capture is a change to this file.
 #
-# It draws the shipping LIVE MAGIC screen with the real 3D creature and leaves the captures in
-# $RUNNER_TEMP/render-artifacts/android for the workflow's upload and capture gate.
+# What run 48866964693 taught it:
+#   * nothing may hang. Every adb call is bounded by `timeout`, so a wedged emulator ends its
+#     line instead of eating the job's 55 minutes (that run was cancelled with only two PNGs).
+#   * `adb shell screenrecord` on this software-rendered emulator wedges the emulator: after the
+#     first recording the screen stayed frozen and every later adb call returned nothing. The
+#     screenshots are the render the run is judged on, so the recording goes last, bounded, and
+#     is skipped when the encoder refuses.
+#   * the "Pixel Launcher isn't responding" ANR dialog reappeared over the app even after
+#     `am force-stop`, so the launcher is disabled for the capture instead of dismissed.
 set -u
 set -o pipefail
 
@@ -18,95 +24,126 @@ PACKAGE=jp.signlink.blowmagic.prototype
 ACTIVITY=$PACKAGE/jp.signlink.blowmagic.MainActivity
 APK=${APK:-android/app/build/outputs/apk/debug/app-debug.apk}
 OUT=${CAPTURE_DIR:-${RUNNER_TEMP:-/tmp}/render-artifacts/android}
+RECORD=${RECORD:-1}
 
 mkdir -p "$OUT"
 say() { printf '[android-render] %s\n' "$*"; }
+# No adb call may run longer than this; a hung emulator must not take the job with it.
+adbs() { timeout 90 adb "$@"; }
 
-adb wait-for-device
+launcher_down() {
+  adbs shell pm disable-user --user 0 com.google.android.apps.nexuslauncher >/dev/null 2>&1
+  adbs shell am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1
+  adbs shell input keyevent 4 >/dev/null 2>&1
+}
 
-# The emulator raises "Pixel Launcher isn't responding" right after boot; left alone that dialog
-# is what the first screenshot shows instead of the LIVE screen.
-adb shell am force-stop com.google.android.apps.nexuslauncher || true
-adb shell input keyevent 4 || true
-adb logcat -c || true
+dump_log() {
+  local name=$1
+  adbs logcat -d -t 500 > "$OUT/logcat-$name.txt"
+  adbs logcat -d | grep -iE 'filament|swiftshader|EGL|GLES|OpenGL|vulkan|BlowMagic|blowmagic' \
+    > "$OUT/logcat-gfx-$name.txt"
+  say "log $name: $(wc -c < "$OUT/logcat-$name.txt") bytes, gfx $(wc -c < "$OUT/logcat-gfx-$name.txt")"
+}
+
+say "waiting for the device"
+timeout 240 adb wait-for-device || say "device never appeared"
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  [ "$(adbs shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+  sleep 5
+done
+launcher_down
+adbs logcat -c || true
 
 say "installing $APK"
-if ! adb install -r "$APK"; then
+if ! adbs install -r "$APK"; then
   say "install failed"
   exit 1
 fi
 
 for permission in CAMERA RECORD_AUDIO; do
-  adb shell pm grant "$PACKAGE" "android.permission.$permission" || say "grant $permission refused"
+  adbs shell pm grant "$PACKAGE" "android.permission.$permission" || say "grant $permission refused"
 done
-adb shell settings put system screen_off_timeout 600000 || true
-adb shell settings put global window_animation_scale 0 || true
-adb shell settings put global transition_animation_scale 0 || true
+adbs shell settings put system screen_off_timeout 600000 || true
+adbs shell settings put global window_animation_scale 0 || true
+adbs shell settings put global transition_animation_scale 0 || true
 
-# A start that races the launcher dialog is retried instead of ending the capture.
+# A start that loses the launcher dialog is retried instead of ending the capture.
 launch() {
   local attempt
   for attempt in 1 2 3; do
-    if adb shell am start -W -n "$ACTIVITY" "$@"; then
+    if timeout 60 adb shell am start -W -n "$ACTIVITY" "$@" >/dev/null; then
       return 0
     fi
     say "launch attempt $attempt failed"
-    adb shell am force-stop "$PACKAGE" || true
-    adb shell am force-stop com.google.android.apps.nexuslauncher || true
-    adb shell input keyevent 4 || true
+    adbs shell am force-stop "$PACKAGE" || true
+    launcher_down
     sleep 3
   done
   return 1
 }
 
 capture() {
-  adb exec-out screencap -p > "$OUT/$1"
+  adbs exec-out screencap -p > "$OUT/$1"
   say "captured $1 ($(wc -c < "$OUT/$1") bytes)"
-}
-
-# A foreground, full-size, high-bitrate screenrecord has taken the emulator down before, and a
-# background one only finishes its file when it is stopped with SIGINT. Small size and bitrate,
-# background, SIGINT, pull. When the encoder refuses altogether the screenshots above are still
-# the record of the render, so a missing recording is reported and not fatal.
-record() {
-  local name=$1 seconds=$2 recorder
-  adb shell rm -f "/sdcard/$name" || true
-  adb shell screenrecord --size 540x1200 --bit-rate 2000000 --time-limit "$((seconds + 5))" "/sdcard/$name" &
-  recorder=$!
-  sleep "$seconds"
-  adb shell pkill -INT screenrecord || true
-  wait "$recorder" || true
-  adb pull "/sdcard/$name" "$OUT/$name" || say "no recording for $name"
-  adb shell rm -f "/sdcard/$name" || true
+  if [ ! -s "$OUT/$1" ]; then
+    say "$1 is empty; taking the foreground window and surface list instead"
+    adbs shell dumpsys window windows > "$OUT/windows-after-$1.txt" || true
+    adbs shell dumpsys SurfaceFlinger --list > "$OUT/surfaces-after-$1.txt" || true
+  fi
 }
 
 # 1) the creature standing in the live screen, breathing on its own
 launch --ez fromHome true --es stage trex || say "trex launch failed"
+say "pid: $(adbs shell pidof "$PACKAGE" | tr -d '\r')"
 sleep 20
+launcher_down
 capture 01-stage-trex.png
+sleep 10
+capture 01b-stage-trex.png
+dump_log trex
 
-# 2) a cast: jaw open, magic leaving the 3D mouth, 10 s recording
-adb shell am force-stop "$PACKAGE" || true
+# 2) a cast: jaw open, magic leaving the 3D mouth
+adbs shell am force-stop "$PACKAGE" || true
 launch --ez fromHome true --es stage trex --ez stagecast true || say "trex cast launch failed"
-sleep 6
+sleep 8
 capture 02-stage-trex-cast.png
-record 02-stage-trex-cast.mp4 10
+sleep 4
+capture 02b-stage-trex-cast.png
+dump_log trex-cast
 
 # 3) the other creature
-adb shell am force-stop "$PACKAGE" || true
+adbs shell am force-stop "$PACKAGE" || true
+launcher_down
 launch --ez fromHome true --es stage dragon --ez stagecast true || say "dragon launch failed"
-sleep 8
+sleep 10
 capture 03-stage-dragon-cast.png
-record 03-stage-dragon-cast.mp4 8
+sleep 6
+capture 03b-stage-dragon-cast.png
+dump_log dragon
 
 # counters: not a benchmark, just the numbers this run actually had
-adb shell dumpsys gfxinfo "$PACKAGE" > "$OUT/gfxinfo.txt" || true
-adb shell dumpsys meminfo "$PACKAGE" > "$OUT/meminfo.txt" || true
-adb shell dumpsys window windows > "$OUT/windows.txt" || true
-adb logcat -d > "$OUT/logcat.txt" || true
+adbs shell dumpsys gfxinfo "$PACKAGE" > "$OUT/gfxinfo.txt" || true
+adbs shell dumpsys meminfo "$PACKAGE" > "$OUT/meminfo.txt" || true
+adbs shell dumpsys window windows > "$OUT/windows.txt" || true
+adbs shell dumpsys SurfaceFlinger --list > "$OUT/surfaces.txt" || true
+
 # One last picture of whatever is on screen tells a dialog apart from a stuck app.
-adb exec-out screencap -p > "$OUT/99-final-screen.png" || true
-adb shell am force-stop "$PACKAGE" || true
+adbs exec-out screencap -p > "$OUT/99-final-screen.png" || true
+
+# The recording goes last, so a wedged encoder cannot cost the screenshots above. The workflow's
+# gate treats a missing recording as WARN.
+if [ "$RECORD" = 1 ]; then
+  adbs shell rm -f /sdcard/stage-trex.mp4 || true
+  if timeout 60 adbs shell screenrecord --size 540x1200 --bit-rate 2000000 --time-limit 8 /sdcard/stage-trex.mp4; then
+    timeout 60 adbs pull /sdcard/stage-trex.mp4 "$OUT/02-stage-trex-cast.mp4" || say "pull failed"
+  else
+    say "screenrecord refused; screenshots are the record"
+  fi
+  adbs shell rm -f /sdcard/stage-trex.mp4 || true
+fi
+
+adbs shell am force-stop "$PACKAGE" || true
+adbs shell pm enable com.google.android.apps.nexuslauncher || true
 
 ls -l "$OUT" || true
 exit 0
