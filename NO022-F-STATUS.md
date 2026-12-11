@@ -100,3 +100,48 @@ T. rex の眼球・角膜メッシュは独自のスケールと回転を持つ�
    `03-stage-dragon-cast.png`（ドラゴンが翼まで収まっているか）を確認。
 3. 枠の収まり・頭の位置・接地影・口元の魔法の出位置を人が判定し、必要なら
    `MAX_WIDTH_FRACTION` / `CENTER_Y_FRACTION` の数値だけを調整して再撮影する。
+
+## 実描画の結果（2026-12-12）
+
+`no022-lab.yml` を1回走らせ、両OSのスクリーンショットを取得した。使用ブランチ
+`feat/blow-magic-no022f-framing-and-lab`（最終 `7765713`）。
+
+### iOS: 成功（枠収めを目視で確認）
+
+Run `48881168320` の `ios-render` が success、`tools/lab/verify_captures.py` は 4/4 PASS
+（`01-stage-trex.png` / `02-stage-trex-cast.png` / `03-stage-dragon-cast.png` は 1206×2622、
+`02-stage-trex-cast.mp4` は実体あるMP4）。
+
+- **ドラゴン**: 左右の翼端がともに画面内に収まり、左右に約8%ずつの余白。022-F 前の
+  「翼幅183〜188%で左右が切れる」状態は解消している（`03-stage-dragon-cast.png`）。
+- **T. rex**: 頭〜脚が枠内、幅は画面の約85%（仕様の `MAX_WIDTH_FRACTION = 0.85` どおり）。
+  録画の9秒付近ではキャスト動作で前に踏み込み、頭部左端がわずかに画面外へ出る
+  （枠計算は静止姿勢基準。気になる場合はキャスト時のルート移動量の話）。
+- 黒背景と「カメラ利用不可」表示はシミュレータにカメラが無いためで、3D合成自体は実描画。
+- 作業中の落とし穴: 022-E/F で Bundle ID が `jp.signlink.BlowMagic` に変わったのに
+  ラボが旧 `jp.signlink.blowmagic.prototype` を起動していて、`FBSOpenApplicationServiceErrorDomain 4`
+  で1枚も撮れなかった。ワークフローはビルドした Info.plist から ID を読む形にしてある。
+
+### Android: ジョブとゲートは PASS、ただし3D層が絵に出ない（未達）
+
+Run `48881168320` の `android-render` は success、5枚のPNGが3/3ゲートを PASS。しかし絵は
+**LIVE MAGIC のUI＋2Dの魔法（泡）＋エミュレータの壊れたカメラ映像**で、Filament の
+3Dキャラクターが写らない。
+
+- アプリ側ログに `FrameEvents: updateAcquireFence: Did not find frame` が各ステージで
+  16〜52回。Filament の `TextureView` が SurfaceFlinger にフレームを渡せておらず、
+  透明なまま（下のカメラ映像が見える）＝3D層だけが合成されていない。
+- Filament 自体は起動している（`OpenGL ES 3.0 (SwiftShader 4.0.0.1)`、feature level 1、
+  エラーなし）。同じ画面で UI と2D魔法は正常描画。アプリのクラッシュではない。
+- ランチャーを `pm disable-user` すると FallbackHome（「Pixel is starting…」）が前面に出て
+  状況が悪化したので、ANR ダイアログは `uiautomator` でボタンをタップして消す方式に変更した。
+- 撮影スクリプトは `tools/lab/android-render.sh` に分離した（`android-emulator-runner` は
+  `script:` を1行ずつ別シェルで実行するため、変数・関数をインラインで書くと落ちる）。
+  今後 Android 側の撮影を直すのにワークフローの貼り替えは不要。
+
+**Android の実描画確認は未達**。次に試す価値がある順:
+1. 実機で確認する（アーティファクト同梱の `BlowMagic-No022B-debug.apk`、署名なしdebug）。
+2. エミュレータの GPU 指定を変える（`emulator-options` の `-gpu swiftshader_indirect` →
+   `guest` / `swiftshader`）。ワークフロー1行の変更なので要承認。
+3. アプリ側に「ステージのビットマップをPNGで書き出す」デバッグ項目を足す（ただし
+   スナップショットも同じ `TextureView` のバッファを読むため、効く保証はない）。
