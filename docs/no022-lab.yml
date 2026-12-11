@@ -92,7 +92,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back emulated -camera-front none
+          emulator-options: -no-window -gpu guest -no-boot-anim -camera-back emulated -camera-front none
           # The whole capture lives in tools/lab/android-render.sh: this action runs every
           # line of `script:` in its own /bin/sh, so variables and functions written
           # inline do not survive to the next line (No.022-F died at mkdir for that).
