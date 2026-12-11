@@ -68,6 +68,46 @@ dump_log() {
   say "log $name: $(wc -c < "$OUT/logcat-$name.txt") bytes, gfx $(wc -c < "$OUT/logcat-gfx-$name.txt")"
 }
 
+# Tap the middle of a labelled button, found in a uiautomator dump rather than guessed from pixels.
+tap_text() {
+  local label=$1 bounds xml
+  timeout 60 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || return 1
+  xml=$(timeout 30 adb exec-out cat /sdcard/ui.xml 2>/dev/null) || return 1
+  bounds=$(printf '%s' "$xml" | LABEL="$label" python3 -c '
+import os, re, sys
+xml = sys.stdin.read()
+label = os.environ["LABEL"]
+m = re.search(r"text=\"%s\"[^>]*bounds=\"[\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\"" % re.escape(label), xml)
+if m:
+    x1, y1, x2, y2 = (int(g) for g in m.groups())
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+' 2>/dev/null)
+  [ -n "$bounds" ] || return 1
+  say "tapping $label at $bounds"
+  # shellcheck disable=SC2086
+  timeout 30 adb shell input tap $bounds >/dev/null 2>&1
+}
+
+# The app draws the creature into its own stage bitmap before the compositor sees it, so its 写真
+# button answers a question the screenshots cannot: did Filament render the creature at all? When
+# `FrameEvents: updateAcquireFence: Did not find frame` keeps the 3D layer off the screen, this is
+# the only picture of it the emulator can give.
+photo_probe() {
+  local name=$1 shot
+  say "photo probe ($name)"
+  timeout 60 adb shell rm -rf /sdcard/Pictures/BlowMagic /sdcard/DCIM/BlowMagic >/dev/null 2>&1 || true
+  tap_text "写真" || say "no 写真 button on screen"
+  sleep 8
+  timeout 60 adb shell find /sdcard -type f -name '*.jpg' -newermt '-3 minutes' 2>/dev/null \
+    > "$OUT/gallery-$name.txt" || true
+  shot=$(grep -m1 -E '/Pictures/|/DCIM/' "$OUT/gallery-$name.txt" | tr -d '\r')
+  if [ -n "$shot" ]; then
+    timeout 60 adb pull "$shot" "$OUT/app-photo-$name.jpg" || say "pull failed"
+  else
+    say "the app wrote no photo"
+  fi
+}
+
 say "waiting for the device"
 timeout 240 adb wait-for-device || say "device never appeared"
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
@@ -127,6 +167,7 @@ sleep 15
 capture 01-stage-trex.png
 sleep 12
 capture 01b-stage-trex.png
+photo_probe trex
 dump_log trex
 
 # 2) a cast: jaw open, magic leaving the 3D mouth
