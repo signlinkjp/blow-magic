@@ -8,15 +8,17 @@
 # workflow's single line `script: bash tools/lab/android-render.sh` never has to change again —
 # every later fix to the Android capture is a change to this file.
 #
-# What run 48866964693 taught it:
+# What run 48866964693 and run 48876786634 taught it:
 #   * nothing may hang. Every adb call is bounded by `timeout`, so a wedged emulator ends its
-#     line instead of eating the job's 55 minutes (that run was cancelled with only two PNGs).
-#   * `adb shell screenrecord` on this software-rendered emulator wedges the emulator: after the
-#     first recording the screen stayed frozen and every later adb call returned nothing. The
-#     screenshots are the render the run is judged on, so the recording goes last, bounded, and
-#     is skipped when the encoder refuses.
-#   * the "Pixel Launcher isn't responding" ANR dialog reappeared over the app even after
-#     `am force-stop`, so the launcher is disabled for the capture instead of dismissed.
+#     line instead of eating the job's 55 minutes (the first of those runs was cancelled with
+#     only two PNGs).
+#   * `adb shell screenrecord` on this software-rendered emulator wedges the emulator. The
+#     recording goes last and bounded; the screenshots are the render the run is judged on.
+#   * disabling the launcher removed the "Pixel Launcher isn't responding" dialog but handed the
+#     screen to FallbackHome ("Pixel is starting…") and the Filament surface then reported
+#     `FrameEvents: updateAcquireFence: Did not find frame` — 40 times — so the 3D layer was
+#     never composited and only the UI and the 2D magic were captured. The launcher now stays
+#     enabled and only the dialog's own button is tapped.
 set -u
 set -o pipefail
 
@@ -32,9 +34,30 @@ say() { printf '[android-render] %s\n' "$*"; }
 adbs() { timeout 90 adb "$@"; }
 
 launcher_down() {
-  adbs shell pm disable-user --user 0 com.google.android.apps.nexuslauncher >/dev/null 2>&1
-  adbs shell am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1
-  adbs shell input keyevent 4 >/dev/null 2>&1
+  # A dialog (usually "Pixel Launcher isn't responding") is dismissed by tapping its own button.
+  # Disabling the launcher instead brings FallbackHome over the app and stops the Filament
+  # surface from being composited, so the launcher only ever loses the dialog.
+  timeout 60 adb shell am force-stop com.google.android.apps.nexuslauncher >/dev/null 2>&1
+  local xml bounds
+  timeout 60 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || return 0
+  xml=$(timeout 30 adb exec-out cat /sdcard/ui.xml 2>/dev/null) || return 0
+  [ -n "$xml" ] || return 0
+  bounds=$(printf '%s' "$xml" | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+for label in ("Wait", "\u5f85\u6a5f", "Close app", "\u30a2\u30d7\u30ea\u3092\u9589\u3058\u308b", "OK"):
+    m = re.search(r"text=\"%s\"[^>]*bounds=\"[\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\"" % re.escape(label), xml)
+    if m:
+        x1, y1, x2, y2 = (int(g) for g in m.groups())
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+' 2>/dev/null)
+  if [ -n "$bounds" ]; then
+    say "tapping a system dialog at $bounds"
+    # shellcheck disable=SC2086
+    timeout 30 adb shell input tap $bounds >/dev/null 2>&1
+  fi
+  return 0
 }
 
 dump_log() {
@@ -95,10 +118,14 @@ capture() {
 # 1) the creature standing in the live screen, breathing on its own
 launch --ez fromHome true --es stage trex || say "trex launch failed"
 say "pid: $(adbs shell pidof "$PACKAGE" | tr -d '\r')"
-sleep 20
+# The rigged GLB and its PBR shaders take a while on the emulator's software GL, so the first
+# shot is late and there are three of them to catch the model once it is up.
+sleep 18
 launcher_down
+capture 01a-stage-trex-early.png
+sleep 15
 capture 01-stage-trex.png
-sleep 10
+sleep 12
 capture 01b-stage-trex.png
 dump_log trex
 
@@ -143,7 +170,7 @@ if [ "$RECORD" = 1 ]; then
 fi
 
 adbs shell am force-stop "$PACKAGE" || true
-adbs shell pm enable com.google.android.apps.nexuslauncher || true
+# The launcher was never disabled, so nothing has to be restored.
 
 ls -l "$OUT" || true
 exit 0
