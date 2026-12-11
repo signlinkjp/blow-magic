@@ -80,6 +80,12 @@ class CreatureStageView(context: Context) : TextureView(context) {
     private val preModify = HashMap<String, FloatArray>()
     private val lastSet = HashMap<String, FloatArray>()
     private var modelMatrix = CreatureLabRig.identity()
+    /** Model bounds and the normalisation used to place the creature (see [framingFor]). */
+    private var stageBounds: CreatureStageCore.Bounds? = null
+    private var normaliseMatrix: FloatArray? = null
+    private var framing: CreatureStageCore.Framing? = null
+    private var framingWidth = 0
+    private var framingHeight = 0
     private var eyes: List<Int> = emptyList()
 
     // ------------------------------------------------------------------ state
@@ -317,6 +323,14 @@ class CreatureStageView(context: Context) : TextureView(context) {
         normalise[12] = -box.center[0] * s
         normalise[13] = (-box.center[1] + box.halfExtent[1]) * s
         normalise[14] = -box.center[2] * s
+        normaliseMatrix = normalise
+        stageBounds = CreatureStageCore.Bounds.centred(
+            box.center[0], box.center[1], box.center[2],
+            box.halfExtent[0], box.halfExtent[1], box.halfExtent[2]
+        )
+        framing = null
+        framingWidth = 0
+        framingHeight = 0
         modelMatrix = CreatureLabRig.multiply(CreatureStageCore.rootMatrix(), normalise)
 
         val anim = asset.instance?.animator
@@ -399,7 +413,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
 
         // pose again after our bone edits so the mouth socket matches what is drawn
         val mouthWorld = CreatureLabRig.mouthWorld(spec, boneWorld(headEntity), boneWorld(jawEntity))
-        updateCamera(widthPx, heightPx)
+        updateCamera(widthPx, heightPx, framingFor(widthPx.toFloat(), heightPx.toFloat()))
         val projected = CreatureStageCore.project(mouthWorld, viewProjection, widthPx.toFloat(), heightPx.toFloat())
         mouthScreen.set(projected.x, projected.y)
         mouthValid = projected.visible
@@ -418,8 +432,8 @@ class CreatureStageView(context: Context) : TextureView(context) {
         }
     }
 
-    private fun updateCamera(widthPx: Int, heightPx: Int) {
-        val cam = CreatureStageCore.CAMERA
+    private fun updateCamera(widthPx: Int, heightPx: Int, framing: CreatureStageCore.Framing) {
+        val cam = framing.camera
         val aspect = widthPx.toFloat() / heightPx.toFloat()
         camera.setProjection(
             cam.fovDegrees.toDouble(), aspect.toDouble(),
@@ -440,6 +454,29 @@ class CreatureStageView(context: Context) : TextureView(context) {
 
     private val scratchView = FloatArray(16)
     private val scratchProjection = FloatArray(16)
+
+    /**
+     * Resolves, once per viewport, the placement and camera that keep the whole creature (wings
+     * and tail included) inside the frame. A layout change re-solves it; every frame reuses the
+     * cached result, so the draw loop does no extra arithmetic.
+     */
+    private fun framingFor(width: Float, height: Float): CreatureStageCore.Framing {
+        val cached = framing
+        if (cached != null && framingWidth == width.toInt() && framingHeight == height.toInt()) return cached
+        val bounds = stageBounds
+            ?: return cached ?: CreatureStageCore.framing(
+                CreatureStageCore.Bounds(-0.5f, 0f, -0.5f, 0.5f, 1f, 0.5f), width = width, height = height
+            )
+        val resolved = CreatureStageCore.framing(bounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, width, height)
+        framing = resolved
+        framingWidth = width.toInt()
+        framingHeight = height.toInt()
+        normaliseMatrix?.let {
+            modelMatrix = CreatureLabRig.multiply(CreatureStageCore.rootMatrix(resolved.frame), it)
+            applyRoot()
+        }
+        return resolved
+    }
 
     // ------------------------------------------------------------------ bone performance
 

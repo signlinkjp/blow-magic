@@ -90,6 +90,24 @@ checks = {
         'fun mouthWorld(spec: CreatureSpec, headWorld: FloatArray, jawWorld: FloatArray)' in rig_k
         and 'public static func mouthWorld(spec: CreatureLabSpec' in core_s,
 
+    # --- framing: both renderers take the placement and camera from one solver
+    'shared framing solver exists':
+        'fun framing(' in core_k and 'MAX_WIDTH_FRACTION' in core_k
+        and 'public static func framing(' in core_s and 'maxWidthFraction' in core_s,
+    'framing works from model bounds':
+        'data class Bounds(' in core_k and 'public struct Bounds' in core_s,
+    'Android stage applies the resolved placement and camera':
+        'CreatureStageCore.framing(bounds' in stage and 'CreatureStageCore.rootMatrix(resolved.frame)' in stage
+        and 'val cam = framing.camera' in stage,
+    'iOS stage applies the resolved placement and camera':
+        'CreatureStageCore.framing(bounds: bounds' in ios_stage
+        and 'CreatureStageCore.rootMatrix(resolved.frame)' in ios_stage
+        and 'let cam = resolved.camera' in ios_stage,
+    'iOS bounds include the node transforms':
+        'nodeWorld' in pose and 'nodeMatrix.transform(' in pose,
+    'launch intent syncs the creature dropdown':
+        'modelChoice.setSelection(totalStage-1,false)' in main,
+
     # --- guarantees that must not regress
     'no Ashwing asset referenced':
         'Ashwing' not in stage and 'Ashwing' not in ios_stage,

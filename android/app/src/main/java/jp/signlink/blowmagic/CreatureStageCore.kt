@@ -41,10 +41,14 @@ object CreatureStageCore {
         val far: Float = 40f
     )
 
-    /** Where the creature stands: bottom-left of the frame, about 28% of the screen tall. */
+    /**
+     * Placement of the creature in world units: scale, translation and the model yaw that turns
+     * its own forward (+Z) toward the camera. The defaults are what a viewport that has not been
+     * measured yet uses; [framing] resolves the real offset and distance for the screen it is on.
+     */
     data class Frame(
         val sizeScale: Float = 1f,
-        val offsetX: Float = -0.45f,
+        val offsetX: Float = 0f,
         val offsetY: Float = 0f,
         val offsetZ: Float = 0f,
         /** Model yaw so the creature faces the camera (its own forward is +Z). */
@@ -53,6 +57,172 @@ object CreatureStageCore {
 
     val CAMERA = Camera()
     val FRAME = Frame()
+
+    /** Model-space bounds before normalisation (min/max on every axis). */
+    data class Bounds(
+        val minX: Float,
+        val minY: Float,
+        val minZ: Float,
+        val maxX: Float,
+        val maxY: Float,
+        val maxZ: Float
+    ) {
+        companion object {
+            /** Builds bounds from a centre and half extents, the shape Filament reports. */
+            fun centred(
+                centerX: Float, centerY: Float, centerZ: Float,
+                halfX: Float, halfY: Float, halfZ: Float
+            ) = Bounds(
+                centerX - abs(halfX), centerY - abs(halfY), centerZ - abs(halfZ),
+                centerX + abs(halfX), centerY + abs(halfY), centerZ + abs(halfZ)
+            )
+        }
+    }
+
+    /**
+     * The camera and placement resolved for one viewport. The whole creature (its bounds box, so
+     * wings and tail included) stays inside the frame: at most [MAX_WIDTH_FRACTION] of the width
+     * and [MAX_HEIGHT_FRACTION] of the height, centred horizontally and sitting about
+     * [CENTER_Y_FRACTION] down the screen. A tall phone is width-limited, a wide one is
+     * height-limited, so one set of numbers fits every screen without a per-device table.
+     */
+    data class Framing(
+        val camera: Camera,
+        val frame: Frame,
+        val left: Float,
+        val right: Float,
+        val top: Float,
+        val bottom: Float,
+        val widthFraction: Float,
+        val heightFraction: Float,
+        val fits: Boolean
+    )
+
+    /** Widest the creature may appear: 15% of the width stays free on both sides together. */
+    const val MAX_WIDTH_FRACTION = 0.85f
+    /** Tallest the creature may appear, leaving room for the top and bottom panels. */
+    const val MAX_HEIGHT_FRACTION = 0.72f
+    /** Screen fraction of the creature box centre (0 = top, 1 = bottom). */
+    const val CENTER_Y_FRACTION = 0.55f
+    const val TOP_MIN_FRACTION = 0.06f
+    const val BOTTOM_MAX_FRACTION = 0.88f
+    const val MIN_CAMERA_DISTANCE = 1.6f
+    const val MAX_CAMERA_DISTANCE = 20f
+    private const val FIT_TOLERANCE = 1e-4f
+
+    /**
+     * Resolves the camera distance and the creature's placement for a viewport so the whole
+     * silhouette fits with margin. Pure arithmetic: the renderers only apply the result, and the
+     * desktop tests check it without a GPU.
+     */
+    fun framing(
+        bounds: Bounds,
+        camera: Camera = CAMERA,
+        frame: Frame = FRAME,
+        width: Float,
+        height: Float
+    ): Framing {
+        val viewWidth = width.coerceAtLeast(1f)
+        val viewHeight = height.coerceAtLeast(1f)
+        val aspect = viewWidth / viewHeight
+        val modelHeight = (bounds.maxY - bounds.minY).coerceAtLeast(1e-4f)
+        val scale = 1f / modelHeight
+        val halfW = (bounds.maxX - bounds.minX) * 0.5f * scale
+        val halfD = (bounds.maxZ - bounds.minZ) * 0.5f * scale
+        val yaw = Math.toRadians(frame.facingYawDegrees.toDouble())
+        val cosYaw = kotlin.math.cos(yaw).toFloat()
+        val sinYaw = kotlin.math.sin(yaw).toFloat()
+        val tanHalfFov = kotlin.math.tan(Math.toRadians(camera.fovDegrees.toDouble()) / 2.0).toFloat()
+
+        var distance = camera.distance.coerceIn(MIN_CAMERA_DISTANCE, MAX_CAMERA_DISTANCE)
+        var offsetX = frame.offsetX
+        var offsetY = frame.offsetY
+
+        // Corners of the normalised box, in the order the transform is applied to them.
+        val corners = ArrayList<FloatArray>(8)
+        for (x in floatArrayOf(-halfW, halfW)) {
+            for (y in floatArrayOf(0f, 1f)) {
+                for (z in floatArrayOf(-halfD, halfD)) {
+                    val rx = x * cosYaw + z * sinYaw
+                    val rz = -x * sinYaw + z * cosYaw
+                    corners.add(floatArrayOf(rx, y, rz))
+                }
+            }
+        }
+
+        fun rect(atDistance: Float): Rect {
+            val cam = camera.copy(distance = atDistance)
+            val vp = viewProjection(cam, viewWidth, viewHeight)
+            var left = Float.MAX_VALUE
+            var right = -Float.MAX_VALUE
+            var top = Float.MAX_VALUE
+            var bottom = -Float.MAX_VALUE
+            for (corner in corners) {
+                val world = floatArrayOf(
+                    corner[0] * frame.sizeScale + offsetX,
+                    corner[1] * frame.sizeScale + offsetY,
+                    corner[2] * frame.sizeScale + frame.offsetZ
+                )
+                val p = project(world, vp, viewWidth, viewHeight)
+                left = minOf(left, p.x / viewWidth)
+                right = maxOf(right, p.x / viewWidth)
+                top = minOf(top, p.y / viewHeight)
+                bottom = maxOf(bottom, p.y / viewHeight)
+            }
+            return Rect(left, top, right - left, bottom - top)
+        }
+
+        val visibleWidth = { d: Float -> 2f * d * tanHalfFov * aspect }
+        val visibleHeight = { d: Float -> 2f * d * tanHalfFov }
+
+        // Two rounds: fit, then recentre and re-anchor, then confirm the fit still holds after
+        // the placement moved the box slightly nearer or further from the camera.
+        repeat(2) {
+            var i = 0
+            while (i < 10) {
+                val r = rect(distance)
+                val need = maxOf(r.width / MAX_WIDTH_FRACTION, r.height / MAX_HEIGHT_FRACTION)
+                if (abs(need - 1f) <= FIT_TOLERANCE) break
+                distance = (distance * need).coerceIn(MIN_CAMERA_DISTANCE, MAX_CAMERA_DISTANCE)
+                i++
+            }
+            i = 0
+            while (i < 4) {
+                val r = rect(distance)
+                val delta = (0.5f - (r.x + r.width * 0.5f)) * visibleWidth(distance)
+                if (abs(delta) <= 1e-4f) break
+                offsetX += delta
+                i++
+            }
+            i = 0
+            while (i < 4) {
+                val r = rect(distance)
+                val desired = minOf(
+                    maxOf(CENTER_Y_FRACTION, TOP_MIN_FRACTION + r.height * 0.5f),
+                    BOTTOM_MAX_FRACTION - r.height * 0.5f
+                )
+                val delta = (r.y + r.height * 0.5f - desired) * visibleHeight(distance)
+                if (abs(delta) <= 1e-4f) break
+                offsetY += delta
+                i++
+            }
+        }
+
+        val r = rect(distance)
+        val fits = r.width <= MAX_WIDTH_FRACTION + 1e-3f && r.height <= MAX_HEIGHT_FRACTION + 1e-3f &&
+            r.x >= -1e-3f && r.y >= -1e-3f && r.x + r.width <= 1f + 1e-3f && r.y + r.height <= 1f + 1e-3f
+        return Framing(
+            camera = camera.copy(distance = distance),
+            frame = frame.copy(offsetX = offsetX, offsetY = offsetY),
+            left = r.x,
+            right = r.x + r.width,
+            top = r.y,
+            bottom = r.y + r.height,
+            widthFraction = r.width,
+            heightFraction = r.height,
+            fits = fits
+        )
+    }
 
     /** Screen-space result of projecting a world point. */
     data class Projected(val x: Float, val y: Float, val depth: Float, val visible: Boolean)

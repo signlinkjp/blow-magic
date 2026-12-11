@@ -31,12 +31,20 @@ SCALARS = [
     ('BLINK_OPEN_SECONDS', 'blinkOpenSeconds'),
     ('IDLE_GAZE_YAW', 'idleGazeYaw'),
     ('IDLE_GAZE_PITCH', 'idleGazePitch'),
+    # framing: the fit is solved from these, so a drift changes how the creature is cropped
+    ('MAX_WIDTH_FRACTION', 'maxWidthFraction'),
+    ('MAX_HEIGHT_FRACTION', 'maxHeightFraction'),
+    ('CENTER_Y_FRACTION', 'centerYFraction'),
+    ('TOP_MIN_FRACTION', 'topMinFraction'),
+    ('BOTTOM_MAX_FRACTION', 'bottomMaxFraction'),
+    ('MIN_CAMERA_DISTANCE', 'minCameraDistance'),
+    ('MAX_CAMERA_DISTANCE', 'maxCameraDistance'),
 ]
 CAMERA = [
     ('yawDegrees', '22'), ('pitchDegrees', '8'), ('distance', '4.2'),
     ('targetY', '0.54'), ('fovDegrees', '42'), ('near', '0.05'), ('far', '40'),
 ]
-FRAME = [('sizeScale', '1'), ('offsetX', '-0.45'), ('facingYawDegrees', '22')]
+FRAME = [('sizeScale', '1'), ('offsetX', '0'), ('facingYawDegrees', '22')]
 
 
 def kotlin_scalar(text, name):

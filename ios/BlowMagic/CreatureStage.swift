@@ -124,7 +124,14 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     let pose: CreatureLabPose
     let spec: CreatureLabSpec
     let cameraNode = SCNNode()
-    var stageSize: CGSize = .zero
+    /// The viewport the framing was resolved for; a layout change re-solves it.
+    var stageSize: CGSize = .zero {
+        didSet { if stageSize != oldValue { applyFraming() } }
+    }
+    /// Camera and placement resolved for the current viewport (see `CreatureStageCore.framing`).
+    private(set) var framing: CreatureStageCore.Framing?
+    /// Normalisation (model height -> 1 unit, feet on y = 0) applied before the stage frame.
+    private var normaliseMatrix = Mat4()
 
     private let sceneView: SCNView
 
@@ -276,13 +283,40 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let scale = 1.0 / height
         let centerX = (pose.boundsMin.x + pose.boundsMax.x) / 2
         let centerZ = (pose.boundsMin.z + pose.boundsMax.z) / 2
-        creatureRoot.scale = SCNVector3(Float(scale), Float(scale), Float(scale))
-        creatureRoot.position = SCNVector3(Float(-centerX * scale), Float(-pose.boundsMin.y * scale), Float(-centerZ * scale))
-        creatureRoot.eulerAngles = SCNVector3(0, Float(CreatureStageCore.frame.facingYawDegrees * Double.pi / 180), 0)
+        normaliseMatrix = Mat4.translation(-centerX * scale, -pose.boundsMin.y * scale, -centerZ * scale)
+            * Mat4.scale(scale, scale, scale)
 
         addLighting()
         addContactShadow()
         addCamera()
+        applyFraming()
+    }
+
+    // ------------------------------------------------------------------ framing
+
+    /// Places the creature and the camera for the current viewport so the whole silhouette stays
+    /// inside the frame. Both the transform and the camera come from the shared solver, so the
+    /// mouth projection, the magic origin and Android's Filament camera agree.
+    private func applyFraming() {
+        let size = stageSize.width > 1 ? stageSize : sceneView.bounds.size
+        guard size.width > 1, size.height > 1 else { return }
+        let bounds = CreatureStageCore.Bounds.of(pose.boundsMin, pose.boundsMax)
+        let resolved = CreatureStageCore.framing(bounds: bounds,
+                                                 width: Double(size.width), height: Double(size.height))
+        framing = resolved
+        creatureRoot.simdTransform = CreatureStageLighting.simd(
+            CreatureStageCore.rootMatrix(resolved.frame) * normaliseMatrix
+        )
+        let cam = resolved.camera
+        let yr = cam.yawDegrees * Double.pi / 180
+        let pr = cam.pitchDegrees * Double.pi / 180
+        cameraNode.position = SCNVector3(
+            Float(cam.distance * cos(pr) * sin(yr)),
+            Float(cam.targetY + cam.distance * sin(pr)),
+            Float(cam.distance * cos(pr) * cos(yr))
+        )
+        cameraNode.look(at: SCNVector3(0, Float(cam.targetY), 0), up: SCNVector3(0, 1, 0),
+                        localFront: SCNVector3(0, 0, -1))
     }
 
     private static func element(_ indices: [UInt32]) -> SCNGeometryElement {
@@ -398,7 +432,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     }
 
     private func addCamera() {
-        let cam = CreatureStageCore.Camera()
+        let cam = CreatureStageCore.camera
         let camera = SCNCamera()
         camera.fieldOfView = CGFloat(cam.fovDegrees)
         camera.projectionDirection = .vertical
@@ -412,15 +446,6 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         camera.zFar = cam.far
         cameraNode.camera = camera
         cameraNode.name = "camera"
-        let yr = cam.yawDegrees * Double.pi / 180
-        let pr = cam.pitchDegrees * Double.pi / 180
-        cameraNode.position = SCNVector3(
-            Float(cam.distance * cos(pr) * sin(yr)),
-            Float(cam.targetY + cam.distance * sin(pr)),
-            Float(cam.distance * cos(pr) * cos(yr))
-        )
-        cameraNode.look(at: SCNVector3(0, Float(cam.targetY), 0), up: SCNVector3(0, 1, 0),
-                        localFront: SCNVector3(0, 0, -1))
         scene.rootNode.addChildNode(cameraNode)
     }
 
@@ -434,7 +459,8 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let size = stageSize.width > 1 ? stageSize : sceneView.bounds.size
         let width = Double(size.width)
         let height = Double(size.height)
-        let vp = CreatureStageCore.viewProjection(CreatureStageCore.camera, width: width, height: height)
+        let stageCamera = framing?.camera ?? CreatureStageCore.camera
+        let vp = CreatureStageCore.viewProjection(stageCamera, width: width, height: height)
         let anchorWorld = pose.mouthWorld
         let anchor = CreatureStageCore.project(anchorWorld, vp, width: width, height: height)
 

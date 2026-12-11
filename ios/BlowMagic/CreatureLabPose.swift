@@ -245,15 +245,35 @@ public final class CreatureLabPose {
         return worldMatrices[index]
     }
 
+    /// Rest-pose bounds (min, max) in asset space, used for normalisation and framing.
+    ///
+    /// Vertices are transformed by their mesh node's world matrix first, the way Filament's
+    /// `asset.boundingBox` reports them on Android. Reading the raw local positions instead made
+    /// iOS normalise against a slightly different box (the eye meshes carry their own scale and
+    /// offset), which left the two platforms ~2% apart in both size and ground line.
     public func computeBounds() -> (Vec3, Vec3) {
+        var nodeWorld: [Mat4] = []
+        nodeWorld.reserveCapacity(model.nodes.count)
+        for index in model.nodes.indices {
+            var matrix = model.nodes[index].restMatrix
+            var parent = model.nodes[index].parent
+            var guardCount = 0
+            while parent >= 0 && parent < model.nodes.count && guardCount < 64 {
+                matrix = model.nodes[parent].restMatrix * matrix
+                parent = model.nodes[parent].parent
+                guardCount += 1
+            }
+            nodeWorld.append(matrix)
+        }
         var minV = Vec3(Double.greatestFiniteMagnitude, Double.greatestFiniteMagnitude, Double.greatestFiniteMagnitude)
         var maxV = Vec3(-Double.greatestFiniteMagnitude, -Double.greatestFiniteMagnitude, -Double.greatestFiniteMagnitude)
         for mesh in model.meshes {
+            let nodeMatrix = (mesh.node >= 0 && mesh.node < nodeWorld.count) ? nodeWorld[mesh.node] : Mat4()
             for primitive in mesh.primitives {
                 let positions = primitive.positions
                 var i = 0
                 while i + 2 < positions.count {
-                    let p = Vec3(Double(positions[i]), Double(positions[i + 1]), Double(positions[i + 2]))
+                    let p = nodeMatrix.transform(Vec3(Double(positions[i]), Double(positions[i + 1]), Double(positions[i + 2])))
                     minV = Vec3(Swift.min(minV.x, p.x), Swift.min(minV.y, p.y), Swift.min(minV.z, p.z))
                     maxV = Vec3(Swift.max(maxV.x, p.x), Swift.max(maxV.y, p.y), Swift.max(maxV.z, p.z))
                     i += 3

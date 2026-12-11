@@ -1,6 +1,6 @@
 name: No.022-E real render (public repository only)
 
-# Single-file render workflow for No.022-B. It draws the *shipping* LIVE MAGIC screen with the
+# Single-file render workflow for No.022-B/F. It draws the *shipping* LIVE MAGIC screen with the
 # real 3D creature on an Android emulator and an iOS simulator, then collects screenshots, short
 # screen recordings, unit-test results and device counters as artifacts.
 #
@@ -12,6 +12,7 @@ on:
   push:
     branches:
       - feat/blow-magic-no022e-render-check
+      - feat/blow-magic-no022f-framing-and-lab
     paths:
       - '.github/workflows/no022-lab.yml'
 
@@ -39,7 +40,7 @@ jobs:
 
       - name: Prepare the exact free-kit sound assets
         run: |
-          python -m pip install numpy==2.3.5
+          python -m pip install numpy==2.3.5 pillow==11.0.0
           python tools/prepare_kit_audio.py
 
       - uses: actions/setup-java@v4
@@ -93,39 +94,87 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back emulated -camera-front none
           script: |
+            set +e
             set -x
+            # The emulator often raises a "Pixel Launcher isn't responding" ANR dialog over the app
+            # right after boot. Left alone it is what a screenshot captures instead of the LIVE
+            # screen, so dismiss it (and the launcher behind it) before anything is recorded.
+            adb shell am force-stop com.google.android.apps.nexuslauncher
+            adb shell input keyevent 4
             adb logcat -c
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm grant jp.signlink.blowmagic.prototype android.permission.CAMERA || true
-            adb shell pm grant jp.signlink.blowmagic.prototype android.permission.RECORD_AUDIO || true
+            adb shell pm grant jp.signlink.blowmagic.prototype android.permission.CAMERA
+            adb shell pm grant jp.signlink.blowmagic.prototype android.permission.RECORD_AUDIO
             adb shell settings put system screen_off_timeout 600000
-            mkdir -p "$RUNNER_TEMP/render-artifacts/android"
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            OUT="$RUNNER_TEMP/render-artifacts/android"
+            mkdir -p "$OUT"
+
+            # A start that raced the ANR dialog is retried instead of ending the whole capture.
+            launch() {
+              local attempt
+              for attempt in 1 2 3; do
+                if adb shell am start -W -n jp.signlink.blowmagic.prototype/jp.signlink.blowmagic.MainActivity "$@"; then
+                  return 0
+                fi
+                echo "launch attempt $attempt failed"
+                adb shell am force-stop jp.signlink.blowmagic.prototype
+                adb shell am force-stop com.google.android.apps.nexuslauncher
+                adb shell input keyevent 4
+                sleep 3
+              done
+              return 1
+            }
+
+            capture() {
+              adb exec-out screencap -p > "$OUT/$1"
+              ls -l "$OUT/$1"
+            }
+
+            # Record in the background and stop it with SIGINT. A foreground, full-size, high
+            # bitrate screenrecord is what took the emulator down; a small size and bitrate plus
+            # an explicit stop keeps the encoder (and the emulator) alive.
+            record() {
+              local name="$1"
+              local seconds="$2"
+              adb shell rm -f "/sdcard/$name"
+              adb shell screenrecord --size 540x1200 --bit-rate 2000000 --time-limit "$((seconds + 5))" "/sdcard/$name" &
+              local recorder=$!
+              sleep "$seconds"
+              adb shell pkill -INT screenrecord
+              wait "$recorder"
+              adb pull "/sdcard/$name" "$OUT/$name" || true
+              adb shell rm -f "/sdcard/$name"
+              ls -l "$OUT/$name" || true
+            }
 
             # 1) the creature standing in the live screen, breathing on its own
-            adb shell am start -n jp.signlink.blowmagic.prototype/jp.signlink.blowmagic.MainActivity --ez fromHome true --es stage trex
+            launch --ez fromHome true --es stage trex
             sleep 20
-            adb exec-out screencap -p > "$RUNNER_TEMP/render-artifacts/android/01-stage-trex.png"
+            capture 01-stage-trex.png
 
             # 2) a cast: jaw open, magic leaving the 3D mouth, 10 s recording
             adb shell am force-stop jp.signlink.blowmagic.prototype
-            adb shell am start -n jp.signlink.blowmagic.prototype/jp.signlink.blowmagic.MainActivity --ez fromHome true --es stage trex --ez stagecast true
+            launch --ez fromHome true --es stage trex --ez stagecast true
             sleep 6
-            adb exec-out screencap -p > "$RUNNER_TEMP/render-artifacts/android/02-stage-trex-cast.png"
-            adb shell screenrecord --time-limit 10 --bit-rate 4000000 /sdcard/stage-trex.mp4 || true
-            adb pull /sdcard/stage-trex.mp4 "$RUNNER_TEMP/render-artifacts/android/02-stage-trex-cast.mp4" || true
+            capture 02-stage-trex-cast.png
+            record 02-stage-trex-cast.mp4 10
 
             # 3) the other creature
             adb shell am force-stop jp.signlink.blowmagic.prototype
-            adb shell am start -n jp.signlink.blowmagic.prototype/jp.signlink.blowmagic.MainActivity --ez fromHome true --es stage dragon --ez stagecast true
+            launch --ez fromHome true --es stage dragon --ez stagecast true
             sleep 8
-            adb exec-out screencap -p > "$RUNNER_TEMP/render-artifacts/android/03-stage-dragon-cast.png"
-            adb shell screenrecord --time-limit 8 --bit-rate 4000000 /sdcard/stage-dragon.mp4 || true
-            adb pull /sdcard/stage-dragon.mp4 "$RUNNER_TEMP/render-artifacts/android/03-stage-dragon-cast.mp4" || true
+            capture 03-stage-dragon-cast.png
+            record 03-stage-dragon-cast.mp4 8
 
             # counters: not a benchmark, just the numbers this run actually had
-            adb shell dumpsys gfxinfo jp.signlink.blowmagic.prototype > "$RUNNER_TEMP/render-artifacts/android/gfxinfo.txt" || true
-            adb shell dumpsys meminfo jp.signlink.blowmagic.prototype > "$RUNNER_TEMP/render-artifacts/android/meminfo.txt" || true
-            adb logcat -d > "$RUNNER_TEMP/render-artifacts/android/logcat.txt" || true
+            adb shell dumpsys gfxinfo jp.signlink.blowmagic.prototype > "$OUT/gfxinfo.txt" || true
+            adb shell dumpsys meminfo jp.signlink.blowmagic.prototype > "$OUT/meminfo.txt" || true
+            # The last screen and the window list tell a dialog apart from a stuck app.
+            adb exec-out screencap -p > "$OUT/99-final-screen.png" || true
+            adb shell dumpsys window windows > "$OUT/windows.txt" || true
+            adb logcat -d > "$OUT/logcat.txt" || true
             adb shell am force-stop jp.signlink.blowmagic.prototype || true
 
       - name: Record the emulator outcome
@@ -146,10 +195,11 @@ jobs:
         if: always()
         run: |
           test '${{ steps.emulator.outcome }}' = success
-          for name in 01-stage-trex.png 02-stage-trex-cast.png 03-stage-dragon-cast.png 02-stage-trex-cast.mp4 03-stage-dragon-cast.mp4; do
-            test -s "$RUNNER_TEMP/render-artifacts/android/$name"
-          done
-          file "$RUNNER_TEMP/render-artifacts/android/"*.png "$RUNNER_TEMP/render-artifacts/android/"*.mp4
+          file "$RUNNER_TEMP/render-artifacts/android/"*.png "$RUNNER_TEMP/render-artifacts/android/"*.mp4 || true
+          # A file that exists is not a render: the image must not be one flat colour.
+          python3 tools/lab/verify_captures.py --dir "$RUNNER_TEMP/render-artifacts/android" \
+            --expect 01-stage-trex.png 02-stage-trex-cast.png 03-stage-dragon-cast.png \
+            --expect-video 02-stage-trex-cast.mp4 03-stage-dragon-cast.mp4
 
   ios-render:
     if: >-
@@ -167,7 +217,7 @@ jobs:
 
       - name: Prepare the exact free-kit sound assets
         run: |
-          python -m pip install numpy==2.3.5
+          python -m pip install numpy==2.3.5 pillow==11.0.0
           python tools/prepare_kit_audio.py
 
       - name: Convert the rigged GLBs for SceneKit
@@ -197,39 +247,67 @@ jobs:
         id: ios_sim
         continue-on-error: true
         run: |
+          set +e
           set -x
           APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/BlowMagic.app"
           UDID=$(python3 tools/lab/pick_simulator.py)
           echo "simulator: $UDID"
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b || true
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "$APP"
           mkdir -p "$RUNNER_TEMP/shots"
 
+          # A permission alert lands in the capture instead of the LIVE screen. Granting the
+          # microphone (and the camera where this Xcode knows that service) keeps it away.
+          xcrun simctl privacy "$UDID" grant microphone jp.signlink.blowmagic.prototype
+          xcrun simctl privacy "$UDID" grant camera jp.signlink.blowmagic.prototype || true
+
+          # Launch is retried: a first launch can fail while the simulator settles after boot.
+          launch() {
+            local attempt
+            for attempt in 1 2 3; do
+              if xcrun simctl launch "$UDID" jp.signlink.blowmagic.prototype "$@"; then
+                return 0
+              fi
+              echo "launch attempt $attempt failed"
+              xcrun simctl terminate "$UDID" jp.signlink.blowmagic.prototype
+              sleep 3
+            done
+            return 1
+          }
+
+          save_log() {
+            xcrun simctl spawn "$UDID" log show --last "${1:-3m}" --predicate 'process == "BlowMagic"' --style compact > "$RUNNER_TEMP/shots/simulator-log.txt"
+            wc -c "$RUNNER_TEMP/shots/simulator-log.txt"
+          }
+
           # 1) the creature standing in the live screen
-          xcrun simctl launch "$UDID" jp.signlink.blowmagic.prototype -stage trex
+          launch -stage trex
           sleep 12
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/01-stage-trex.png"
-          xcrun simctl terminate "$UDID" jp.signlink.blowmagic.prototype || true
+          xcrun simctl terminate "$UDID" jp.signlink.blowmagic.prototype
 
           # 2) a cast, plus a 10 s recording
-          xcrun simctl launch "$UDID" jp.signlink.blowmagic.prototype -stage trex -stageCast
+          launch -stage trex -stageCast
           sleep 4
           xcrun simctl io "$UDID" recordVideo --codec=h264 "$RUNNER_TEMP/shots/02-stage-trex-cast.mp4" &
           REC=$!
           sleep 6
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/02-stage-trex-cast.png"
           sleep 2
-          kill -INT $REC || true
-          wait $REC || true
-          xcrun simctl terminate "$UDID" jp.signlink.blowmagic.prototype || true
+          kill -INT "$REC"
+          wait "$REC"
+          xcrun simctl terminate "$UDID" jp.signlink.blowmagic.prototype
 
           # 3) the other creature
-          xcrun simctl launch "$UDID" jp.signlink.blowmagic.prototype -stage dragon -stageCast
+          launch -stage dragon -stageCast
           sleep 10
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/03-stage-dragon-cast.png"
-          xcrun simctl terminate "$UDID" jp.signlink.blowmagic.prototype || true
-          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "BlowMagic"' --style compact > "$RUNNER_TEMP/shots/simulator-log.txt" || true
+          xcrun simctl terminate "$UDID" jp.signlink.blowmagic.prototype
+
+          # Always keep the app log: it separates a missing model from a dialog.
+          save_log 3m
+          ls -l "$RUNNER_TEMP/shots" || true
 
       - name: Build for iPhone (unsigned)
         run: |
@@ -263,7 +341,8 @@ jobs:
         if: always()
         run: |
           test '${{ steps.ios_sim.outcome }}' = success
-          for name in 01-stage-trex.png 02-stage-trex-cast.png 03-stage-dragon-cast.png 02-stage-trex-cast.mp4; do
-            test -s "$RUNNER_TEMP/shots/$name"
-          done
-          file "$RUNNER_TEMP/shots/"*.png "$RUNNER_TEMP/shots/"*.mp4
+          file "$RUNNER_TEMP/shots/"*.png "$RUNNER_TEMP/shots/"*.mp4 || true
+          # A file that exists is not a render: the image must not be one flat colour.
+          python3 tools/lab/verify_captures.py --dir "$RUNNER_TEMP/shots" \
+            --expect 01-stage-trex.png 02-stage-trex-cast.png 03-stage-dragon-cast.png \
+            --expect-video 02-stage-trex-cast.mp4

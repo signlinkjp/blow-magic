@@ -137,15 +137,44 @@ class CreatureStageCoreTest {
     }
 
     @Test
-    fun creatureStandsLowerLeftAtAReadableSize() {
+    fun theWholeCreatureFitsTheFrameOnEveryScreenShape() {
+        // bounds measured from the shipped GLBs with the node transforms applied
+        val trexBounds = CreatureStageCore.Bounds(-0.1436f, 0f, -0.499f, 0.1436f, 0.4158f, 0.4996f)
+        val dragonBounds = CreatureStageCore.Bounds(-3.9923f, 0f, -5.6166f, 3.9923f, 3.7975f, 2.5628f)
+        val screens = arrayOf(
+            floatArrayOf(390f, 844f),   // iPhone portrait
+            floatArrayOf(1080f, 2400f), // tall Android portrait (9:20)
+            floatArrayOf(2400f, 1080f)  // landscape
+        )
+        for ((name, bounds) in listOf("trex" to trexBounds, "dragon" to dragonBounds)) {
+            for (screen in screens) {
+                val w = screen[0]
+                val h = screen[1]
+                val framing = CreatureStageCore.framing(bounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h)
+                val tag = "$name ${w.toInt()}x${h.toInt()}"
+                assertTrue("$tag fits", framing.fits)
+                assertTrue("$tag width ${framing.widthFraction}", framing.widthFraction <= 0.86f)
+                assertTrue("$tag height ${framing.heightFraction}", framing.heightFraction <= 0.73f)
+                assertTrue(
+                    "$tag inside x=[${framing.left},${framing.right}] y=[${framing.top},${framing.bottom}]",
+                    framing.left >= -0.01f && framing.right <= 1.01f &&
+                        framing.top >= -0.01f && framing.bottom <= 1.01f
+                )
+            }
+        }
+        // the dragon's wingspan is twice its height, so it needs a longer lens than the T. rex
+        val trex = CreatureStageCore.framing(trexBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, 1080f, 2400f)
+        val dragon = CreatureStageCore.framing(dragonBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, 1080f, 2400f)
+        assertTrue("trex=${trex.camera.distance} dragon=${dragon.camera.distance}", dragon.camera.distance > trex.camera.distance + 1f)
+    }
+
+    @Test
+    fun theDefaultPlacementIsCentredOnScreen() {
         val vp = CreatureStageCore.viewProjection(CreatureStageCore.CAMERA, 390f, 844f)
         val root = CreatureStageCore.rootMatrix()
         val feet = CreatureStageCore.project(CreatureLabRig.transformPoint(root, floatArrayOf(0f, 0f, 0f)), vp, 390f, 844f)
-        val top = CreatureStageCore.project(CreatureLabRig.transformPoint(root, floatArrayOf(0f, 1f, 0f)), vp, 390f, 844f)
-        assertTrue("left", feet.x < 195f)
-        val fraction = abs(feet.y - top.y) / 844f
-        assertTrue("size $fraction", fraction in 0.15f..0.55f)
-        assertTrue("on screen", feet.y > 0f && feet.y < 844f)
+        assertTrue("centred x=${feet.x}", abs(feet.x - 195f) < 2f)
+        assertTrue("on screen y=${feet.y}", feet.y > 0f && feet.y < 844f)
     }
 
     @Test

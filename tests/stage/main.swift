@@ -130,14 +130,65 @@ check("mouth socket is on screen", screenClosed.visible, "\(screenClosed)")
 check("open jaw moves the mouth socket", abs(screenOpen.y - screenClosed.y) > 0.5, "closed=\(screenClosed.y) open=\(screenOpen.y)")
 check("magic origin stays near the head", abs(screenOpen.x - screenClosed.x) < 40, "dx=\(screenOpen.x - screenClosed.x)")
 
-// ---- framing
+// ---- framing: the whole silhouette fits inside the frame on every screen shape
+// Measured from the shipped GLBs with the node transforms applied: the same numbers Filament
+// reports as its asset bounding box and `CreatureLabPose.computeBounds` now returns.
+let trexBounds = CreatureStageCore.Bounds(minX: -0.1436, minY: 0, minZ: -0.499,
+                                          maxX: 0.1436, maxY: 0.4158, maxZ: 0.4996)
+let dragonBounds = CreatureStageCore.Bounds(minX: -3.9923, minY: 0, minZ: -5.6166,
+                                            maxX: 3.9923, maxY: 3.7975, maxZ: 2.5628)
+let screens: [(String, Double, Double)] = [
+    ("390x844", 390, 844),     // iPhone portrait
+    ("1080x2400", 1080, 2400), // tall Android portrait (9:20)
+    ("1179x2556", 1179, 2556), // iPhone 15 Pro
+    ("768x1024", 768, 1024),   // iPad portrait
+    ("2400x1080", 2400, 1080)  // landscape
+]
+for (label, bounds) in [("trex", trexBounds), ("dragon", dragonBounds)] {
+    for (name, w, h) in screens {
+        let fr = CreatureStageCore.framing(bounds: bounds, width: w, height: h)
+        let tag = "\(label) \(name)"
+        check("\(tag) box fits the frame", fr.fits, "w=\(fr.widthFraction) h=\(fr.heightFraction)")
+        check("\(tag) stays within 85% of the width", fr.widthFraction <= 0.86, "w=\(fr.widthFraction)")
+        check("\(tag) stays within 72% of the height", fr.heightFraction <= 0.73, "h=\(fr.heightFraction)")
+        check("\(tag) is inside the screen",
+              fr.left >= -0.01 && fr.right <= 1.01 && fr.top >= -0.01 && fr.bottom <= 1.01,
+              "x=[\(fr.left),\(fr.right)] y=[\(fr.top),\(fr.bottom)]")
+        check("\(tag) keeps the ground line on screen", fr.bottom <= 0.89 && fr.bottom > 0.35, "bottom=\(fr.bottom)")
+        if w / h < 0.6 { check("\(tag) still fills the width", fr.widthFraction >= 0.80, "w=\(fr.widthFraction)") }
+        print(String(format: "framing %@ %4.0fx%-4.0f distance=%.2f width=%.1f%% height=%.1f%% x=[%.0f,%.0f] y=[%.0f,%.0f]",
+                     label, w, h, fr.camera.distance, fr.widthFraction * 100, fr.heightFraction * 100,
+                     fr.left * w, fr.right * w, fr.top * h, fr.bottom * h))
+        // the mouth the magic leaves from must stay on screen with the resolved camera
+        let frVp = CreatureStageCore.viewProjection(fr.camera, width: w, height: h)
+        let mouth = CreatureStageCore.project(CreatureStageCore.mouthWorld(spec: trex, headWorld: headWorld, jawWorld: jawOpen),
+                                              frVp, width: w, height: h)
+        check("\(tag) keeps the magic origin on screen", mouth.visible, "\(mouth)")
+        // running the solver on its own answer must not drift (the renderers reuse one result)
+        let again = CreatureStageCore.framing(bounds: bounds, camera: fr.camera, frame: fr.frame, width: w, height: h)
+        check("\(tag) framing is stable",
+              abs(again.widthFraction - fr.widthFraction) < 2e-3 && abs(again.heightFraction - fr.heightFraction) < 2e-3,
+              "\(again.widthFraction)/\(fr.widthFraction)")
+    }
+}
+// a wide dragon on a tall phone needs a longer lens than the long, narrow T. rex
+let trexPortrait = CreatureStageCore.framing(bounds: trexBounds, width: 1080, height: 2400)
+let dragonPortrait = CreatureStageCore.framing(bounds: dragonBounds, width: 1080, height: 2400)
+check("wide creature pulls the camera back further",
+      dragonPortrait.camera.distance > trexPortrait.camera.distance + 1,
+      "trex=\(trexPortrait.camera.distance) dragon=\(dragonPortrait.camera.distance)")
+let short = CreatureStageCore.framing(bounds: trexBounds, width: 2400, height: 1080)
+check("wide screen frames by height instead", short.heightFraction > 0.70 && short.widthFraction < 0.40,
+      "w=\(short.widthFraction) h=\(short.heightFraction)")
+check("framing clamps a degenerate viewport",
+      CreatureStageCore.framing(bounds: trexBounds, width: 0, height: 0).fits)
 let root = CreatureStageCore.rootMatrix()
 let feet = CreatureStageCore.project(root.transform(Vec3(0, 0, 0)), vp, width: 390, height: 844)
 let top = CreatureStageCore.project(root.transform(Vec3(0, 1, 0)), vp, width: 390, height: 844)
-check("creature is placed on the left", feet.x < 195, "x=\(feet.x)")
-let heightFraction = abs(feet.y - top.y) / 844
-check("creature is a readable size", heightFraction >= 0.15 && heightFraction <= 0.55, "fraction=\(heightFraction)")
+check("the default placement is centred", abs(feet.x - 195) < 2, "x=\(feet.x)")
 check("creature stands on screen", feet.y > 0 && feet.y < 844, "y=\(feet.y)")
+check("default placement is a readable size", abs(feet.y - top.y) / 844 >= 0.15 && abs(feet.y - top.y) / 844 <= 0.85,
+      "fraction=\(abs(feet.y - top.y) / 844)")
 
 // ---- digest shared with the Kotlin test
 var digestState = CreatureStageCore.State()

@@ -23,7 +23,7 @@ public enum CreatureStageCore {
 
     public struct Frame {
         public var sizeScale: Double = 1
-        public var offsetX: Double = -0.45
+        public var offsetX: Double = 0
         public var offsetY: Double = 0
         public var offsetZ: Double = 0
         public var facingYawDegrees: Double = 22
@@ -32,6 +32,54 @@ public enum CreatureStageCore {
 
     public static let camera = Camera()
     public static let frame = Frame()
+
+    /// Model-space bounds before normalisation (min/max on every axis).
+    public struct Bounds {
+        public var minX: Double
+        public var minY: Double
+        public var minZ: Double
+        public var maxX: Double
+        public var maxY: Double
+        public var maxZ: Double
+        public init(minX: Double, minY: Double, minZ: Double, maxX: Double, maxY: Double, maxZ: Double) {
+            self.minX = minX; self.minY = minY; self.minZ = minZ
+            self.maxX = maxX; self.maxY = maxY; self.maxZ = maxZ
+        }
+        /// Builds bounds from a centre and half extents, the shape Filament reports.
+        public static func centred(centerX: Double, centerY: Double, centerZ: Double,
+                                   halfX: Double, halfY: Double, halfZ: Double) -> Bounds {
+            Bounds(minX: centerX - abs(halfX), minY: centerY - abs(halfY), minZ: centerZ - abs(halfZ),
+                   maxX: centerX + abs(halfX), maxY: centerY + abs(halfY), maxZ: centerZ + abs(halfZ))
+        }
+        public static func of(_ minV: Vec3, _ maxV: Vec3) -> Bounds {
+            Bounds(minX: minV.x, minY: minV.y, minZ: minV.z, maxX: maxV.x, maxY: maxV.y, maxZ: maxV.z)
+        }
+    }
+
+    /// The camera and placement resolved for one viewport (same numbers as the Kotlin `Framing`).
+    public struct Framing {
+        public var camera: Camera
+        public var frame: Frame
+        public var left: Double
+        public var right: Double
+        public var top: Double
+        public var bottom: Double
+        public var widthFraction: Double
+        public var heightFraction: Double
+        public var fits: Bool
+    }
+
+    /// Widest the creature may appear: 15% of the width stays free on both sides together.
+    public static let maxWidthFraction = 0.85
+    /// Tallest the creature may appear, leaving room for the top and bottom panels.
+    public static let maxHeightFraction = 0.72
+    /// Screen fraction of the creature box centre (0 = top, 1 = bottom).
+    public static let centerYFraction = 0.55
+    public static let topMinFraction = 0.06
+    public static let bottomMaxFraction = 0.88
+    public static let minCameraDistance = 1.6
+    public static let maxCameraDistance = 20.0
+    private static let fitTolerance = 1e-4
 
     public static let maxHeadYaw = 26.0
     public static let maxHeadPitch = 12.0
@@ -252,8 +300,125 @@ public enum CreatureStageCore {
         )
     }
 
-    public static func lookAt(eye: Vec3, center: Vec3) -> Mat4 {
-        var f = center - eye
+    // ---------------------------------------------------------------- framing
+
+    /// The projected box of the creature, in view fractions (0..1, y down).
+    public struct Silhouette {
+        public var x: Double
+        public var y: Double
+        public var width: Double
+        public var height: Double
+        public init(x: Double, y: Double, width: Double, height: Double) {
+            self.x = x; self.y = y; self.width = width; self.height = height
+        }
+    }
+
+    ///
+    /// Resolves the camera distance and the creature's placement for a viewport so the whole
+    /// silhouette (wings and tail included) fits with margin: at most [maxWidthFraction] of the
+    /// width and [maxHeightFraction] of the height, centred horizontally and about
+    /// [centerYFraction] down the screen. A tall phone is width-limited and a wide screen is
+    /// height-limited, so one set of numbers fits every screen without a per-device table.
+    /// Pure arithmetic: the renderer only applies the result and the desktop test checks it.
+    public static func framing(bounds: Bounds, camera: Camera = CreatureStageCore.camera,
+                               frame: Frame = CreatureStageCore.frame,
+                               width: Double, height: Double) -> Framing {
+        let viewWidth = max(1, width)
+        let viewHeight = max(1, height)
+        let aspect = viewWidth / viewHeight
+        let modelHeight = max(1e-4, bounds.maxY - bounds.minY)
+        let scale = 1 / modelHeight
+        let halfW = (bounds.maxX - bounds.minX) * 0.5 * scale
+        let halfD = (bounds.maxZ - bounds.minZ) * 0.5 * scale
+        let yaw = frame.facingYawDegrees * Double.pi / 180
+        let cosYaw = cos(yaw)
+        let sinYaw = sin(yaw)
+        let tanHalfFov = tan(camera.fovDegrees * Double.pi / 180 / 2)
+
+        var distance = min(maxCameraDistance, max(minCameraDistance, camera.distance))
+        var offsetX = frame.offsetX
+        var offsetY = frame.offsetY
+
+        // Corners of the normalised box, before the placement offset is added.
+        var corners: [Vec3] = []
+        corners.reserveCapacity(8)
+        for x in [-halfW, halfW] {
+            for y in [0.0, 1.0] {
+                for z in [-halfD, halfD] {
+                    corners.append(Vec3(x * cosYaw + z * sinYaw, y, -x * sinYaw + z * cosYaw))
+                }
+            }
+        }
+
+        func rect(atDistance d: Double) -> Silhouette {
+            var cam = camera
+            cam.distance = d
+            let vp = viewProjection(cam, width: viewWidth, height: viewHeight)
+            var left = Double.greatestFiniteMagnitude
+            var right = -Double.greatestFiniteMagnitude
+            var top = Double.greatestFiniteMagnitude
+            var bottom = -Double.greatestFiniteMagnitude
+            for corner in corners {
+                let world = Vec3(corner.x * frame.sizeScale + offsetX,
+                                 corner.y * frame.sizeScale + offsetY,
+                                 corner.z * frame.sizeScale + frame.offsetZ)
+                let p = project(world, vp, width: viewWidth, height: viewHeight)
+                left = min(left, p.x / viewWidth)
+                right = max(right, p.x / viewWidth)
+                top = min(top, p.y / viewHeight)
+                bottom = max(bottom, p.y / viewHeight)
+            }
+            return Silhouette(x: left, y: top, width: right - left, height: bottom - top)
+        }
+
+        func visibleWidth(_ d: Double) -> Double { 2 * d * tanHalfFov * aspect }
+        func visibleHeight(_ d: Double) -> Double { 2 * d * tanHalfFov }
+
+        // Two rounds: fit, then recentre and re-anchor, then confirm the fit still holds after
+        // the placement moved the box slightly nearer or further from the camera.
+        for _ in 0..<2 {
+            var i = 0
+            while i < 10 {
+                let r = rect(atDistance: distance)
+                let need = max(r.width / maxWidthFraction, r.height / maxHeightFraction)
+                if abs(need - 1) <= fitTolerance { break }
+                distance = min(maxCameraDistance, max(minCameraDistance, distance * need))
+                i += 1
+            }
+            i = 0
+            while i < 4 {
+                let r = rect(atDistance: distance)
+                let delta = (0.5 - (r.x + r.width * 0.5)) * visibleWidth(distance)
+                if abs(delta) <= 1e-4 { break }
+                offsetX += delta
+                i += 1
+            }
+            i = 0
+            while i < 4 {
+                let r = rect(atDistance: distance)
+                let desired = min(max(centerYFraction, topMinFraction + r.height * 0.5),
+                                  bottomMaxFraction - r.height * 0.5)
+                let delta = (r.y + r.height * 0.5 - desired) * visibleHeight(distance)
+                if abs(delta) <= 1e-4 { break }
+                offsetY += delta
+                i += 1
+            }
+        }
+
+        let r = rect(atDistance: distance)
+        let fits = r.width <= maxWidthFraction + 1e-3 && r.height <= maxHeightFraction + 1e-3 &&
+            r.x >= -1e-3 && r.y >= -1e-3 && r.x + r.width <= 1 + 1e-3 && r.y + r.height <= 1 + 1e-3
+        var resolvedCamera = camera
+        resolvedCamera.distance = distance
+        var resolvedFrame = frame
+        resolvedFrame.offsetX = offsetX
+        resolvedFrame.offsetY = offsetY
+        return Framing(camera: resolvedCamera, frame: resolvedFrame,
+                       left: r.x, right: r.x + r.width, top: r.y, bottom: r.y + r.height,
+                       widthFraction: r.width, heightFraction: r.height, fits: fits)
+    }
+
+    public static func lookAt(eye: Vec3, center: Vec3) -> Mat4 {        var f = center - eye
         let fl = max(1e-9, f.length)
         f = Vec3(f.x / fl, f.y / fl, f.z / fl)
         // up = +Y, so s = normalize(cross(f, up)) = normalize((-fz, 0, fx))
