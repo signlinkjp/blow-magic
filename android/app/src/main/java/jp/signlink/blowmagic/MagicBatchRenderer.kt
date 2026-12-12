@@ -27,6 +27,7 @@ internal class MagicBatchRenderer private constructor():AutoCloseable {
     private var w=0
     private var h=0
     private var closed=false
+    private var frameCount=0
     private var pixels:ByteBuffer?=null
     private var rows:ByteBuffer?=null
     private var row=ByteArray(0)
@@ -96,7 +97,10 @@ internal class MagicBatchRenderer private constructor():AutoCloseable {
             val flipped=rows!!;flipped.clear()
             for(y in h-1 downTo 0){raw.position(y*w*4);raw.get(row);flipped.put(row)}
             flipped.flip()
-            Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply{copyPixelsFromBuffer(flipped)}
+            val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply{copyPixelsFromBuffer(flipped)}
+            frameCount++
+            if(frameCount==1 || frameCount%120==0)android.util.Log.i("MagicBatch","MAGIC_BATCH_FRAME backend=es3 n=$frameCount particles=${items.size} size=${w}x$h")
+            bitmap
         }catch(e:Exception){android.util.Log.e("MagicBatch","ES3 batch failed",e);null}
         finally{if(display!=EGL_NO_DISPLAY)restore(old)}
     }
