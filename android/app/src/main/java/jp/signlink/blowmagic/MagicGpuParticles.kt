@@ -41,6 +41,10 @@ float mfbm(float2 q){
 }
 // <<< MAGIC-HELPERS
 half4 main(float2 pos) {
+// No.024: the shared body expects the caller to hand it the normalised particle coordinate.
+// The Metal callers do that inside magicColor(); this caller never did, so `p` was undefined,
+// the RuntimeShader constructor threw and the GPU preview silently stayed dead code.
+float2 p=(pos-center)/max(radius,1.0);
 // >>> MAGIC-BODY
 // kind: 0 wind, 1 bubble, 2 fire, 3 ice, 4 water, 5 petals.
 float r=length(p);

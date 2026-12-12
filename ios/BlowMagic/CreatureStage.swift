@@ -59,7 +59,7 @@ final class CreatureStageUIView: UIView {
         sceneView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         sceneView.backgroundColor = .clear
         sceneView.isOpaque = false
-        sceneView.antialiasingMode = .multisampling2X
+        sceneView.antialiasingMode = .multisampling4X
         sceneView.preferredFramesPerSecond = 30
         sceneView.isPlaying = true
         sceneView.allowsCameraControl = false
@@ -184,6 +184,12 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     private var rawPower: Double = 0
     private var effectIndex = 1
     private let magicLight = SCNNode()
+    /// No.024: the rim light tints toward the effect colour while a cast is being drawn.
+    private let rimNode = SCNNode()
+    private static let magicRGB: [(Double,Double,Double)] = [
+        (0.72,0.92,1), (0.65,0.90,1), (1.00,0.43,0.09),
+        (0.35,0.75,1), (0.24,0.65,1), (1.00,0.48,0.70)
+    ]
     private var magicIntensity: Double = 0
     private static let magicColors: [UIColor] = [
         UIColor(red:0.72,green:0.92,blue:1,alpha:1), UIColor(red:0.65,green:0.9,blue:1,alpha:1),
@@ -461,35 +467,46 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
 
     private func addLighting() {
         scene.lightingEnvironment.contents = CreatureStageLighting.environmentImage()
-        scene.lightingEnvironment.intensity = 1.25
+        scene.lightingEnvironment.intensity = 1.35
         let key = SCNNode()
         let keyLight = SCNLight()
         keyLight.type = .directional
         keyLight.color = UIColor(red: 1.0, green: 0.955, blue: 0.90, alpha: 1)
-        keyLight.intensity = 1500
+        keyLight.intensity = 1750
         keyLight.castsShadow = false
         key.light = keyLight
         key.eulerAngles = SCNVector3(-0.75, -0.55, 0)
         scene.rootNode.addChildNode(key)
 
-        let rim = SCNNode()
         let rimLight = SCNLight()
         rimLight.type = .directional
         rimLight.color = UIColor(red: 0.55, green: 0.70, blue: 1.0, alpha: 1)
         rimLight.intensity = 700
-        rim.light = rimLight
-        rim.eulerAngles = SCNVector3(-0.25, 2.4, 0)
-        scene.rootNode.addChildNode(rim)
+        rimNode.light = rimLight
+        rimNode.eulerAngles = SCNVector3(-0.25, 2.4, 0)
+        scene.rootNode.addChildNode(rimNode)
+
+        // No.024: a warm bounce from below, so the belly and the underside of the jaw are not
+        // black holes against a real floor. Cheap (one more directional light, no shadow map).
+        let bounce = SCNNode()
+        let bounceLight = SCNLight()
+        bounceLight.type = .directional
+        bounceLight.color = UIColor(red: 0.92, green: 0.74, blue: 0.58, alpha: 1)
+        bounceLight.intensity = 260
+        bounceLight.castsShadow = false
+        bounce.light = bounceLight
+        bounce.eulerAngles = SCNVector3(0.85, 0.15, 0)
+        scene.rootNode.addChildNode(bounce)
 
         let ambient = SCNNode()
         let ambientLight = SCNLight()
         ambientLight.type = .ambient
         ambientLight.color = UIColor(red: 0.35, green: 0.42, blue: 0.55, alpha: 1)
-        ambientLight.intensity = 180
+        ambientLight.intensity = 190
         ambient.light = ambientLight
         scene.rootNode.addChildNode(ambient)
         let lamp = SCNLight(); lamp.type = .omni; lamp.intensity = 0
-        lamp.attenuationStartDistance = 0.05; lamp.attenuationEndDistance = 1.8
+        lamp.attenuationStartDistance = 0.02; lamp.attenuationEndDistance = 2.2
         lamp.castsShadow = false; magicLight.light = lamp
         scene.rootNode.addChildNode(magicLight)
     }
@@ -519,11 +536,11 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         camera.fieldOfView = CGFloat(cam.fovDegrees)
         camera.projectionDirection = .vertical
         camera.wantsHDR = true
-        camera.bloomIntensity = 0.35
-        camera.bloomThreshold = 0.8
-        camera.bloomBlurRadius = 10
+        camera.bloomIntensity = 0.55
+        camera.bloomThreshold = 0.72
+        camera.bloomBlurRadius = 12
         camera.wantsExposureAdaptation = false
-        camera.screenSpaceAmbientOcclusionIntensity = 0.5
+        camera.screenSpaceAmbientOcclusionIntensity = 0.6
         camera.zNear = cam.near
         camera.zFar = cam.far
         cameraNode.camera = camera
@@ -575,13 +592,24 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
             node.simdTransform = CreatureStageLighting.simd(pose.localMatrices[index])
         }
 
-        // A bounded, smoothly decaying light illuminates the actual model materials.
-        let targetIntensity = 650 * state.power * state.power
+        // A bounded, smoothly decaying light illuminates the actual model materials. No.024 raises
+        // the cast response from power^2 to power^1.5, so a half breath already lights the mouth.
+        let targetIntensity = 760 * pow(state.power, 1.5)
         let blend = 1 - exp(-min(0.05,max(0,dt))*10)
         magicIntensity += (targetIntensity-magicIntensity)*blend
         if magicIntensity < 0.5 { magicIntensity = 0 }
         magicLight.light?.intensity = CGFloat(magicIntensity)
         magicLight.light?.color = Self.magicColors[activeEffect]
+        // No.024: the rim light picks up the effect colour and brightens as the cast builds, so
+        // the creature is reflected in its own magic instead of only being lit from the front.
+        if let rim = rimNode.light {
+            let base=(0.55,0.70,1.0), tint=Self.magicRGB[activeEffect]
+            let mix=min(0.60, 0.60*state.power)
+            rim.color = UIColor(red: CGFloat(base.0+(tint.0-base.0)*mix),
+                                green: CGFloat(base.1+(tint.1-base.1)*mix),
+                                blue: CGFloat(base.2+(tint.2-base.2)*mix), alpha: 1)
+            rim.intensity = CGFloat(700+900*state.power)
+        }
         let socket = pose.mouthWorld
         magicLight.position = SCNVector3(Float(socket.x),Float(socket.y)+0.06,Float(socket.z)+0.12)
         lock.lock()
@@ -635,15 +663,44 @@ enum CreatureStageLighting {
     }
 
     static func environmentImage() -> UIImage {
-        let size = CGSize(width: 128, height: 64)
+        // No.024: a 256x128 equirect instead of a three-band strip. A visible horizon, a warm sun
+        // and a cool bounce from the floor give the PBR materials something to reflect, which is
+        // what separates a lit model from a flat one on a phone screen.
+        let size = CGSize(width: 256, height: 128)
         return UIGraphicsImageRenderer(size: size).image { context in
-            let colors = [UIColor(red: 0.30, green: 0.40, blue: 0.58, alpha: 1).cgColor,
-                          UIColor(red: 0.05, green: 0.06, blue: 0.08, alpha: 1).cgColor,
-                          UIColor(red: 0.20, green: 0.18, blue: 0.15, alpha: 1).cgColor]
-            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 0.55, 1])!
-            context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
-            context.cgContext.setFillColor(UIColor(red: 1.0, green: 0.92, blue: 0.80, alpha: 0.85).cgColor)
-            context.cgContext.fillEllipse(in: CGRect(x: 76, y: 8, width: 28, height: 18))
+            let cg = context.cgContext
+            let colors = [UIColor(red: 0.16, green: 0.27, blue: 0.52, alpha: 1).cgColor,
+                          UIColor(red: 0.44, green: 0.52, blue: 0.66, alpha: 1).cgColor,
+                          UIColor(red: 0.72, green: 0.66, blue: 0.58, alpha: 1).cgColor,
+                          UIColor(red: 0.22, green: 0.19, blue: 0.17, alpha: 1).cgColor,
+                          UIColor(red: 0.08, green: 0.07, blue: 0.07, alpha: 1).cgColor]
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray,
+                                         locations: [0, 0.34, 0.52, 0.56, 1]) {
+                cg.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
+            }
+            // Sun: a hot disc with two soft haloes, placed above the horizon.
+            let sun = CGPoint(x: size.width*0.72, y: size.height*0.20)
+            if let halo = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                     colors: [UIColor(red: 1.0, green: 0.93, blue: 0.78, alpha: 0.95).cgColor,
+                                              UIColor(red: 1.0, green: 0.86, blue: 0.62, alpha: 0.35).cgColor,
+                                              UIColor(red: 1.0, green: 0.80, blue: 0.55, alpha: 0).cgColor] as CFArray,
+                                     locations: [0, 0.30, 1]) {
+                cg.drawRadialGradient(halo, startCenter: sun, startRadius: 0, endCenter: sun, endRadius: 34, options: [])
+            }
+            if let disc = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                     colors: [UIColor(white: 1, alpha: 1).cgColor,
+                                              UIColor(red: 1, green: 0.95, blue: 0.84, alpha: 0).cgColor] as CFArray,
+                                     locations: [0, 1]) {
+                cg.drawRadialGradient(disc, startCenter: sun, startRadius: 0, endCenter: sun, endRadius: 12, options: [])
+            }
+            // Cool sky patch opposite the sun, so the rim side has something to pick up.
+            let sky = CGPoint(x: size.width*0.16, y: size.height*0.10)
+            if let fill = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                     colors: [UIColor(red: 0.55, green: 0.72, blue: 1, alpha: 0.35).cgColor,
+                                              UIColor(red: 0.55, green: 0.72, blue: 1, alpha: 0).cgColor] as CFArray,
+                                     locations: [0, 1]) {
+                cg.drawRadialGradient(fill, startCenter: sky, startRadius: 0, endCenter: sky, endRadius: 46, options: [])
+            }
         }
     }
 

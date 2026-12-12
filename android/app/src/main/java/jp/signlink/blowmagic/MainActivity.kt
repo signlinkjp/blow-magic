@@ -406,6 +406,7 @@ private class MagicView(context:android.content.Context):View(context){
     private val trianglePath=Path()
     private var mouth:PointF?=null; private var mouthTime=0L; private var last=0L
     private var afterglow=0f; private var lastShot=-10.0
+    private var castX=0f; private var castY=0f; private var castActive=false
     private data class Particle(val kind:Int,var x:Float,var y:Float,var vx:Float,var vy:Float,val radius:Float,var age:Float,val ttl:Float,val spin:Float,val flight:Float?=null,val seed:Float=0f)
     private val items=mutableListOf<Particle>()
     private val rng=kotlin.random.Random.Default
@@ -438,6 +439,8 @@ private class MagicView(context:android.content.Context):View(context){
         if(advance && custom3D && projectedMouth!=null && power<=.025f && canEditCustom?.invoke()==true){anchorPaint.strokeWidth=2*d;c.drawCircle(sx,sy,8*d,anchorPaint)}
         customRect()?.let{r->customImage?.let{img->c.drawBitmap(img,null,RectF(r[0].toFloat(),r[1].toFloat(),(r[0]+r[2]).toFloat(),(r[1]+r[3]).toFloat()),batchPaint)};CustomImageLayout.anchor(r,customU,customV)?.let{p->sx=p[0].toFloat();sy=p[1].toFloat()}}
         if(advance && power<=.025f)emissionCarry=0.0
+        castActive = advance && power>.025f && (!custom3D || projectedMouth!=null)
+        if(castActive){ castX=sx; castY=sy }
         if(advance && power>.025f && (!custom3D || projectedMouth!=null)){val spread=when(effect){0->145f;1->110f;2->75f;3->95f;4->70f;else->145f}; val speed=when(effect){0->245f;1->100f;2->260f;3->205f;4->235f;else->125f}
             val budget=MagicMath.timedSpawn(power,items.size,dt.toDouble(),emissionCarry);emissionCarry=budget.carry
             repeat(budget.count){val flight=if(front||customImage!=null||custom3D)null else .34f; val vx=flight?.let{MagicMath.flightVelocity(sx,tx+rand(-12f,12f)*d,it)} ?: rand(-spread,spread)*power*d;val vy=flight?.let{MagicMath.flightVelocity(sy,ty+rand(-12f,12f)*d,it)} ?: -(speed+rand(0f,100f))*max(.35f,power)*d;val rr=if(effect==2)rand(7f,15f)*(.6f+power) else if(effect==1)rand(7f,19f)*(.7f+power) else rand(6f,17f)*(.65f+power)
@@ -461,7 +464,24 @@ private class MagicView(context:android.content.Context):View(context){
             batchFrame?.let{c.drawBitmap(it,null,Rect(0,0,width,height),batchPaint);return}
         }
         if(advance && !batchRequested && gpuPreviewRequested && c.isHardwareAccelerated && android.os.Build.VERSION.SDK_INT>=33 && !gpuAttempted){gpuAttempted=true;gpuParticles=MagicGpuParticles.create()}
+        // No.024: light spill. An additive glow under every particle, so the cast lights the
+        // camera image instead of sitting on it. One cached bitmap per particle.
+        if(!batchRequested && items.isNotEmpty()){
+            val prevXfer=paint.xfermode
+            paint.xfermode=PorterDuffXfermode(PorterDuff.Mode.ADD)
+            paint.style=Paint.Style.FILL; paint.shader=null
+            for(p in items){
+                val f=p.age/p.ttl; val a=(1f-f).coerceIn(0f,1f)
+                val gr=p.radius*(if(p.kind==2) 2.0f+f*2.1f else 1.5f+f*1.5f)
+                if(p.x<-gr||p.x>width+gr||p.y<-gr||p.y>height+gr)continue
+                paint.alpha=((a*a*(if(p.kind==2) .44f else .30f))*255).toInt().coerceIn(0,255)
+                c.drawBitmap(MagicSprites.glow(p.kind),null,RectF(p.x-gr,p.y-gr,p.x+gr,p.y+gr),paint)
+            }
+            paint.alpha=255
+            paint.xfermode=prevXfer
+        }
         for(p in items){val f=p.age/p.ttl; val a=((1-f)*255).toInt().coerceIn(0,255); val x=p.x; val y=p.y; paint.shader=null; paint.style=Paint.Style.FILL; paint.alpha=255
+            if(p.kind!=2){ val cr=p.radius*1.6f; if(p.x<-cr||p.x>width+cr||p.y<-cr||p.y>height+cr)continue }
             if(advance && !batchRequested && gpuPreviewRequested && c.isHardwareAccelerated && allowHighRate?.invoke()==true && android.os.Build.VERSION.SDK_INT>=33 && !powerManager.isPowerSaveMode && powerManager.currentThermalStatus<android.os.PowerManager.THERMAL_STATUS_MODERATE){
                 val gpu=gpuParticles
                 if(gpu!=null){
@@ -482,28 +502,30 @@ private class MagicView(context:android.content.Context):View(context){
                     c.drawArc(bx-r*.84f,by-r*.84f,bx+r*.84f,by+r*.84f,105f,100f,false,paint);paint.shader=null;paint.style=Paint.Style.FILL
                     if(f>.86f){val pr=r*(1+(f-.86f)*6);paint.style=Paint.Style.STROKE;paint.color=Color.argb(((1-f)/.14f*.7f*255).toInt().coerceIn(0,255),120,235,255);paint.strokeWidth=1.2f*d;c.drawCircle(bx,by,pr,paint);paint.style=Paint.Style.FILL}
                 }
-                2->{ // No.023-F 炎: 外殻・本体・白熱芯の3層＋揺らぐ側面ローブ・舌・残り火・煤
-                    val r=p.radius*(1+f*1.75f); val rise=r*max(0f,f-.35f)*.9f; val sway=sin(p.age*9+p.seed)*r*.26f
-                    paint.style=Paint.Style.FILL
-                    paint.shader=RadialGradient(x+sway*.5f,y-r*.15f,r*1.30f,intArrayOf(Color.argb((a*.18f).toInt(),255,140,40),Color.argb((a*.34f).toInt(),255,120,20),Color.argb((a*.14f).toInt(),220,40,0),Color.TRANSPARENT),floatArrayOf(0f,.45f,.78f,1f),Shader.TileMode.CLAMP); c.drawOval(x-r*1.05f+sway*.6f,y-r*1.30f-rise,x+r*1.05f+sway*.6f,y+r*1.25f,paint); paint.shader=null
-                    paint.shader=RadialGradient(x+sway,y-r*.05f,r*1.05f,intArrayOf(Color.argb((a*.90f).toInt(),255,240,120),Color.argb((a*.70f).toInt(),255,140,25),Color.argb((a*.18f).toInt(),220,40,0),Color.TRANSPARENT),floatArrayOf(0f,.42f,.75f,1f),Shader.TileMode.CLAMP); c.drawOval(x-r*.78f+sway*.8f,y-r*1.05f-rise*.5f,x+r*.78f+sway*.8f,y+r*1.00f+rise*.5f,paint); paint.shader=null
-                    paint.shader=RadialGradient(x+sway*.4f,y-r*.05f,r*.62f,intArrayOf(Color.argb((a*.97f).toInt(),255,255,255),Color.argb((a*.72f).toInt(),255,245,140),Color.TRANSPARENT),null,Shader.TileMode.CLAMP); c.drawOval(x-r*.34f+sway*.4f,y-r*.50f,x+r*.34f+sway*.4f,y+r*.48f,paint); paint.shader=null
-                    for(lobe in arrayOf(floatArrayOf(-.62f,.55f,.50f),floatArrayOf(.58f,.48f,.40f))){
-                        val lr=r*lobe[1]*(.9f+.2f*abs(sin(p.age*7+p.seed+lobe[0]*3)))
-                        val lx=x+lobe[0]*r+sway*.5f
-                        paint.shader=RadialGradient(lx,y-lr*.25f,lr,intArrayOf(Color.argb((a*lobe[2]*.85f).toInt().coerceIn(0,255),255,130,25),Color.argb((a*lobe[2]*.25f).toInt().coerceIn(0,255),220,40,0),Color.TRANSPARENT),null,Shader.TileMode.CLAMP)
-                        c.drawOval(lx-lr,y-lr*1.20f-rise*.4f,lx+lr,y+lr*.95f-rise*.4f,paint); paint.shader=null
+                2->{ // No.024 炎: 事前生成した火炎スプライトを加算合成し、重なりを1本の火柱にする
+                    val r=p.radius*(1+f*1.0f); val rise=r*max(0f,f-.30f)*.85f; val sway=sin(p.age*9+p.seed)*r*.30f
+                    val av=(1f-f).coerceIn(0f,1f)
+                    val prev=paint.xfermode
+                    paint.xfermode=PorterDuffXfermode(PorterDuff.Mode.ADD)
+                    paint.style=Paint.Style.FILL; paint.shader=null
+                    paint.alpha=((av.pow(2.6f)*.86f+.06f*av)*255).toInt().coerceIn(0,255)
+                    val w=r*2.45f; val h=r*3.10f; val px=x+sway*.7f; val py=y-rise
+                    c.save(); c.rotate(p.spin+p.age*(if(p.vx>=0) 2.1f else -2.1f),px,py)
+                    c.drawBitmap(MagicSprites.puff(p.seed),null,RectF(px-w/2f,py-h*.60f,px+w/2f,py+h*.40f),paint)
+                    c.restore()
+                    if((p.seed%1f)>.55f){
+                        val er=p.radius*(.09f+.06f*abs(sin(p.age*7+p.seed)))+.5f*d
+                        paint.color=Color.argb((av*.92f*255).toInt().coerceIn(0,255),255,230,148)
+                        c.drawCircle(x+sin(p.age*11+p.seed)*r*.8f,y-r*(1f+.9f*f)-rise,er,paint)
                     }
-                    for(k in 0..1){
-                        val kd=k.toFloat(); val drift=sin(p.age*13+p.seed+kd*2)*r*.30f
-                        val tipX=x+sway*(1.2f+kd*.5f)+drift; val tipY=y-r*(1.55f+kd*.35f)-rise*.6f
-                        trianglePath.rewind();trianglePath.moveTo(x-r*.40f+kd*r*.14f,y+r*.45f);trianglePath.quadTo(x-r*(.75f-kd*.2f)+sway,y-r*.55f,tipX,tipY);trianglePath.quadTo(x+r*(.70f-kd*.1f)+sway,y-r*.60f,x+r*.34f-kd*r*.10f,y+r*.45f);trianglePath.close()
-                        paint.shader=LinearGradient(x,tipY,x,y+r*.4f,intArrayOf(Color.argb((a*.08f).toInt(),220,40,0),Color.argb((a*.40f).toInt(),255,140,25),Color.argb((a*(.76f-kd*.20f)).toInt().coerceIn(0,255),255,242,110),Color.argb((a*(.52f-kd*.15f)).toInt().coerceIn(0,255),255,255,255)),null,Shader.TileMode.CLAMP)
-                        c.drawPath(trianglePath,paint);paint.shader=null
+                    paint.alpha=255; paint.xfermode=prev
+                    if(f>.42f){
+                        val sr=p.radius*(1.5f+f*1.8f)
+                        paint.xfermode=null; paint.shader=null
+                        paint.alpha=(((f-.42f)/.58f*(1f-f)*.5f)*255).toInt().coerceIn(0,255)
+                        c.drawBitmap(MagicSprites.smoke,null,RectF(x+sway*1.6f-sr,y-rise-sr*1.2f,x+sway*1.6f+sr,y-rise+sr*.8f),paint)
+                        paint.alpha=255
                     }
-                    if((p.seed%1f)>.45f){val er=p.radius*.10f+.6f*d;paint.color=Color.argb((a*(.55f+.45f*sin(p.age*40+p.seed))).toInt().coerceIn(0,255),255,235,158);c.drawCircle(x+sin(p.age*17+p.seed)*r*.7f,y-r*(.9f+cos(p.age*11+p.seed)*.7f)-rise,er,paint)}
-                    if(f>.40f){val sr=p.radius*(1.5f+f*1.6f);val sa=((f-.40f)/.60f*(1-f)*.55f*255).toInt().coerceIn(0,255)
-                        paint.shader=RadialGradient(x,y-sr*.35f,sr,intArrayOf(Color.argb(sa,108,108,112),Color.TRANSPARENT),null,Shader.TileMode.CLAMP);c.drawOval(x-sr+sway*1.6f,y-sr*1.35f-rise,x+sr+sway*1.6f,y+sr*.65f-rise,paint);paint.shader=null}
                 }
                 0->{val r=p.radius*(.9f+f*.9f);val ph=p.age*9+p.seed;for(k in 0..2){val off=k*r*.42f;val path=effectPath;path.rewind();path.moveTo(x-r*2.2f+off,y+r-off*.8f);path.quadTo(x+sin(ph+k)*r*.6f,y-r*1.5f+off,x+r*2.2f+off,y-r+off*.8f);paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.color=Color.argb((a*.18f).toInt(),120,225,255);paint.strokeWidth=r*.42f;c.drawPath(path,paint);paint.color=Color.argb((a*.85f).toInt(),255,255,255);paint.strokeWidth=max(1f,r*.10f);c.drawPath(path,paint);if(k==1){paint.color=Color.argb((a*.30f).toInt(),255,255,255);paint.strokeWidth=max(.8f,r*.055f);paint.pathEffect=DashPathEffect(floatArrayOf(r*.32f,r*.2f),0f);c.drawPath(path,paint);paint.pathEffect=null}};paint.style=Paint.Style.FILL}
                 4->{val r=p.radius*(.7f+f*.7f);paint.shader=RadialGradient(x-r*.2f,y-r*.35f,r*1.4f,intArrayOf(Color.argb(a,255,255,255),Color.argb((a*.8f).toInt(),30,210,255),Color.argb((a*.25f).toInt(),0,80,255)),null,Shader.TileMode.CLAMP);trianglePath.rewind();trianglePath.moveTo(x,y-r);trianglePath.quadTo(x-r*1.15f,y+r*.7f,x,y+r);trianglePath.quadTo(x+r*1.15f,y+r*.7f,x,y-r);trianglePath.close();c.drawPath(trianglePath,paint);paint.shader=null}
@@ -519,6 +541,26 @@ private class MagicView(context:android.content.Context):View(context){
                 }
                 else->Unit
             }
+        }
+        // No.024: the cast is anchored where it leaves the creature: a three-puff ignition cone
+        // for fire, a bright orb for the other five, so the plume never floats free of the mouth.
+        if(castActive && power>.05f){
+            val prevXfer=paint.xfermode
+            paint.xfermode=PorterDuffXfermode(PorterDuff.Mode.ADD)
+            paint.shader=null; paint.style=Paint.Style.FILL
+            val s=min(width,height)*.042f*(.55f+.85f*power)
+            if(effect==2){
+                for(k in 0..2){
+                    val kd=k.toFloat()
+                    paint.alpha=((.92f-.24f*kd)*255).toInt().coerceIn(0,255)
+                    val w=s*(1f+.5f*kd); val h=s*(1.55f+.75f*kd)
+                    c.drawBitmap(MagicSprites.puff(3.1f),null,
+                        RectF(castX-w/2f,castY-h*.52f-kd*s*.42f,castX+w/2f,castY+h*.48f-kd*s*.42f),paint)
+                }
+            }
+            paint.alpha=127
+            c.drawBitmap(MagicSprites.glow(effect),null,RectF(castX-s*1.7f,castY-s*1.7f,castX+s*1.7f,castY+s*1.7f),paint)
+            paint.alpha=255; paint.xfermode=prevXfer
         }
     }
 }

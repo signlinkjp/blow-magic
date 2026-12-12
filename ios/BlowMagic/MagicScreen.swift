@@ -88,7 +88,7 @@ struct MagicScreen: View {
                         capture.stop { showAR = true; arOpening = false }
                     }.disabled(capture.media.busy || arOpening).accessibilityLabel(tr("AR空間配置（試作）"))
                     Button { guard !capture.media.busy else{return}; touch=false;autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
-                }.padding(12).background(.black.opacity(0.70),in:RoundedRectangle(cornerRadius:18)) }
+                }.padding(12).glassPanel(18) }
                 if displayMode == 0 && !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
                 Spacer()
                 HStack {
@@ -108,7 +108,7 @@ struct MagicScreen: View {
                     VStack(spacing:6) {
                         HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR,held:$touch)
                         MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
-                    }.padding(10).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
+                    }.padding(10).glassPanel(16)
                 }
                 if displayMode == 2 && capture.media.recording {
                     Button(tr("録画停止")) { capture.media.stop() }.buttonStyle(.borderedProminent)
@@ -151,12 +151,13 @@ struct MagicScreen: View {
                     }.font(.caption)
                     #endif
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Magic.allCases,id:\.self) { m in
-                        Button { capture.sfx.ui("ui_tap");effect=m } label: { Text(tr(m.rawValue)).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(effect==m ? Color.teal : Color.white.opacity(0.14),in:RoundedRectangle(cornerRadius:12)) }
-                    }}
+                        let chosen = effect == m
+                        Button { capture.sfx.ui("ui_tap");effect=m } label: { Text(tr(m.rawValue)).font(.subheadline.weight(chosen ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(chosen ? AnyShapeStyle(m.accent.opacity(0.85)) : AnyShapeStyle(Color.white.opacity(0.10)),in:RoundedRectangle(cornerRadius:12,style:.continuous)).overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(chosen ? Color.white.opacity(0.55) : Color.white.opacity(0.12),lineWidth:1)).shadow(color:chosen ? m.accent.opacity(0.55) : .clear,radius:8) }
+                    }}.animation(.easeOut(duration:0.16),value:effect)
                     HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR && !arOpening,held:$touch)
                     MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
                     if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
-                }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*0.58).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:20))
+                }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*0.58).fixedSize(horizontal:false,vertical:true).glassPanel(22)
                 }
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
@@ -248,6 +249,8 @@ struct MagicParticles: View {
     }
     @State private var afterglow: Double = 0
     @State private var lastShot: Double = -10
+    /// No.024: where the current cast is emitted, so the flame can be anchored to its source.
+    @State private var castOrigin: CGPoint?
     struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var vy: CGFloat; let radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0 }
     func step(_ now: Date, size: CGSize) {
         guard phase == .active else { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow = 0; return }
@@ -281,6 +284,8 @@ struct MagicParticles: View {
         }
         if custom3D {guard let mouth=stage.mouthPoint() else{return};start=mouth}
         if let r=customRect(size) {start=CGPoint(x:r.minX+r.width*customAnchor.x,y:r.minY+r.height*customAnchor.y)}
+        // No.024: the ignition point of this frame, drawn back as the anchored flame root.
+        castOrigin = power > 0.025 ? start : nil
         let strength=CGFloat(power)
         var carry = emissionCarry
         let count = MagicMath.timedSpawn(power:power,live:particles.count,dt:dt,carry:&carry)
@@ -319,9 +324,25 @@ struct MagicParticles: View {
                         if let p {ctx.stroke(Path(ellipseIn:CGRect(x:p.x-8,y:p.y-8,width:16,height:16)),with:.color(.white),lineWidth:1.5)}
                     }
                     if let batch {ctx.draw(Image(uiImage:batch),in:CGRect(origin:.zero,size:size));return}
+                    // No.024: light spill. Every particle lays down an additive glow before the
+                    // bodies, so a cast lights the camera image and the creature instead of
+                    // sitting on top of them as flat stickers. One cached quad per particle.
+                    var glow=ctx
+                    glow.blendMode = .plusLighter
+                    for p in particles {
+                        guard let image=MagicSprites.glow(p.kind) else { break }
+                        let f=p.age/p.ttl, a=max(0,1-f)
+                        let gr=p.radius*(p.kind == .fire ? CGFloat(2.0+f*2.1) : CGFloat(1.5+f*1.5))
+                        let gx=p.x, gy=p.y
+                        if gx < -gr || gx > size.width + gr || gy < -gr || gy > size.height + gr { continue }
+                        glow.opacity = a*a*(p.kind == .fire ? 0.44 : 0.30)
+                        glow.draw(Image(decorative:image,scale:1),in:CGRect(x:gx-gr,y:gy-gr,width:gr*2,height:gr*2))
+                    }
                     for p in particles {
                         let f=p.age/p.ttl, a=max(0,1-f), r=p.radius*(p.kind == .fire ? CGFloat(1+f*1.6) : CGFloat(0.7+f*0.7))
                         let x=p.x, y=p.y, center=CGPoint(x:x,y:y), rect=CGRect(x:x-r,y:y-r,width:r*2,height:r*2)
+                        // No.024: cull before any drawing work; the margin covers the sprite.
+                        if rect.maxX < -r*2 || rect.minX > size.width + r*2 || rect.maxY < -r*2.5 || rect.minY > size.height + r*2.5 { continue }
                         if #available(iOS 17.0, *), gpuPreview {
                             let extent=max(2,r*1.55)
                             let bounds=CGRect(x:x-extent,y:y-extent,width:extent*2,height:extent*2)
@@ -333,45 +354,37 @@ struct MagicParticles: View {
                         let circle=Path(ellipseIn:rect)
                         switch p.kind {
                         case .fire:
-                            // No.023-F: volumetric flame. A deep-orange shell, an amber body and a
-                            // white-hot base overlap with drifting side lobes, so a cluster of puffs
-                            // reads as one turbulent mass instead of flat tongues.
-                            let flare=CGFloat(1+f*1.75)
+                            // No.024: the flame is a noise-torn sprite drawn additively. Overlapping
+                            // puffs accumulate light, so a cast reads as one turbulent plume with a
+                            // white-hot core and a torn tip instead of a stack of orange ellipses.
+                            // One textured quad replaces seven per-particle gradient fills.
+                            let flare=CGFloat(1+f*1.0)
                             let r=p.radius*flare
-                            let rise=r*CGFloat(max(0,f-0.35))*0.9
-                            let sway=CGFloat(sin(p.age*9+p.seed))*r*0.26
-                            let outer=CGRect(x:x-r*1.05+sway*0.6,y:y-r*1.30-rise,width:r*2.1,height:r*2.55+rise)
-                            ctx.fill(Path(ellipseIn:outer),with:.radialGradient(Gradient(colors:[.orange.opacity(a*0.18),.orange.opacity(a*0.34),.red.opacity(a*0.14),.clear]),center:CGPoint(x:x+sway*0.5,y:y-r*0.15),startRadius:r*0.10,endRadius:r*1.30))
-                            let bodyRect=CGRect(x:x-r*0.78+sway*0.8,y:y-r*1.05-rise*0.5,width:r*1.56,height:r*2.05+rise*0.5)
-                            ctx.fill(Path(ellipseIn:bodyRect),with:.radialGradient(Gradient(colors:[.yellow.opacity(a*0.90),.orange.opacity(a*0.70),.red.opacity(a*0.18),.clear]),center:CGPoint(x:x+sway,y:y-r*0.05),startRadius:0,endRadius:r*1.05))
-                            let core=CGRect(x:x-r*0.34+sway*0.4,y:y-r*0.50,width:r*0.68,height:r*0.98)
-                            ctx.fill(Path(ellipseIn:core),with:.radialGradient(Gradient(colors:[.white.opacity(a*0.97),.yellow.opacity(a*0.72),.clear]),center:CGPoint(x:x+sway*0.4,y:y-r*0.05),startRadius:0,endRadius:r*0.62))
-                            let lobes:[(Double,Double,Double)] = [(-0.62,0.55,0.50),(0.58,0.48,0.40)]
-                            for lobe in lobes {
-                                let lr=r*CGFloat(lobe.1)*(0.9+0.2*abs(sin(p.age*7+p.seed+lobe.0*3)))
-                                let lx=x+CGFloat(lobe.0)*r+sway*0.5
-                                ctx.fill(Path(ellipseIn:CGRect(x:lx-lr,y:y-lr*1.20-rise*0.4,width:lr*2,height:lr*2.15)),with:.radialGradient(Gradient(colors:[.orange.opacity(a*lobe.2*0.85),.red.opacity(a*lobe.2*0.25),.clear]),center:CGPoint(x:lx,y:y-lr*0.25),startRadius:0,endRadius:lr))
+                            let rise=r*CGFloat(max(0,f-0.30))*0.85
+                            let sway=CGFloat(sin(p.age*9+p.seed))*r*0.30
+                            if let puff=MagicSprites.firePuff(p.seed) {
+                                var layer=ctx
+                                layer.blendMode = .plusLighter
+                                layer.opacity = pow(a,2.6)*0.86+0.06*a
+                                layer.translateBy(x:x+sway*0.7,y:y-rise)
+                                layer.rotate(by:.radians(p.spin+p.age*(p.vx >= 0 ? 2.1 : -2.1)))
+                                let w=r*2.45, h=r*3.10
+                                layer.draw(Image(decorative:puff,scale:1),in:CGRect(x:-w/2,y:-h*0.60,width:w,height:h))
                             }
-                            for k in 0..<2 {
-                                let kd=CGFloat(k)
-                                let tipX=x+sway*(1.2+kd*0.5)+CGFloat(sin(p.age*13+p.seed+Double(kd)*2))*r*0.30
-                                let tipY=y-r*(1.55+kd*0.35)-rise*0.6
-                                var tongue=Path()
-                                tongue.move(to:CGPoint(x:x-r*0.40+kd*r*0.14,y:y+r*0.45))
-                                tongue.addQuadCurve(to:CGPoint(x:tipX,y:tipY),control:CGPoint(x:x-r*(0.75-kd*0.2)+sway,y:y-r*0.55))
-                                tongue.addQuadCurve(to:CGPoint(x:x+r*0.34-kd*r*0.10,y:y+r*0.45),control:CGPoint(x:x+r*(0.70-kd*0.1)+sway,y:y-r*0.60))
-                                tongue.closeSubpath()
-                                ctx.fill(tongue,with:.linearGradient(Gradient(colors:[.red.opacity(a*0.08),.orange.opacity(a*0.40),.yellow.opacity(a*(0.76-kd*0.20)),.white.opacity(a*(0.52-kd*0.15))]),startPoint:CGPoint(x:x,y:y-r*(1.6+kd*0.3)),endPoint:CGPoint(x:x,y:y+r*0.4)))
+                            if p.seed.truncatingRemainder(dividingBy:1) > 0.55 {
+                                let er=p.radius*CGFloat(0.09+0.06*abs(sin(p.age*7+p.seed)))+0.5
+                                let ex=x+CGFloat(sin(p.age*11+p.seed))*r*0.8
+                                let ey=y-r*CGFloat(1.0+0.9*f)-rise
+                                var ember=ctx
+                                ember.blendMode = .plusLighter
+                                ember.fill(Path(ellipseIn:CGRect(x:ex-er,y:ey-er,width:er*2,height:er*2)),with:.color(Color(red:1,green:0.90,blue:0.58).opacity(a*0.92)))
                             }
-                            if p.seed.truncatingRemainder(dividingBy:1) > 0.45 {
-                                let er=p.radius*0.10+0.6
-                                let ex=x+CGFloat(sin(p.age*17+p.seed))*r*0.7
-                                let ey=y-r*(0.9+CGFloat(cos(p.age*11+p.seed))*0.7)-rise
-                                ctx.fill(Path(ellipseIn:CGRect(x:ex-er,y:ey-er,width:er*2,height:er*2)),with:.color(Color(red:1,green:0.92,blue:0.62).opacity(a*(0.55+0.45*sin(p.age*40+p.seed)))))
-                            }
-                            if f > 0.40 {
-                                let smokeR=p.radius*CGFloat(1.5+f*1.6), sa=(f-0.40)/0.60*(1-f)*0.55
-                                ctx.fill(Path(ellipseIn:CGRect(x:x-smokeR+sway*1.6,y:y-smokeR*1.35-rise,width:smokeR*2,height:smokeR*2)),with:.radialGradient(Gradient(colors:[Color(white:0.42).opacity(sa),.clear]),center:CGPoint(x:x,y:y-smokeR*0.35),startRadius:0,endRadius:smokeR))
+                            if f > 0.42, let smoke=MagicSprites.smoke {
+                                let smokeR=p.radius*CGFloat(1.5+f*1.8)
+                                var layer=ctx
+                                layer.opacity = (f-0.42)/0.58*(1-f)*0.5
+                                layer.translateBy(x:x+sway*1.6,y:y-rise)
+                                layer.draw(Image(decorative:smoke,scale:1),in:CGRect(x:-smokeR,y:-smokeR*1.2,width:smokeR*2,height:smokeR*2))
                             }
                         case .bubble:
                             let wobble=CGFloat(sin(p.age*7+p.seed))*p.radius*0.12
@@ -442,6 +455,26 @@ struct MagicParticles: View {
                             local.stroke(vein,with:.color(.white.opacity(a*0.35)),lineWidth:max(0.5,r*0.045))
                         }
                     }
+                    // No.024: the cast is anchored where it leaves the creature. A short ignition
+                    // cone (three puffs along the exit direction for fire, a bright orb for the
+                    // other five) keeps the plume connected to the mouth at every breath level.
+                    if power > 0.05, let origin=castOrigin {
+                        var layer=ctx
+                        layer.blendMode = .plusLighter
+                        let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))
+                        if effect == .fire, let puff=MagicSprites.firePuff(3.1) {
+                            for k in 0..<3 {
+                                let kd=CGFloat(k)
+                                layer.opacity = 0.92-0.24*Double(kd)
+                                let w=s*(1.0+0.5*kd), h=s*(1.55+0.75*kd)
+                                layer.draw(Image(decorative:puff,scale:1),in:CGRect(x:origin.x-w/2,y:origin.y-h*0.52-kd*s*0.42,width:w,height:h))
+                            }
+                        }
+                        if let image=MagicSprites.glow(effect) {
+                            layer.opacity = 0.5
+                            layer.draw(Image(decorative:image,scale:1),in:CGRect(x:origin.x-s*1.7,y:origin.y-s*1.7,width:s*3.4,height:s*3.4))
+                        }
+                    }
     }
     var body: some View {
         GeometryReader { geo in
@@ -477,6 +510,39 @@ struct MagicParticles: View {
 }
 
 
+// No.024: one panel finish for the live HUD — a blurred material with a hairline highlight, so
+// the controls sit on the camera image instead of on flat black rectangles.
+struct GlassPanel: ViewModifier {
+    var radius: CGFloat = 20
+    func body(content: Content) -> some View {
+        content
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .stroke(LinearGradient(colors: [Color.white.opacity(0.30), Color.white.opacity(0.06)],
+                                      startPoint: .top, endPoint: .bottom), lineWidth: 1))
+            .shadow(color: .black.opacity(0.38), radius: 18, y: 8)
+    }
+}
+
+extension View {
+    func glassPanel(_ radius: CGFloat = 20) -> some View { modifier(GlassPanel(radius: radius)) }
+}
+
+extension Magic {
+    /// The colour a cast of this magic puts on screen; the HUD uses it for the selected tile and
+    /// its shadow, so the control matches what the breath actually draws.
+    var accent: Color {
+        switch self {
+        case .wind: return .cyan
+        case .bubble: return .mint
+        case .fire: return .orange
+        case .ice: return .blue
+        case .water: return .teal
+        case .petals: return .pink
+        }
+    }
+}
+
 // GestureState resets on cancel as well as normal release; no persistent latch.
 struct HoldCastButton:View {
     let label:String
@@ -485,12 +551,156 @@ struct HoldCastButton:View {
     @GestureState private var pressing=false
     var body:some View{
         Text(label).font(.headline).multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:48)
-            .background(enabled ? (held ? Color.orange:Color.indigo):Color.gray,in:RoundedRectangle(cornerRadius:14))
+            .background(LinearGradient(colors: enabled ? (held ? [Color.orange, Color.red] : [Color.indigo, Color.purple]) : [Color.gray.opacity(0.55), Color.gray.opacity(0.35)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(held ? 0.55 : 0.22), lineWidth: 1))
+            .shadow(color: (held ? Color.orange : Color.indigo).opacity(held ? 0.55 : 0.30), radius: held ? 18 : 8, y: held ? 6 : 3)
+            .scaleEffect(held ? 1.015 : 1)
+            .animation(.easeOut(duration: 0.15), value: held)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance:0).updating($pressing){_,state,_ in state=true},including:enabled ? .all:.none)
             .onChange(of:pressing){held=$0 && enabled}
             .onChange(of:enabled){if !$0{held=false}}
             .onDisappear{held=false}
             .accessibilityAddTraits(.isButton)
+    }
+}
+
+// MARK: - No.024 cached particle sprites
+
+/// Derived from the No.024 audit: the shipping canvas allocated a `Gradient` per particle per
+/// frame and filled it with up to seven gradient ellipses, which is both why the release flame
+/// read as a column of separate orange blobs and why a cast was expensive on the CPU. These
+/// images are rendered once with CoreGraphics from deterministic value noise (nothing to ship,
+/// nothing to download) and drawn as textured quads, so a puff keeps a torn organic silhouette
+/// at one draw call.
+enum MagicSprites {
+    static let tile: CGFloat = 128
+    private static let puffs: [CGImage] = (0..<3).compactMap { renderFirePuff(seed: Double($0)*3.7+0.4) }
+    private static let glows: [CGImage?] = [
+        renderGlow(0.55,0.88,1.00,0.42), renderGlow(0.70,0.92,1.00,0.40), renderGlow(1.00,0.56,0.16,0.50),
+        renderGlow(0.42,0.84,1.00,0.46), renderGlow(0.22,0.62,1.00,0.46), renderGlow(1.00,0.46,0.70,0.42),
+    ]
+    static let smoke: CGImage? = renderSmoke()
+
+    static func firePuff(_ seed: Double) -> CGImage? {
+        guard !puffs.isEmpty else { return nil }
+        let index = Int((abs(seed)*97).rounded(.down)) % puffs.count
+        return puffs[index]
+    }
+
+    static func glow(_ kind: Magic) -> CGImage? {
+        let index = Magic.allCases.firstIndex(of: kind) ?? 0
+        return index < glows.count ? glows[index] : nil
+    }
+
+    // ------------------------------------------------------------------ noise
+
+    private static func hash(_ x: Double, _ y: Double) -> Double {
+        let v = sin(x*127.1+y*311.7)*43758.5453
+        return v-floor(v)
+    }
+
+    private static func noise(_ x: Double, _ y: Double) -> Double {
+        let ix=floor(x), iy=floor(y), fx=x-ix, fy=y-iy
+        let ux=fx*fx*(3-2*fx), uy=fy*fy*(3-2*fy)
+        let a=hash(ix,iy), b=hash(ix+1,iy), c=hash(ix,iy+1), d=hash(ix+1,iy+1)
+        return (a*(1-ux)+b*ux)*(1-uy)+(c*(1-ux)+d*ux)*uy
+    }
+
+    private static func fbm(_ x: Double, _ y: Double) -> Double {
+        0.56*noise(x,y)+0.28*noise(x*2.03+5.1,y*2.03+1.7)+0.16*noise(x*4.11+2.3,y*4.11+9.2)
+    }
+
+    // ------------------------------------------------------------------ pixels
+
+    /// One 128 px RGBA image from a per-pixel function `(px, py) -> (r, g, b, a)`, with px/py in
+    /// -0.5...0.5 and y pointing up. A per-pixel build keeps the three platforms on the same maths
+    /// instead of on whatever a platform's drawing API happens to do.
+    private static func makeImage(_ pixel: (Double, Double) -> (Double, Double, Double, Double)) -> CGImage? {
+        let n = Int(tile)
+        var bytes = [UInt8](repeating: 0, count: n*n*4)
+        for y in 0..<n {
+            for x in 0..<n {
+                let px = (Double(x)+0.5-Double(n)/2)/Double(n)
+                let py = (Double(n)/2-Double(y)-0.5)/Double(n)
+                let (r,g,b,a) = pixel(px,py)
+                let alpha = max(0,min(1,a))
+                let i = (y*n+x)*4
+                bytes[i]   = UInt8((max(0,min(1,r*a))*255).rounded())
+                bytes[i+1] = UInt8((max(0,min(1,g*a))*255).rounded())
+                bytes[i+2] = UInt8((max(0,min(1,b*a))*255).rounded())
+                bytes[i+3] = UInt8((alpha*255).rounded())
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(width: n, height: n, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: n*4,
+                       space: CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    /// A single flame puff: a torn, soft-bodied tongue with a white-hot base, amber body and a
+    /// smoke-dark tip. Alpha is intensity (it is drawn additively), not a solid silhouette, so
+    /// overlapping puffs build one plume instead of a stack of discs.
+    private static func renderFirePuff(seed: Double) -> CGImage? {
+        makeImage { px, py in
+            let angle = atan2(py,px)
+            let ca = cos(angle), sa = sin(angle)
+            let taper = 1.0-0.34*max(0,sa)                       // narrower toward the tip
+            let lump = 0.78+0.44*fbm(ca*2.3+seed*3.1,sa*2.3+seed*1.7)
+            let tear = 1.0+0.34*max(0,sa)*fbm(ca*5.1+seed*7.3,sa*5.1+seed*2.9)
+            let rx = 0.26*taper*lump*tear
+            let ry = 0.41*lump*(1.0+0.12*max(0,sa))
+            let dy = py/max(ry,0.0001), dx = px/max(rx,0.0001)
+            let norm = sqrt(dx*dx+dy*dy)
+            let v = min(1,max(0,(py+0.41)/0.82))                 // 0 base, 1 tip
+            let edge = pow(max(0,min(1,(1.02-norm)/0.62)),1.25)
+            let mottle = 0.55+0.45*fbm(px*5.5+seed*2.3,py*5.5+seed*1.9)
+            let fade = max(0,min(1,(1.02-v)/0.42))
+            let alpha = edge*mottle*fade*0.92
+            // Vertical heat ramp: white base, amber, orange, smoke-dark tip.
+            let heat: (Double,Double,Double)
+            if v < 0.30 {
+                let t=v/0.30
+                heat=(1.0+(0.0-1.0)*t, 0.99+(0.86-0.99)*t, 0.94+(0.46-0.94)*t)
+            } else if v < 0.62 {
+                let t=(v-0.30)/0.32
+                heat=(1.0, 0.86+(0.48-0.86)*t, 0.46+(0.09-0.46)*t)
+            } else {
+                let t=(v-0.62)/0.38
+                heat=(1.0+(0.62-1.0)*t, 0.48+(0.16-0.48)*t, 0.09+(0.04-0.09)*t)
+            }
+            let coreR = sqrt((px*1.35)*(px*1.35)+(py+0.17)*(py+0.17))
+            let core = pow(max(0,min(1,1.0-coreR/0.24)),2.2)
+            let r=heat.0*(1-core)+1.00*core, g=heat.1*(1-core)+0.90*core, b=heat.2*(1-core)+0.58*core
+            return (r,g,b,alpha)
+        }
+    }
+
+    private static func renderGlow(_ red: Double, _ green: Double, _ blue: Double, _ core: Double) -> CGImage? {
+        makeImage { px, py in
+            let t = min(1,sqrt(px*px+py*py)/0.5)
+            let a = core*pow(1-t,2.2)
+            return (red,green,blue,a)
+        }
+    }
+
+    /// Lumpy soot: seven offset soft discs, no opaque core. Drawn without the additive blend.
+    private static func renderSmoke() -> CGImage? {
+        makeImage { px, py in
+            var a = 0.0
+            for k in 0..<7 {
+                let angle = Double(k)*0.9
+                let cx = cos(angle)*(0.10+0.06*Double(k%3))
+                let cy = sin(angle)*(0.10+0.05*Double(k%2))
+                let radius = 0.16+0.03*Double(k%3)
+                let dx=px-cx, dy=py-cy
+                let d = sqrt(dx*dx+dy*dy)/radius
+                a += 0.16*max(0,min(1,1-d))
+            }
+            return (0.40,0.40,0.40,min(1,a))
+        }
     }
 }
