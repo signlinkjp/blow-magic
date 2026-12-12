@@ -115,7 +115,9 @@ class MainActivity : ComponentActivity() {
         particles.onFaceSelected={track.isChecked=true}
         val modelRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         val modelChoice=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,(if(MagicEditionAccess.pro(this@MainActivity))listOf(tr("🐉 ドラゴン"),tr("🦖 恐竜"))else listOf(tr("🐉 ドラゴン")))); visibility=View.GONE }
-        val modelToggle=Switch(this).apply { text=tr("3D合成");setTextColor(Color.WHITE);isChecked=false;setOnCheckedChangeListener { _,on->modelChoice.visibility=if(on) View.VISIBLE else View.GONE;if(on)particles.setCustomImage(null);if(stageIntent==0)setStageCreature(MagicEditionAccess.creature(this@MainActivity,if(on)modelChoice.selectedItemPosition.coerceAtLeast(0)+1 else 0)) } }
+        // No.026-A: selecting a built-in model also invalidates pending custom imports.
+        var onBuiltinSelected:()->Unit={}
+        val modelToggle=Switch(this).apply { text=tr("3D合成");setTextColor(Color.WHITE);isChecked=false;setOnCheckedChangeListener { _,on->modelChoice.visibility=if(on) View.VISIBLE else View.GONE;if(on){onBuiltinSelected();particles.setCustomImage(null)};if(stageIntent==0)setStageCreature(MagicEditionAccess.creature(this@MainActivity,if(on)modelChoice.selectedItemPosition.coerceAtLeast(0)+1 else 0)) } }
         modelChoice.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{override fun onNothingSelected(parent:AdapterView<*>?){};override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){if(modelToggle.isChecked && stageIntent==0)setStageCreature(MagicEditionAccess.creature(this@MainActivity,position+1))}}
         modelRow.addView(modelToggle);modelRow.addView(modelChoice,LinearLayout.LayoutParams(0,dp(44),1f));bottom.addView(modelRow)
         run {
@@ -148,6 +150,7 @@ class MainActivity : ComponentActivity() {
                 if(stageKind==99)setStageCreature(0)
                 axes.visibility=View.GONE;scale.visibility=View.GONE;remove.visibility=View.GONE
             }
+            onBuiltinSelected={removeCurrent();customInfo.text=tr("MY MAGIC CREATURE（持ち込み3D）")}
             fun applyItem(item:CustomSavedAsset,image:Bitmap?){
                 if(!item.valid() || media.busy)return
                 modelToggle.isChecked=false;setStageCreature(0);particles.setCustomImage(null)
@@ -159,7 +162,8 @@ class MainActivity : ComponentActivity() {
                     model.setCustomAnchor(xyz[0].toFloat(),xyz[1].toFloat(),xyz[2].toFloat())
                     model.setCustomStatic(item.bytes);model.setPower(particles.power)
                     axes.visibility=View.VISIBLE;scale.visibility=View.GONE;customInfo.text=tr("3Dを読み込みました。口の位置を表面タップで指定できます")
-                    model.postDelayed({if(stageKind==99 && model.failed){removeCurrent();customInfo.text=tr("3Dを表示できませんでした")}},1500)
+                    val appliedGeneration=importGeneration
+                    model.postDelayed({if(appliedGeneration==importGeneration && stageKind==99 && model.failed){removeCurrent();customInfo.text=tr("3Dを表示できませんでした")}},1500)
                 }else if(image!=null){
                     particles.custom3D=false;particles.setCustomImage(image);particles.restoreImageAnchor(item.anchor[0],item.anchor[1],item.scale)
                     scale.progress=((item.scale-.2)*100).roundToInt();axes.visibility=View.GONE;scale.visibility=View.VISIBLE;customInfo.text=tr("画像を読み込みました。口の位置をタップしてください")
@@ -172,14 +176,17 @@ class MainActivity : ComponentActivity() {
                 Thread {
                     val result=runCatching {
                         val item=load();require(item.valid())
-                        if(item.glb){
+                        // Decode an image once; reuse the verified bitmap instead of allocating twice.
+                        val image=if(item.glb){
                             CustomCreaturePreflight.diagnose(item.bytes)?.let{throw CustomImportException(it)}
                             require(CustomStaticMesh.decode(item.bytes)!=null){CustomCreatureIssue.malformed.code}
-                        }else require(CustomImportFile.image(item.bytes)!=null){CustomCreatureIssue.imageUnsupported.code}
-                        Pair(item,if(item.glb)null else CustomImportFile.image(item.bytes))
+                            null
+                        }else CustomImportFile.image(item.bytes) ?: throw CustomImportException(CustomCreatureIssue.imageUnsupported)
+                        Pair(item,image)
                     }
                     runOnUiThread {
-                        if(isFinishing||isDestroyed||media.busy||token!=importGeneration)return@runOnUiThread
+                        if(isFinishing||isDestroyed||token!=importGeneration)return@runOnUiThread
+                        if(media.busy){customInfo.text=tr("MY MAGIC CREATURE（持ち込み3D）");return@runOnUiThread}
                         result.fold(
                             onSuccess={applyItem(it.first,it.second)},
                             onFailure={error->
@@ -210,7 +217,7 @@ class MainActivity : ComponentActivity() {
                     customInfo.text=if(runCatching{CustomSavedAsset.save(this@MainActivity,item)}.isSuccess)tr("保存しました") else tr("保存に失敗しました")
                 }},LinearLayout.LayoutParams(0,-2,1f))
                 storeRow.addView(button(tr("呼び出す")).apply{setOnClickListener{prepare{CustomSavedAsset.load(this@MainActivity)}}},LinearLayout.LayoutParams(0,-2,1f))
-                storeRow.addView(button(tr("保存を削除")).apply{setOnClickListener{if(!media.busy){CustomSavedAsset.delete(this@MainActivity);customInfo.text=tr("保存を削除しました")}}},LinearLayout.LayoutParams(0,-2,1f))
+                storeRow.addView(button(tr("保存を削除")).apply{setOnClickListener{if(!media.busy){importGeneration++;CustomSavedAsset.delete(this@MainActivity);customInfo.text=tr("保存を削除しました")}}},LinearLayout.LayoutParams(0,-2,1f))
                 bottom.addView(storeRow)
             }
             customSelection={uri->prepare{
