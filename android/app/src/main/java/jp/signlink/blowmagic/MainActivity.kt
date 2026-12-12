@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
         particles=MagicView(this)
         val debugBuild=(applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0
         particles.gpuPreviewRequested = debugBuild && intent.getBooleanExtra("gpu_magic",false)
+        particles.batchRequested = debugBuild && intent.getBooleanExtra("gpu_batch",false)
         labEffect=if(debugBuild)intent.getIntExtra("magic_lab_effect",-1).takeIf{it in 0..5}else null
         labEffect?.let{particles.effect=it;particles.setFront(true)}
         stage?.onRenderStall={ if(stageKind!=0){ particles.setCreature(stageKind); Log.w("CreatureStage","STAGE_FALLBACK render-stall kind=$stageKind") } }
@@ -285,6 +286,11 @@ private class MagicView(context:android.content.Context):View(context){
     private var emissionCarry=0.0
     private val effectPath=Path()
     var gpuPreviewRequested=false
+    var batchRequested=false
+    private var batchRenderer:MagicBatchRenderer?=null
+    private var batchFailed=false
+    private var batchFrame:Bitmap?=null
+    private val batchPaint=Paint(Paint.FILTER_BITMAP_FLAG)
     private var gpuParticles:MagicGpuParticles?=null
     private var gpuAttempted=false
     var effect=1; var power=0f
@@ -302,16 +308,16 @@ private class MagicView(context:android.content.Context):View(context){
     private data class Particle(val kind:Int,var x:Float,var y:Float,var vx:Float,var vy:Float,val radius:Float,var age:Float,val ttl:Float,val spin:Float,val flight:Float?=null,val seed:Float=0f)
     private val items=mutableListOf<Particle>()
     private val rng=kotlin.random.Random.Default
-    fun setCreature(kind:Int){creature=kind;items.clear();emissionCarry=0.0;lastShot=-10.0;afterglow=0f;invalidate()}
-    fun setFront(value:Boolean){selectedFaceId=null;faceBoxes=emptyList();front=value;ox=.5f;oy=if(value).42f else .32f;autoTrack=true;items.clear();clearMouth()}
+    fun setCreature(kind:Int){creature=kind;items.clear();batchFrame=null;emissionCarry=0.0;lastShot=-10.0;afterglow=0f;invalidate()}
+    fun setFront(value:Boolean){selectedFaceId=null;faceBoxes=emptyList();front=value;ox=.5f;oy=if(value).42f else .32f;autoTrack=true;items.clear();batchFrame=null;clearMouth()}
     fun setMouth(x:Float,y:Float){mouth=PointF(x,y); mouthTime=android.os.SystemClock.elapsedRealtime()}
     fun clearMouth(){mouth=null; mouthTime=0L}
-    fun resume(){running=true; last=0; emissionCarry=0.0; lastShot=-10.0; afterglow=0f; invalidate()}; fun pause(){running=false; power=0f; items.clear(); emissionCarry=0.0; lastShot=-10.0; afterglow=0f; clearMouth(); invalidate()}
+    fun resume(){running=true; last=0; emissionCarry=0.0; lastShot=-10.0; afterglow=0f; invalidate()}; fun pause(){running=false; power=0f; items.clear(); batchFrame=null; batchRenderer?.close();batchRenderer=null;batchFailed=false; emissionCarry=0.0; lastShot=-10.0; afterglow=0f; clearMouth(); invalidate()}
     override fun onTouchEvent(e:MotionEvent):Boolean { if(selectingFace && e.actionMasked==MotionEvent.ACTION_MOVE)return true; if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL)selectingFace=false; if(e.actionMasked==MotionEvent.ACTION_DOWN && !front){val hit=faceBoxes.firstOrNull { it.contains(e.x.toInt(),e.y.toInt()) }; if(hit!=null){selectedX=hit.exactCenterX();selectedY=hit.exactCenterY();selectedFaceId=null;autoTrack=true;onFaceSelected?.invoke();selectingFace=true;return true}}; if(e.actionMasked==MotionEvent.ACTION_DOWN || e.actionMasked==MotionEvent.ACTION_MOVE){autoTrack=false; onManualOrigin?.invoke(); ox=(e.x/max(1,width)).coerceIn(0f,1f); oy=(e.y/max(1,height)).coerceIn(0f,1f)}; if(e.actionMasked==MotionEvent.ACTION_UP)performClick(); return true }
     override fun performClick():Boolean{super.performClick(); return true}
     private fun rand(a:Float,b:Float)=a+rng.nextFloat()*(b-a)
     fun snapshot(c:Canvas){if(running)drawScene(c,false)}
-    override fun onDraw(c:Canvas){super.onDraw(c);if(running){drawScene(c,true);onCastFrame?.invoke(effect,creature,power);val active=power>.025f||items.isNotEmpty()||creature!=0; val high=active && c.isHardwareAccelerated && allowHighRate?.invoke()==true && !powerManager.isPowerSaveMode && (android.os.Build.VERSION.SDK_INT<29 || powerManager.currentThermalStatus<android.os.PowerManager.THERMAL_STATUS_MODERATE); if(high)postInvalidateDelayed(16L) else postInvalidateDelayed(if(active)33L else 100L)}}
+    override fun onDraw(c:Canvas){super.onDraw(c);if(running){drawScene(c,true);onCastFrame?.invoke(effect,creature,power);val active=power>.025f||items.isNotEmpty()||creature!=0; val high=active && !batchRequested && c.isHardwareAccelerated && allowHighRate?.invoke()==true && !powerManager.isPowerSaveMode && (android.os.Build.VERSION.SDK_INT<29 || powerManager.currentThermalStatus<android.os.PowerManager.THERMAL_STATUS_MODERATE); if(high)postInvalidateDelayed(16L) else postInvalidateDelayed(if(active)33L else 100L)}}
     private fun drawScene(c:Canvas,advance:Boolean){
         val now=if(advance || last==0L)android.os.SystemClock.elapsedRealtime() else last; val dt=if(!advance || last==0L)0f else ((now-last)/1000f).coerceIn(0f,.05f); if(advance)last=now
         val d=resources.displayMetrics.density; val it=items.iterator()
@@ -333,9 +339,26 @@ private class MagicView(context:android.content.Context):View(context){
             repeat(budget.count){val flight=if(front)null else .34f; val vx=flight?.let{MagicMath.flightVelocity(sx,tx+rand(-12f,12f)*d,it)} ?: rand(-spread,spread)*power*d;val vy=flight?.let{MagicMath.flightVelocity(sy,ty+rand(-12f,12f)*d,it)} ?: -(speed+rand(0f,100f))*max(.35f,power)*d;val rr=if(effect==2)rand(7f,15f)*(.6f+power) else if(effect==1)rand(7f,19f)*(.7f+power) else rand(6f,17f)*(.65f+power)
                 val ttl=if(effect==2)rand(.48f,.78f) else if(effect==1)rand(1.1f,2.1f) else rand(.55f,1.15f)
                 items.add(Particle(effect,sx,sy,vx,vy,rr*d,0f,ttl,rand(0f,360f),flight,rand(0f,100f)))} }
-        if(advance && gpuPreviewRequested && c.isHardwareAccelerated && android.os.Build.VERSION.SDK_INT>=33 && !gpuAttempted){gpuAttempted=true;gpuParticles=MagicGpuParticles.create()}
+        if(batchRequested){
+            if(advance){
+                batchFrame=null
+                val eligible=!powerManager.isPowerSaveMode && (android.os.Build.VERSION.SDK_INT<29 || powerManager.currentThermalStatus<android.os.PowerManager.THERMAL_STATUS_MODERATE)
+                if(eligible && !batchFailed && items.isNotEmpty()){
+                    val renderer=batchRenderer ?: MagicBatchRenderer.create().also{batchRenderer=it}
+                    val batch=items.map{p->
+                        val f=p.age/p.ttl
+                        val extent=max(2f,p.radius*(if(p.kind==2)1+f*1.6f else .7f+f*.7f)*1.55f)
+                        MagicBatchRenderer.Particle(p.x,p.y,extent,p.kind.toFloat(),p.spin*(Math.PI/180).toFloat()+p.age*5,(1-f).coerceIn(0f,1f))
+                    }
+                    batchFrame=renderer.render(batch,width,height)
+                    if(batchFrame==null){batchFailed=true;renderer.close();batchRenderer=null}
+                }
+            }
+            batchFrame?.let{c.drawBitmap(it,null,Rect(0,0,width,height),batchPaint);return}
+        }
+        if(advance && !batchRequested && gpuPreviewRequested && c.isHardwareAccelerated && android.os.Build.VERSION.SDK_INT>=33 && !gpuAttempted){gpuAttempted=true;gpuParticles=MagicGpuParticles.create()}
         for(p in items){val f=p.age/p.ttl; val a=((1-f)*255).toInt().coerceIn(0,255); val x=p.x; val y=p.y; paint.shader=null; paint.style=Paint.Style.FILL; paint.alpha=255
-            if(advance && gpuPreviewRequested && c.isHardwareAccelerated && allowHighRate?.invoke()==true && android.os.Build.VERSION.SDK_INT>=33 && !powerManager.isPowerSaveMode && powerManager.currentThermalStatus<android.os.PowerManager.THERMAL_STATUS_MODERATE){
+            if(advance && !batchRequested && gpuPreviewRequested && c.isHardwareAccelerated && allowHighRate?.invoke()==true && android.os.Build.VERSION.SDK_INT>=33 && !powerManager.isPowerSaveMode && powerManager.currentThermalStatus<android.os.PowerManager.THERMAL_STATUS_MODERATE){
                 val gpu=gpuParticles
                 if(gpu!=null){
                     val extent=max(2f,p.radius*(if(p.kind==2)1+f*1.6f else .7f+f*.7f)*1.55f)
