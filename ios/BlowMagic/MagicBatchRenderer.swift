@@ -13,6 +13,9 @@ final class MagicBatchRenderer {
     private let device:MTLDevice, queue:MTLCommandQueue, pipeline:MTLRenderPipelineState
     private var target:MTLTexture?
     private var frameCount=0
+    private var slowFrames=0
+    private var edgeLimit:CGFloat=960
+    private var budgetExhausted=false
     // No.023-F: one reusable instance buffer instead of a fresh MTLBuffer every frame.
     private var instanceBuffer:MTLBuffer?
     private var instanceCapacity=0
@@ -35,7 +38,8 @@ final class MagicBatchRenderer {
               particles.allSatisfy({$0.x.isFinite && $0.y.isFinite && $0.extent.isFinite && $0.extent>0 && $0.extent<=4096 && $0.kind.isFinite && $0.kind>=0 && $0.kind<=5 && $0.phase.isFinite && $0.opacity.isFinite}) else{return nil}
         let started=CACurrentMediaTime()
         lastDrawCalls = particles.isEmpty ? 0 : 1
-        let scale=min(1,960/max(size.width,size.height))
+        guard !budgetExhausted else{return nil}
+        let scale=min(1,edgeLimit/max(size.width,size.height))
         let w=max(1,Int((size.width*scale).rounded())),h=max(1,Int((size.height*scale).rounded()))
         if target?.width != w || target?.height != h {
             let desc=MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.rgba8Unorm,width:w,height:h,mipmapped:false)
@@ -74,6 +78,9 @@ final class MagicBatchRenderer {
                bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue).union(.byteOrder32Big),provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent) else{return nil}
         frameCount+=1
         lastMilliseconds=(CACurrentMediaTime()-started)*1000
+        // Sustained encode/wait/readback cost, not instantaneous FPS. Downgrade once, then fallback.
+        slowFrames = lastMilliseconds>25 ? slowFrames+1 : 0
+        if slowFrames>=6 {slowFrames=0;if edgeLimit>640 {edgeLimit=640;NSLog("MAGIC_BATCH_BUDGET backend=metal edge=640")}else{budgetExhausted=true;NSLog("MAGIC_BATCH_BUDGET backend=metal fallback")}}
         if frameCount==1 || frameCount%120==0 {NSLog("MAGIC_BATCH_FRAME backend=metal n=%d particles=%d size=%dx%d drawcalls=%d cpu_ms=%.2f",frameCount,particles.count,w,h,lastDrawCalls,lastMilliseconds)}
         return UIImage(cgImage:image)
     }
