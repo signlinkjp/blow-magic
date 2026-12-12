@@ -345,7 +345,9 @@ struct MagicParticles: View {
     @State private var castOrigin: CGPoint?
     struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var vy: CGFloat; let radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0 }
     func step(_ now: Date, size: CGSize) {
-        guard phase == .active else { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow = 0; return }
+        guard phase == .active else { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow = 0; castOrigin=nil; return }
+        // No.026-B: only a valid source in this frame can illuminate the cast root.
+        castOrigin=nil
         let dt = min(0.05,max(0,now.timeIntervalSince(last ?? now))); last = now
         particles = particles.compactMap { original in
             var p = original; let move = CGFloat(p.flight.map { MagicMath.flightStep(age:p.age,dt:dt,seconds:$0) } ?? dt)
@@ -361,7 +363,8 @@ struct MagicParticles: View {
         let nowT = ProcessInfo.processInfo.systemUptime
         if power > 0.025 { lastShot = nowT }
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
-        capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:power,touch:touch,ready:size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
+        let sourceReady = !custom3D || stage.mouthPoint() != nil
+        capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:sourceReady ? power : 0,touch:touch && sourceReady,ready:sourceReady && size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
         stage.setEffect(Magic.allCases.firstIndex(of:effect) ?? 0)
         stage.setPower(capture.cameraStatus.isEmpty || labFixture ? power : 0)
         guard capture.cameraStatus.isEmpty || labFixture,power > 0.025, size.width > 0, size.height > 0 else { emissionCarry=0; return }
@@ -374,7 +377,7 @@ struct MagicParticles: View {
             if stage.ready { start = stage.mouthPoint() ?? start }
             else { let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power),afterglow:afterglow); start=CGPoint(x:layout.x+CGFloat(m.x)*layout.scale,y:layout.y+CGFloat(m.y)*layout.scale) }
         }
-        if custom3D {guard let mouth=stage.mouthPoint() else{return};start=mouth}
+        if custom3D {guard let mouth=stage.mouthPoint() else{emissionCarry=0;return};start=mouth}
         if let r=customRect(size) {start=CGPoint(x:r.minX+r.width*customAnchor.x,y:r.minY+r.height*customAnchor.y)}
         // No.024: the ignition point of this frame, drawn back as the anchored flame root.
         castOrigin = power > 0.025 ? start : nil
@@ -436,7 +439,8 @@ struct MagicParticles: View {
                         let f=p.age/p.ttl, a=max(0,1-f), r=p.radius*(p.kind == .fire ? CGFloat(1+f*1.6) : CGFloat(0.7+f*0.7))
                         let x=p.x, y=p.y, center=CGPoint(x:x,y:y), rect=CGRect(x:x-r,y:y-r,width:r*2,height:r*2)
                         // No.024: cull before any drawing work; the margin covers the sprite.
-                        if rect.maxX < -r*2 || rect.minX > size.width + r*2 || rect.maxY < -r*2.5 || rect.minY > size.height + r*2.5 { continue }
+                        let margin = p.kind == .fire ? r*3*max(1,flame) : r*3
+                        if rect.maxX < -margin || rect.minX > size.width + margin || rect.maxY < -margin || rect.minY > size.height + margin { continue }
                         if #available(iOS 17.0, *), gpuPreview {
                             let extent=max(2,r*1.55)
                             let bounds=CGRect(x:x-extent,y:y-extent,width:extent*2,height:extent*2)
@@ -536,6 +540,9 @@ struct MagicParticles: View {
                             drop.addQuadCurve(to:CGPoint(x:x,y:y-r),control:CGPoint(x:x+r*1.15,y:y+r*0.7))
                             drop.closeSubpath()
                             ctx.fill(drop,with:.radialGradient(Gradient(colors:[.white.opacity(a),.cyan.opacity(a*0.8),.blue.opacity(a*0.25)]),center:CGPoint(x:x-r*0.2,y:y-r*0.35),startRadius:0,endRadius:r*1.4))
+                            // A small specular crescent gives the drop a curved wet surface.
+                            var shine=Path(); shine.move(to:CGPoint(x:x-r*0.16,y:y-r*0.54)); shine.addQuadCurve(to:CGPoint(x:x-r*0.36,y:y+r*0.15),control:CGPoint(x:x-r*0.49,y:y-r*0.1))
+                            ctx.stroke(shine,with:.color(.white.opacity(a*0.78)),style:StrokeStyle(lineWidth:max(0.6,r*0.075),lineCap:.round))
                         case .petals:
                             var local=ctx; local.translateBy(x:x,y:y); local.rotate(by:.radians(p.spin+f*5))
                             let w=r*CGFloat(0.30+0.24*abs(cos(p.age*5+p.seed)))
@@ -555,7 +562,7 @@ struct MagicParticles: View {
                     if power > 0.05, let origin=castOrigin {
                         var layer=ctx
                         layer.blendMode = .plusLighter
-                        let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))*flame
+                        let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))*(effect == .fire ? flame : 1)
                         if effect == .fire, let puff=MagicSprites.firePuff(3.1) {
                             for k in 0..<3 {
                                 let kd=CGFloat(k)
@@ -599,8 +606,8 @@ struct MagicParticles: View {
                         }
                     }
                 }
-                .onChange(of:creature) { _ in particles.removeAll(); batchFrame=nil; emissionCarry=0; lastShot = -10; afterglow = 0 }
-                .onChange(of:phase) { value in if value != .active { stage.setPower(0); particles.removeAll(); batchFrame=nil; batchRenderer=nil; batchAttempted=false; batchFailed=false; last=nil; emissionCarry=0; lastShot = -10; afterglow=0 } }
+                .onChange(of:creature) { _ in particles.removeAll(); batchFrame=nil; emissionCarry=0; lastShot = -10; afterglow = 0; castOrigin=nil }
+                .onChange(of:phase) { value in if value != .active { stage.setPower(0); particles.removeAll(); batchFrame=nil; batchRenderer=nil; batchAttempted=false; batchFailed=false; last=nil; emissionCarry=0; lastShot = -10; afterglow=0; castOrigin=nil } }
             }
         }
     }
