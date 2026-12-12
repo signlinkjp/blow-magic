@@ -218,7 +218,7 @@ class MainActivity : ComponentActivity() {
         for(level in 0..2){ val b=button(listOf(tr("小"),tr("標準"),tr("大"))[level]); flameButtons.add(b)
             b.setOnClickListener { particles.flameLevel=level;MagicPreferences.saveFlame(this@MainActivity,level);paintFlame(level) }
             flameRow.addView(b,LinearLayout.LayoutParams(0,-2,1f)) }
-        fun paintSelection(selected:Int){ buttons.forEachIndexed { k,v -> v.alpha=if(k==selected)1f else 0.68f; v.backgroundTintList=android.content.res.ColorStateList.valueOf(if(k==selected) accents[k] else 0xFF2A3442.toInt()) }; flameRow.visibility=if(selected==2)View.VISIBLE else View.GONE } }
+        fun paintSelection(selected:Int){ buttons.forEachIndexed { k,v -> v.alpha=if(k==selected)1f else 0.68f; v.backgroundTintList=android.content.res.ColorStateList.valueOf(if(k==selected) accents[k] else 0xFF2A3442.toInt()) }; flameRow.visibility=if(selected==2)View.VISIBLE else View.GONE }
         for(group in 0..1){ val row=LinearLayout(this); for(i in group*3 until group*3+3){ val b=button(names[i]); buttons.add(b); b.setOnClickListener { sfx.ui("ui_tap");particles.effect=i;stage?.setEffect(i); paintSelection(i) }; b.alpha=if(i==1)1f else 0.68f; row.addView(b,LinearLayout.LayoutParams(0,-2,1f)) }; bottom.addView(row) }
         paintSelection(1)
         bottom.addView(flameRow)
