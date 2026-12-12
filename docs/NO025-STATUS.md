@@ -123,9 +123,29 @@ Known and **not** fixed here (each needs a decision or a device):
 The Kotlin compiler and Xcode are not on this machine, so the app builds and the real captures are
 the CI run below.
 
-## 5. CI (`no022-lab`, one run)
+## 5. CI (`no022-lab`)
 
-_Filled in after the run._
+| Run | Commit | Result |
+| --- | --- | --- |
+| [49019271625](https://github.com/signlinkjp/blow-magic/actions/runs/49019271625) | `d2f95f8` | **iOS: success** — simulator build, three captures + video (gate 4/4), unsigned device build. **Android: build failed** on one extra `}` left in the HUD edit (677 cascaded Kotlin errors, no captures). |
+| [49021305056](https://github.com/signlinkjp/blow-magic/actions/runs/49021305056) | `3c7a477` | **success, both jobs** — Android: APK, 20/20 unit tests, source contracts, emulator captures 3/3 + both videos (gate PASS). iOS: simulator build, three captures + video (gate 4/4), unsigned device build. |
+
+Captures, logs and both before/after sheets are in `downloads/blow-magic-quality-boost-v2/`
+(`ios/`, `android/`, `no025-before-after-ios.png`, `no025-before-after-android.png`,
+`local/no025-flame-sizes.png`).
+
+The captures show, on both OS:
+
+- the T-Rex flame is a real plume rising out of the mouth, roughly twice the previous width and
+  height (No.024 showed little more than the jaw glow);
+- the dragon flame is unchanged, as asked;
+- the iOS HUD carries 「炎の大きさ 小・標準・大」 above the cast button with 標準 selected.
+- the simulator log records `Capture: recovering the camera after runtime error` once per launch —
+  the new runtime-error observer runs in a real app process (the simulator has no camera, so it
+  posts `AVFoundationErrorDomain -11800`) and recovers without a loop.
+
+Pushing `3c7a477` needed a second dispatch because the first run was spent on that brace; the
+workflow file itself is unchanged in both runs.
 
 ## 6. Still open
 
