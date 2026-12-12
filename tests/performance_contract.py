@@ -9,8 +9,8 @@ ar=read('android/app/src/main/java/jp/signlink/blowmagic/ARPlacementActivity.kt'
 w=read('android/app/src/main/java/jp/signlink/blowmagic/WorldMagicCore.kt')
 m=read('android/app/src/main/java/jp/signlink/blowmagic/MagicMedia.kt')
 checks={
-'iOS idle timeline': '1.0/30 : 0.10,paused:phase != .active' in s,
-'iOS no cast while camera unavailable': 'guard capture.cameraStatus.isEmpty,power > 0.025' in s,
+'iOS idle timeline': 'highRate ? 1.0/60 : 1.0/30) : 0.10,paused:phase != .active' in s,
+'iOS no cast while camera unavailable': 'guard capture.cameraStatus.isEmpty || labFixture,power > 0.025' in s,
 'iOS timer only after placement': 'guard running,content != nil,timer==nil' in a and 'self.startTimer();self.refresh()' in a,
 'iOS timer stopped on pause and clear': 'c.stopTimer();c.suspend()' in a and 'func clear(){\n            stopTimer()' in a,
 'iOS particle shared geometry': 'particleShapes[p.effect]=sphere' in a,
@@ -28,7 +28,7 @@ checks={
 '60fps requires sustained camera frames': 'fastCameraFrames>=8' in ar and 'fastCameraFrames>=8' in a,
 'Android matrices and mesh storage reused': 'val m=modelMatrix;val v=viewMatrix;val p=projectionMatrix' in ar and 'meshScratch.size<needed' in ar,
 'Android palette reused': 'fun color(effect:Int):FloatArray=palette[' in w,
-'Android idle overlay': 'postInvalidateDelayed(if(power>.025f||items.isNotEmpty()||creature!=0)33L else 100L)' in k,
+'Android idle overlay': 'val active=power>.025f||items.isNotEmpty()||creature!=0' in k and 'postInvalidateDelayed(if(active)33L else 100L)' in k,
 'Android triangle path reuse': 'trianglePath.rewind()' in k,
 'Android microphone UI backlog bounded': 'micDelivery.compareAndSet(false,true)' in k,
 'Android encoder backpressure retained': 'inFlight.compareAndSet(false,true)' in m,

@@ -121,6 +121,10 @@ redistribution permitted). Playback quality still needs a device listen.
 - Android `assembleDebug` and `assembleRelease` (offline, `-x lintVital*` because the lint
   artifact is not cached) both **BUILD SUCCESSFUL**; `testDebugUnitTest` **PASS** (no failures).
 - `aapt2 dump permissions` on both APKs.
+- All source contracts: `ar_capture` 12, `dev_metrics`, `edition` 10, `home_settings` 10,
+  `localization` 141×12, `no022b` 39, `performance` 23 — PASS. Three checks in `no022b` and
+  `performance` had drifted from the No.023-B code (`stage.setPower` guard, `labFixture`
+  guard, 60 Hz timeline); they were updated to the current intent, not weakened.
 
 ## Not verified here (hardware / macOS gates)
 - No Xcode, Metal compiler, Android device/emulator or adb on this machine: Metal and Filament

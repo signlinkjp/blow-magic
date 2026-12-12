@@ -53,8 +53,10 @@ checks = {
     # --- iOS
     'iOS stage is in the shipping screen':
         'CreatureStageView(handle:stage,kind:creature)' in live,
+    # No.023-B guards the shot with the camera state and the lab fixture, so the exact
+    # call changed; the intent (real mic power reaches the 3D stage) is unchanged.
     'iOS real mic power drives the stage':
-        'stage.setPower(power)' in live,
+        'stage.setPower(capture.cameraStatus.isEmpty || labFixture ? power : 0)' in live,
     'iOS face tracking feeds the stage':
         'stage.setAim(aimPoint, in: size)' in live,
     'iOS magic starts at the 3D mouth':
