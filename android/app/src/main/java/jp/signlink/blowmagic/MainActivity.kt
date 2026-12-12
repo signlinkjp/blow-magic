@@ -167,7 +167,7 @@ class MainActivity : ComponentActivity() {
                 remove.visibility=View.VISIBLE
             }
             fun prepare(load:()->CustomSavedAsset){
-                if(media.busy)return
+                if(!::media.isInitialized || media.busy)return
                 val token=++importGeneration;customInfo.text=tr("読み込み中…")
                 Thread {
                     val result=runCatching {
@@ -219,18 +219,19 @@ class MainActivity : ComponentActivity() {
                 CustomSavedAsset(bytes,glb,if(glb)doubleArrayOf(.5,.65,.5)else doubleArrayOf(.5,.35,0.0),.65)
             }}
             // CI capture: the bundled fixture (assets/custom-lab.glb) through the shipped importer.
-            if(intent.getBooleanExtra("customlab",false)) prepare{
+            // `media` is created further down onCreate, so the import waits for the first layout.
+            if(intent.getBooleanExtra("customlab",false)) root.post{prepare{
                 val bytes=assets.open("custom-lab.glb").use{it.readBytes()}
                 CustomSavedAsset(bytes,true,doubleArrayOf(.5,.65,.5),.65)
-            }
+            }}
             // CI capture: a file the workflow pushed into this app's own external files dir.
-            intent.getStringExtra("customglb")?.let{path->prepare{
+            intent.getStringExtra("customglb")?.let{path->root.post{prepare{
                 val file=File(path)
                 val allowed=file.canonicalPath.startsWith((getExternalFilesDir(null) ?: filesDir).canonicalPath) || file.canonicalPath.startsWith(filesDir.canonicalPath)
                 require(allowed)
                 val bytes=CustomImportFile.read(file)
                 CustomSavedAsset(bytes,true,doubleArrayOf(.5,.65,.5),.65)
-            }}
+            }}}
         }
         val buttons=mutableListOf<Button>()
         val names=listOf(tr("🌪️ 風"),tr("🫧 泡"),tr("🔥 炎"),tr("🧊 氷"),tr("💧 水"),tr("🌸 花"))
