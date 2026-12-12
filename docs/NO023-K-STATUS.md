@@ -12,6 +12,15 @@ Work branch: `feat/blow-magic-no023k-release-candidate`. main untouched, no merg
   on its own: the camera program stays required, a missing creature program only hides the
   creature, and a rejected particle shader falls back to the pre-No.023-J sprite. The fallback
   path is exercised in `tools/lab/verify_ar_points.py` with a deliberately broken fragment.
+- **Android stage: an empty stall now shows the creature (not a hole).** On the CI emulator
+  Filament stops accepting frames about a second after its first one. No.023-G keeps the last
+  presented frame — correct when a real frame exists, empty when the stall starts before the
+  creature ever appeared, which is what the captures showed (magic and a shadow, no creature).
+  The stall path now samples the drawn buffer once; if it is empty and fewer than three frames
+  were drawn, the view hides itself and `onRenderStall` hands the screen to the existing software
+  creature. A frame that did render is still kept, so a real device that stalls mid-session is
+  unaffected. Verified in run 48982620349: `STAGE_STALL_FALLBACK … hidden=true` is logged and the
+  dragon is visible again in `downloads/blow-magic-no023k/final-android-dragon-fallback.png`.
 - **One definition of the floor probes.** The four adjacent search points (and their order) now
   live in `ARPlacementPolicy.neighbors` on both platforms and are used by both AR screens, so
   iOS and Android search the same places in the same sequence. 12+12 numeric checks cover the
@@ -56,12 +65,16 @@ Evidence written to `downloads/blow-magic-no023k/`: `no023k-ar-six-effects.png`,
 | --- | --- | --- |
 | 48978745980 `no022-lab` (Debug build + real captures, iOS simulator and Android emulator) | this branch | **success** both jobs |
 | 48978766573 `ios-testflight` (signing `none`, upload `no`, internal beta conditions) | this branch | **ARCHIVE SUCCEEDED**, archive + Info.plist verified |
+| 48982620349 `no022-lab` re-run after the stall fix | this branch | **success** both jobs; Android capture now shows the software creature |
 
 - The iOS simulator build is the Debug configuration, so it compiles the DEBUG-gated high-detail
   AR path (`ARPlacement` world creature, `CreatureStage` world mode). The unsigned archive ran
   with `swift_conditions=BLOWMAGIC_INTERNAL_METRICS BLOWMAGIC_INTERNAL_BETA`, which also compiles
   that path in an archive build, and still produced a verified archive.
-- Real captures (shipping screen, both OS): `downloads/blow-magic-no023k/ci/` — iOS
+- Real captures (shipping screen, both OS) from the final run: `downloads/blow-magic-no023k/ci3/`
+  (copies: `final-ios-trex-fire.png`, `final-ios-dragon.png`, `final-android-trex-fire.png`,
+  `final-android-dragon-fallback.png`, `final-android-idle.png`). Earlier runs are under `ci/`
+  and `ci2/`. iOS
   `02-stage-trex-cast.png` shows the detailed T-Rex with the six-effect fire at the mouth,
   `03-stage-dragon-cast.png` the dragon; Android emulator captures pass the workflow's
   non-blank/video gate. Android unit tests 20/20 and `no022b_contract` 39 PASS inside CI too.
