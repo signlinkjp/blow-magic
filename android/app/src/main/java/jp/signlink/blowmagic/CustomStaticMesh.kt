@@ -9,7 +9,7 @@ import org.json.JSONTokener
 import kotlin.math.abs
 
 // Restricted single primitive, no textures, nodes/rigs/transforms/URIs/extensions.
-internal data class CustomStaticMesh(val positions:FloatArray,val indices:IntArray) {
+internal data class CustomStaticMesh(val positions:FloatArray,val indices:IntArray,val baseColor:DoubleArray,val metallic:Double,val roughness:Double) {
     companion object {
         fun decode(bytes:ByteArray):CustomStaticMesh?=runCatching {
             require(CustomCreaturePreflight.checkGLB(bytes))
@@ -23,15 +23,28 @@ internal data class CustomStaticMesh(val positions:FloatArray,val indices:IntArr
             fun int(x:Any?):Int {require(x is Number);val v=x.toDouble();require(v.isFinite() && v>=0 && v<=30*1024*1024 && v==kotlin.math.floor(v));return v.toInt()}
             fun opt(d:JSONObject,k:String,v:Int=0)=if(d.has(k))int(d.get(k)) else v
             fun one(d:JSONObject,k:String):JSONObject {val a=d.getJSONArray(k);require(a.length()==1);return a.getJSONObject(0)}
-            keys(root,"asset","scene","scenes","nodes","meshes","buffers","bufferViews","accessors")
+            keys(root,"asset","scene","scenes","nodes","meshes","buffers","bufferViews","accessors","materials")
             val asset=root.getJSONObject("asset");keys(asset,"version","generator");require(asset.get("version")=="2.0")
             require(int(root.get("scene"))==0)
             val scene=one(root,"scenes");keys(scene,"nodes");val nodes=scene.getJSONArray("nodes");require(nodes.length()==1 && int(nodes.get(0))==0)
             val node=one(root,"nodes");keys(node,"mesh","name");require(int(node.get("mesh"))==0)
             val mesh=one(root,"meshes");keys(mesh,"primitives","name")
-            val prim=one(mesh,"primitives");keys(prim,"attributes","indices","mode")
+            val prim=one(mesh,"primitives");keys(prim,"attributes","indices","mode","material")
             val attrs=prim.getJSONObject("attributes");keys(attrs,"POSITION")
             require(int(attrs.get("POSITION"))==0 && int(prim.get("indices"))==1 && opt(prim,"mode",4)==4)
+            var baseColor=doubleArrayOf(.04,.62,.58,1.0);var metallic=.08;var roughness=.58
+            fun unit(x:Any?):Double {require(x is Number);val v=x.toDouble();require(v.isFinite() && v in 0.0..1.0);return v}
+            if(prim.has("material")){
+                require(int(prim.get("material"))==0)
+                val mat=one(root,"materials");keys(mat,"name","pbrMetallicRoughness","alphaMode")
+                require(!mat.has("alphaMode") || mat.get("alphaMode")=="OPAQUE")
+                val pbr=if(mat.has("pbrMetallicRoughness"))mat.getJSONObject("pbrMetallicRoughness")else JSONObject()
+                keys(pbr,"baseColorFactor","metallicFactor","roughnessFactor")
+                if(pbr.has("baseColorFactor")){val a=pbr.getJSONArray("baseColorFactor");require(a.length()==4);baseColor=DoubleArray(4){unit(a.get(it))}}else baseColor=doubleArrayOf(1.0,1.0,1.0,1.0)
+                baseColor[3]=1.0
+                metallic=unit(if(pbr.has("metallicFactor"))pbr.get("metallicFactor")else 1.0)
+                roughness=unit(if(pbr.has("roughnessFactor"))pbr.get("roughnessFactor")else 1.0)
+            }else require(!root.has("materials"))
             val buf=one(root,"buffers");keys(buf,"byteLength");val length=int(buf.get("byteLength"))
             require(length<=bytes.size-start && bytes.size-start-length<=3)
             val views=root.getJSONArray("bufferViews");val acs=root.getJSONArray("accessors");require(views.length()==2 && acs.length()==2)
@@ -49,7 +62,7 @@ internal data class CustomStaticMesh(val positions:FloatArray,val indices:IntArr
             require(ic%3==0 && (po+pc*12<=io || io+ic*4<=po))
             val p=FloatArray(pc*3){i->b.getFloat(po+i*4).also{require(it.isFinite() && abs(it)<=10000)}}
             val indices=IntArray(ic){i->b.getInt(io+i*4).also{require(it in 0 until pc)}}
-            CustomStaticMesh(p,indices)
+            CustomStaticMesh(p,indices,baseColor,metallic,roughness)
         }.getOrNull()
     }
     // Rebuild a canonical local GLB. The foreign JSON and buffer are never sent to Filament.
@@ -67,7 +80,7 @@ internal data class CustomStaticMesh(val positions:FloatArray,val indices:IntArr
         val lo=FloatArray(3){Float.POSITIVE_INFINITY};val hi=FloatArray(3){Float.NEGATIVE_INFINITY}
         for(i in positions.indices){lo[i%3]=minOf(lo[i%3],positions[i]);hi[i%3]=maxOf(hi[i%3],positions[i])}
         val pBytes=positions.size*4;val iBytes=indices.size*4;val nBytes=normals.size*4;val total=pBytes+iBytes+nBytes
-        val json="""{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":2},"indices":1,"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0.04,0.62,0.58,1],"metallicFactor":0.08,"roughnessFactor":0.58}}],"buffers":[{"byteLength":$total}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":$pBytes,"target":34962},{"buffer":0,"byteOffset":$pBytes,"byteLength":$iBytes,"target":34963},{"buffer":0,"byteOffset":${pBytes+iBytes},"byteLength":$nBytes,"target":34962}],"accessors":[{"bufferView":0,"componentType":5126,"count":$count,"type":"VEC3","min":[${lo.joinToString(",")}],"max":[${hi.joinToString(",")}]},{"bufferView":1,"componentType":5125,"count":${indices.size},"type":"SCALAR"},{"bufferView":2,"componentType":5126,"count":$count,"type":"VEC3"}]}"""
+        val json="""{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":2},"indices":1,"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorFactor":[${baseColor.joinToString(",")}],"metallicFactor":$metallic,"roughnessFactor":$roughness}}],"buffers":[{"byteLength":$total}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":$pBytes,"target":34962},{"buffer":0,"byteOffset":$pBytes,"byteLength":$iBytes,"target":34963},{"buffer":0,"byteOffset":${pBytes+iBytes},"byteLength":$nBytes,"target":34962}],"accessors":[{"bufferView":0,"componentType":5126,"count":$count,"type":"VEC3","min":[${lo.joinToString(",")}],"max":[${hi.joinToString(",")}]},{"bufferView":1,"componentType":5125,"count":${indices.size},"type":"SCALAR"},{"bufferView":2,"componentType":5126,"count":$count,"type":"VEC3"}]}"""
         val j=json.toByteArray(Charsets.UTF_8);val padded=(j.size+3)/4*4
         val out=ByteBuffer.allocateDirect(28+padded+total).order(ByteOrder.LITTLE_ENDIAN)
         out.putInt(0x46546c67).putInt(2).putInt(out.capacity()).putInt(padded).putInt(0x4e4f534a).put(j)
