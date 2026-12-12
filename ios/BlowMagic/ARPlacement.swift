@@ -188,6 +188,7 @@ private struct WorldScene: UIViewRepresentable {
         var simulation=WorldMagicCore()
         var bounds=WorldMagicCore.Bounds(kind:1)
         var meshNode:SCNNode?
+        var worldCreature:CreatureStageController?
         var particleNodes:[Int:SCNNode]=[:]
         var particleShapes:[Int:SCNGeometry]=[:]
         // Recycle detached particles; the six effect geometries are shared.
@@ -230,7 +231,7 @@ private struct WorldScene: UIViewRepresentable {
             placementGeneration+=1
             stopTimer()
             if let anchor=anchor {view?.session.remove(anchor:anchor)}
-            suspend();content?.removeFromParentNode(); content=nil; anchor=nil; renderedKind=0;meshNode=nil
+            suspend();content?.removeFromParentNode(); content=nil; anchor=nil; renderedKind=0;meshNode=nil;worldCreature=nil
             message(tr("床にカメラを向け、ゆっくり動かしてタップ"))
         }
         @objc func place(_ gesture:UITapGestureRecognizer){
@@ -334,6 +335,21 @@ private struct WorldScene: UIViewRepresentable {
                 content.childNodes.forEach{$0.removeFromParentNode()};particleNodes.removeAll()
                 simulation.clear();bounds=WorldMagicCore.Bounds(kind:parent.kind)
                 let node=SCNNode();content.addChildNode(node);meshNode=node;renderedKind=parent.kind
+                worldCreature=nil
+                #if DEBUG || BLOWMAGIC_INTERNAL_METRICS
+                if let view=view {
+                    let spec=renderedKind==2 ? CreatureLabSpec.trex : CreatureLabSpec.fireDragon
+                    if let (model,_)=CreatureStageAssets.load(spec:spec) {
+                        let pose=CreatureLabPose(model:model,spec:spec)
+                        if pose.headNode != nil && pose.jawNode != nil {
+                            let detail=CreatureStageController(model:model,pose:pose,spec:spec,sceneView:view,worldMode:true)
+                            detail.attachWorld(to:node);worldCreature=detail
+                            view.scene.lightingEnvironment.contents=CreatureStageLighting.environmentImage()
+                            view.scene.lightingEnvironment.intensity=1.1
+                        }
+                    }
+                }
+                #endif
             }
             if abs(lastScale-parent.scale)>0.0001 || abs(lastYaw-parent.yaw)>0.0001 {
                 simulation.clear();particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll()
@@ -352,12 +368,18 @@ private struct WorldScene: UIViewRepresentable {
                 publishTarget(ready:ready)
                 if !ready {simulation.cancelEmission()}
             }else{aimYaw=parent.yaw*Double.pi/180;ready=true}
-            simulation.step(dt:dt,input:ready ? parent.input:0,kind:renderedKind,effect:parent.effect,bounds:bounds,tracking:true,aimYaw:aimYaw)
+            let input=ready ? parent.input:0
+            var origin:CreatureMesh.V?=nil
+            if let detail=worldCreature,let p=detail.updateWorld(time:simulation.time,power:simulation.power,effect:parent.effect),
+               p.x.isFinite,p.y.isFinite,p.z.isFinite {
+                origin=CreatureMesh.V(x:Double(p.x),y:Double(p.y),z:Double(p.z))
+            }
+            simulation.step(dt:dt,input:input,kind:renderedKind,effect:parent.effect,bounds:bounds,tracking:true,aimYaw:aimYaw,mouthOverride:origin)
             parent.sound.update(mode:"ar",effect:parent.effect,kind:renderedKind,power:Float(simulation.power),touch:parent.touch,ready:ready)
             let scale=Float(ARPlacementPolicy.scale(kind:renderedKind,userScale:parent.scale))
             content.scale=SCNVector3(scale,scale,scale)
             content.eulerAngles.y=Float(aimYaw)
-            meshNode?.geometry=Self.model(renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow,bounds:bounds).geometry
+            if worldCreature==nil {meshNode?.geometry=Self.model(renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow,bounds:bounds).geometry}
             let alive=Set(simulation.particles.map{$0.id})
             for id in Array(particleNodes.keys) where !alive.contains(id) {
                 if let node=particleNodes.removeValue(forKey:id) {node.removeFromParentNode();if particlePool.count<96 {particlePool.append(node)}}
