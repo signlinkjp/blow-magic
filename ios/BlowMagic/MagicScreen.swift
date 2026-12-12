@@ -145,15 +145,18 @@ struct MagicParticles: View {
     @State private var batchRenderer:MagicBatchRenderer?
     @State private var batchFrame:UIImage?
     @State private var batchAttempted=false
+    @State private var batchFailed=false
     private var batchRequested:Bool { _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_BATCH"] == "1" }
     private func renderBatch(size:CGSize)->UIImage? {
         let info=ProcessInfo.processInfo
-        guard batchRequested,(!info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair)) else{return nil}
+        guard batchRequested,!batchFailed,!particles.isEmpty,(!info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair)) else{return nil}
         if !batchAttempted {batchAttempted=true;batchRenderer=MagicBatchRenderer()}
-        return batchRenderer?.render(particles.map{p in
+        let result=batchRenderer?.render(particles.map{p in
             let f=p.age/p.ttl,r=p.radius*(p.kind == .fire ? CGFloat(1+f*1.6) : CGFloat(0.7+f*0.7))
             return MagicBatchRenderer.Particle(x:Float(p.x),y:Float(p.y),extent:Float(max(2,r*1.55)),kind:Float(Magic.allCases.firstIndex(of:p.kind) ?? 0),phase:Float(p.spin+p.age*5),opacity:Float(max(0,1-f)))
         },size:size)
+        if result==nil {batchFailed=true;batchRenderer=nil;NSLog("MAGIC_BATCH_FALLBACK backend=metal")}
+        return result
     }
     @State private var afterglow: Double = 0
     @State private var lastShot: Double = -10
@@ -356,7 +359,7 @@ struct MagicParticles: View {
                     }
                 }
                 .onChange(of:creature) { _ in particles.removeAll(); batchFrame=nil; emissionCarry=0; lastShot = -10; afterglow = 0 }
-                .onChange(of:phase) { value in if value != .active { stage.setPower(0); particles.removeAll(); batchFrame=nil; batchRenderer=nil; batchAttempted=false; last=nil; emissionCarry=0; lastShot = -10; afterglow=0 } }
+                .onChange(of:phase) { value in if value != .active { stage.setPower(0); particles.removeAll(); batchFrame=nil; batchRenderer=nil; batchAttempted=false; batchFailed=false; last=nil; emissionCarry=0; lastShot = -10; afterglow=0 } }
             }
         }
     }
