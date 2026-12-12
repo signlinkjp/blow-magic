@@ -139,3 +139,28 @@ internal object MagicSprites {
         doubleArrayOf(0.40, 0.40, 0.40, min(1.0, a))
     }
 }
+
+/**
+ * No.025: the flame's size, the Android half of `FlameStyle` in MagicScreen.swift.
+ *
+ * Same table on both platforms: the dragon keeps the No.024 plume at 標準 (the thickness the user
+ * asked to keep) and the T-Rex carries a 1.80 base, so even 小 is wider than the dragon's
+ * 標準 and 標準 is the big, thick flame asked for on the device. `tests/no025_contract.py` fails if
+ * either side drifts.
+ */
+internal object FlameStyle {
+    /** Stored value for "no explicit choice": the default for the creature in play. */
+    const val AUTO = -1
+    val steps = doubleArrayOf(0.80, 1.00, 1.30)                 // 小・標準・大
+    val bases = doubleArrayOf(1.00, 1.00, 1.80)                 // none, dragon, T-Rex
+
+    fun enabled(level: Int): Int = if (level == 0 || level == 2) level else 1
+
+    /** The level actually in force: automatic means 標準 for both, the T-Rex is larger by its base. */
+    fun shown(level: Int): Int = if (level == AUTO) 1 else enabled(level)
+
+    fun scale(level: Int, creature: Int): Float {
+        val base = if (creature in bases.indices) bases[creature] else 1.0
+        return (steps[shown(level)] * base).toFloat()
+    }
+}

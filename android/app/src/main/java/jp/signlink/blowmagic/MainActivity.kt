@@ -56,11 +56,15 @@ class MainActivity : ComponentActivity() {
     private var controller: LifecycleCameraController?=null
     private val faceDetector by lazy { FaceDetection.getClient(FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).enableTracking().build()) }
     private var cameraToken=0
+    /** No.025: true while the controller is bound to this activity's lifecycle. */
+    private var cameraBound=false
     private lateinit var track: Switch
     private lateinit var micSwitch:Switch
     private lateinit var sensitivitySlider:SeekBar
     @Volatile private var generation=0
     @Volatile private var sensitivity=1f
+    /** No.025: repaints the 小/標準/大 row when the creature in play changes the automatic level. */
+    private var paintFlameLevel:((Int)->Unit)?=null
     private var touch=false
     private var micPower=0f
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if(visible){ startCamera(); startMic() } }
@@ -204,9 +208,22 @@ class MainActivity : ComponentActivity() {
         // No.024: the selected magic keeps its own colour, so the control matches the cast
         // (and the iOS tiles use the same six accents).
         val accents=intArrayOf(0xFF3BC8E7.toInt(),0xFF4FE0C0.toInt(),0xFFFF8A2B.toInt(),0xFF3F8BFF.toInt(),0xFF2FB6C9.toInt(),0xFFFF6FA8.toInt())
-        fun paintSelection(selected:Int){ buttons.forEachIndexed { k,v -> v.alpha=if(k==selected)1f else 0.68f; v.backgroundTintList=android.content.res.ColorStateList.valueOf(if(k==selected) accents[k] else 0xFF2A3442.toInt()) } }
+        // No.025: the flame's size is the user's choice inside a fixed range, saved with the rest
+        // of the settings. It appears only while 炎 is the selected magic.
+        val flameRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL; visibility=View.GONE }
+        flameRow.addView(text(tr("炎の大きさ"),12f),LinearLayout.LayoutParams(0,-2,1f))
+        val flameButtons=mutableListOf<Button>()
+        fun paintFlame(level:Int){ flameButtons.forEachIndexed { k,v -> v.alpha=if(k==level)1f else 0.6f } }
+        paintFlameLevel={ level -> paintFlame(level) }
+        for(level in 0..2){ val b=button(listOf(tr("小"),tr("標準"),tr("大"))[level]); flameButtons.add(b)
+            b.setOnClickListener { particles.flameLevel=level;MagicPreferences.saveFlame(this@MainActivity,level);paintFlame(level) }
+            flameRow.addView(b,LinearLayout.LayoutParams(0,-2,1f)) }
+        fun paintSelection(selected:Int){ buttons.forEachIndexed { k,v -> v.alpha=if(k==selected)1f else 0.68f; v.backgroundTintList=android.content.res.ColorStateList.valueOf(if(k==selected) accents[k] else 0xFF2A3442.toInt()) }; flameRow.visibility=if(selected==2)View.VISIBLE else View.GONE } }
         for(group in 0..1){ val row=LinearLayout(this); for(i in group*3 until group*3+3){ val b=button(names[i]); buttons.add(b); b.setOnClickListener { sfx.ui("ui_tap");particles.effect=i;stage?.setEffect(i); paintSelection(i) }; b.alpha=if(i==1)1f else 0.68f; row.addView(b,LinearLayout.LayoutParams(0,-2,1f)) }; bottom.addView(row) }
         paintSelection(1)
+        bottom.addView(flameRow)
+        particles.flameLevel=MagicPreferences.flame(this)
+        paintFlame(FlameStyle.shown(particles.flameLevel))
         bottom.addView(button(tr("魔法を放つ（長押し）")).apply { setOnTouchListener { v,e -> when(e.actionMasked){ MotionEvent.ACTION_DOWN->{if(!visible||preview.previewStreamState.value!=PreviewView.StreamState.STREAMING)return@setOnTouchListener true;v.parent.requestDisallowInterceptTouchEvent(true);touch=true; refreshPower(); true}; MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{v.parent.requestDisallowInterceptTouchEvent(false);touch=false; refreshPower(); if(e.actionMasked==MotionEvent.ACTION_UP)v.performClick(); true}; else->true } } })
         val captureRow=LinearLayout(this)
         val photoButton=button(tr("📷 写真")); val videoButton=button(if(MagicEditionAccess.video(this))tr("● 動画") else tr("● 動画")+" PRO").apply{isEnabled=MagicEditionAccess.video(this@MainActivity)}; val mediaStatus=text("",12f)
@@ -270,7 +287,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart(){ super.onStart(); micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this);micSwitch.isChecked=micEnabled;sensitivitySlider.progress=((sensitivity-.5f)*100).roundToInt();visible=true;sfx.start(micEnabled); media.resume(); particles.resume(); stage?.resume(); startCamera(); startMic(); refreshPower() }
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus&&::particles.isInitialized){touch=false;micPower=0f;refreshPower();sfx.cancelCast()}}
-    override fun onStop(){ media.pause();sfx.pause(); visible=false; touch=false; stopMic(); particles.pause(); cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); clearAim(); stage?.pause(); super.onStop() }
+    override fun onStop(){ media.pause();sfx.pause(); visible=false; touch=false; stopMic(); particles.pause(); cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); cameraBound=false; clearAim(); stage?.pause(); super.onStop() }
     override fun onDestroy(){ media.close();sfx.release();stage?.release();stage=null; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); if(faceDetectorInitialized) faceDetector.close(); super.onDestroy() }
     private fun composite(w:Int,h:Int):Bitmap? {
         if(!visible || preview.previewStreamState.value != PreviewView.StreamState.STREAMING || preview.width<=0 || preview.height<=0 || particles.width<=0 || particles.height<=0)return null
@@ -290,29 +307,47 @@ class MainActivity : ComponentActivity() {
     private fun startCamera(){
         if(!allowed(Manifest.permission.CAMERA)){ cameraStatus.text=tr("カメラ許可なし（設定で変更）"); return }
         val token=++cameraToken
+        val selector=if(front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        // No.025: a bound LifecycleCameraController switches camera by selector alone. Unbinding and
+        // rebinding on every switch (and on every onStart) can leave the preview without a surface,
+        // which looks exactly like a frozen camera.
+        val existing=controller
+        if(existing!=null && cameraBound){
+            try {
+                existing.cameraSelector=selector
+                attachAnalyzer(existing,token)
+                cameraStatus.text=""
+                return
+            } catch(e:Exception){ Log.w("BlowMagic","CAMERA_SWITCH ${e.message}"); cameraBound=false }
+        }
         try {
             controller?.clearImageAnalysisAnalyzer(); controller?.unbind()
             val ctrl=LifecycleCameraController(this); controller=ctrl
-            ctrl.cameraSelector=if(front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+            ctrl.cameraSelector=selector
             ctrl.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
-            run {
-                val detector=faceDetector; faceDetectorInitialized=true
-                ctrl.setImageAnalysisAnalyzer(ContextCompat.getMainExecutor(this), MlKitAnalyzer(listOf(detector),ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED,ContextCompat.getMainExecutor(this)){ result ->
-                    if(visible && token==cameraToken){
-                        val faces=runCatching { result.getValue(detector) }.getOrNull().orEmpty()
-                        if(!front) particles.updateFaces(faces.map { it.boundingBox })
-                        val face=if(front) faces.maxByOrNull { it.boundingBox.width().toLong()*it.boundingBox.height() } else faces.firstOrNull { it.trackingId == particles.selectedFaceId } ?: faces.minByOrNull { val b=it.boundingBox; val x=b.exactCenterX()-particles.selectedX; val y=b.exactCenterY()-particles.selectedY; x*x+y*y }
-                        if(!front && face!=null){particles.selectedFaceId=face.trackingId;particles.selectedX=face.boundingBox.exactCenterX();particles.selectedY=face.boundingBox.exactCenterY()}
-                        val left=face?.getLandmark(FaceLandmark.MOUTH_LEFT)?.position
-                        val right=face?.getLandmark(FaceLandmark.MOUTH_RIGHT)?.position
-                        val lower=face?.getLandmark(FaceLandmark.MOUTH_BOTTOM)?.position
-                        if(!front && face!=null){setAim(face.boundingBox.exactCenterX(),face.boundingBox.exactCenterY())} else if(front && left!=null && right!=null){ val x=(left.x+right.x)/2f; val y=(left.y+right.y)/2f; setAim(x,if(lower!=null) (y+lower.y)/2f else y) } else clearAim()
-                    }
-                })
-            }
-            preview.controller=ctrl; ctrl.bindToLifecycle(this); cameraStatus.text=""
-        } catch(e:Exception){ cameraStatus.text=tr("カメラ利用不可"); controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); clearAim() }
+            attachAnalyzer(ctrl,token)
+            preview.controller=ctrl; ctrl.bindToLifecycle(this); cameraBound=true; cameraStatus.text=""
+        } catch(e:Exception){ cameraStatus.text=tr("カメラ利用不可"); controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); cameraBound=false; clearAim() }
     }
+    /** No.025: the face analyzer is attached without unbinding the camera. */
+    private fun attachAnalyzer(ctrl:LifecycleCameraController,token:Int){
+        run {
+            val detector=faceDetector; faceDetectorInitialized=true
+            ctrl.setImageAnalysisAnalyzer(ContextCompat.getMainExecutor(this), MlKitAnalyzer(listOf(detector),ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED,ContextCompat.getMainExecutor(this)){ result ->
+                if(visible && token==cameraToken){
+                    val faces=runCatching { result.getValue(detector) }.getOrNull().orEmpty()
+                    if(!front) particles.updateFaces(faces.map { it.boundingBox })
+                    val face=if(front) faces.maxByOrNull { it.boundingBox.width().toLong()*it.boundingBox.height() } else faces.firstOrNull { it.trackingId == particles.selectedFaceId } ?: faces.minByOrNull { val b=it.boundingBox; val x=b.exactCenterX()-particles.selectedX; val y=b.exactCenterY()-particles.selectedY; x*x+y*y }
+                    if(!front && face!=null){particles.selectedFaceId=face.trackingId;particles.selectedX=face.boundingBox.exactCenterX();particles.selectedY=face.boundingBox.exactCenterY()}
+                    val left=face?.getLandmark(FaceLandmark.MOUTH_LEFT)?.position
+                    val right=face?.getLandmark(FaceLandmark.MOUTH_RIGHT)?.position
+                    val lower=face?.getLandmark(FaceLandmark.MOUTH_BOTTOM)?.position
+                    if(!front && face!=null){setAim(face.boundingBox.exactCenterX(),face.boundingBox.exactCenterY())} else if(front && left!=null && right!=null){ val x=(left.x+right.x)/2f; val y=(left.y+right.y)/2f; setAim(x,if(lower!=null) (y+lower.y)/2f else y) } else clearAim()
+                }
+            })
+        }
+    }
+
     private fun refreshPower(){ val p=if(labEffect!=null && visible) .8f else max(if(touch)0.75f else 0f,if(sfx.blocksMic())0f else micPower); particles.power=p; stage?.setPower(p); meter.progress=(p*100).toInt() }
     /** The real 3D stage replaces the software creature; the software one stays as a fallback. */
     private fun setStageCreature(kind:Int){
@@ -321,6 +356,7 @@ class MainActivity : ComponentActivity() {
         if(kind==0||view==null||!stageAssetsAvailable()){ view?.setCreature(0); view?.visibility=View.GONE; stageKind=0; particles.setCreature(kind); return }
         stageKind=kind; view.visibility=View.VISIBLE; view.setCreature(kind); view.setPower(particles.power)
         particles.setCreature(0)
+        paintFlameLevel?.invoke(FlameStyle.shown(particles.flameLevel))
         watchStageLoad(kind,0)
     }
     /**
@@ -400,6 +436,8 @@ private class MagicView(context:android.content.Context):View(context){
     private var gpuParticles:MagicGpuParticles?=null
     private var gpuAttempted=false
     var effect=1; var power=0f
+    /** No.025: FlameStyle.AUTO (the T-Rex is born larger) or 0/1/2 = 小/標準/大. */
+    var flameLevel=FlameStyle.AUTO
         set(value){val wake=field<=.025f && value>.025f;field=value;if(wake&&running)invalidate()}
     var autoTrack=true; var onManualOrigin:(()->Unit)?=null; var onFaceSelected:(()->Unit)?=null
     var stageMouth:(()->PointF?)?=null; var stageShadow:(()->PointF?)?=null
@@ -428,6 +466,8 @@ private class MagicView(context:android.content.Context):View(context){
     private fun drawScene(c:Canvas,advance:Boolean){
         val now=if(advance || last==0L)android.os.SystemClock.elapsedRealtime() else last; val dt=if(!advance || last==0L)0f else ((now-last)/1000f).coerceIn(0f,.05f); if(advance)last=now
         val d=resources.displayMetrics.density; val it=items.iterator()
+        // No.025: one multiplier for the flame, from the shared FlameStyle table.
+        val flame=FlameStyle.scale(flameLevel,creature)
         while(advance && it.hasNext()){ val p=it.next(); val move=p.flight?.let{MagicMath.flightStep(p.age,dt,it)} ?: dt; if(p.flight==null){val gravity=when(p.kind){0->-15f;1->-22f;2->-95f;3->120f;4->310f;else->65f};p.vy+=gravity*d*move;if(p.kind==0||p.kind==5)p.vx+=sin(p.age*8+p.seed)*36f*d*move}; p.age+=dt; p.x+=p.vx*move; p.y+=p.vy*move; if(p.age>=p.ttl)it.remove() }
         val m=mouth?.takeIf { autoTrack && now-mouthTime<450 && it.x in 0f..width.toFloat() && it.y in 0f..height.toFloat() }
         val tx=m?.x ?: ox*width; val ty=m?.y ?: oy*height; val flip=tx<width*.5f
@@ -477,7 +517,8 @@ private class MagicView(context:android.content.Context):View(context){
             paint.style=Paint.Style.FILL; paint.shader=null
             for(p in items){
                 val f=p.age/p.ttl; val a=(1f-f).coerceIn(0f,1f)
-                val gr=p.radius*(if(p.kind==2) 2.0f+f*2.1f else 1.5f+f*1.5f)
+                val grow=if(p.kind==2) (2.0f+f*2.1f)*flame else 1.5f+f*1.5f
+                val gr=p.radius*grow
                 if(p.x<-gr||p.x>width+gr||p.y<-gr||p.y>height+gr)continue
                 paint.alpha=((a*a*(if(p.kind==2) .44f else .30f))*255).toInt().coerceIn(0,255)
                 c.drawBitmap(MagicSprites.glow(p.kind),null,RectF(p.x-gr,p.y-gr,p.x+gr,p.y+gr),paint)
@@ -508,7 +549,7 @@ private class MagicView(context:android.content.Context):View(context){
                     if(f>.86f){val pr=r*(1+(f-.86f)*6);paint.style=Paint.Style.STROKE;paint.color=Color.argb(((1-f)/.14f*.7f*255).toInt().coerceIn(0,255),120,235,255);paint.strokeWidth=1.2f*d;c.drawCircle(bx,by,pr,paint);paint.style=Paint.Style.FILL}
                 }
                 2->{ // No.024 炎: 事前生成した火炎スプライトを加算合成し、重なりを1本の火柱にする
-                    val r=p.radius*(1+f*1.0f); val rise=r*max(0f,f-.30f)*.85f; val sway=sin(p.age*9+p.seed)*r*.30f
+                    val r=p.radius*(1+f*1.0f)*flame; val rise=r*max(0f,f-.30f)*.85f; val sway=sin(p.age*9+p.seed)*r*.30f
                     val av=(1f-f).coerceIn(0f,1f)
                     val prev=paint.xfermode
                     paint.xfermode=PorterDuffXfermode(PorterDuff.Mode.ADD)
@@ -553,7 +594,7 @@ private class MagicView(context:android.content.Context):View(context){
             val prevXfer=paint.xfermode
             paint.xfermode=PorterDuffXfermode(PorterDuff.Mode.ADD)
             paint.shader=null; paint.style=Paint.Style.FILL
-            val s=min(width,height)*.042f*(.55f+.85f*power)
+            val s=min(width,height)*.042f*(.55f+.85f*power)*flame
             if(effect==2){
                 for(k in 0..2){
                     val kd=k.toFloat()
@@ -577,6 +618,9 @@ internal object MagicPreferences{
     fun sensitivity(c:android.content.Context)=store(c).getFloat("sensitivity",1f).coerceIn(.5f,2f)
     fun saveMic(c:android.content.Context,v:Boolean){store(c).edit().putBoolean("mic",v).apply()}
     fun saveSensitivity(c:android.content.Context,v:Float){store(c).edit().putFloat("sensitivity",v.coerceIn(.5f,2f)).apply()}
+    // No.025: -1 = automatic (the T-Rex is born larger), 0/1/2 = 小/標準/大 chosen by the user.
+    fun flame(c:android.content.Context)=store(c).getInt("flame",FlameStyle.AUTO).coerceIn(-1,2)
+    fun saveFlame(c:android.content.Context,v:Int){store(c).edit().putInt("flame",v.coerceIn(-1,2)).apply()}
 }
 class HomeActivity:ComponentActivity(){
     private var pendingAR=false
@@ -655,6 +699,10 @@ internal object MagicLanguage {
         "操作パネルを隠す" to listOf("操作パネルを隠す","Hide controls","隐藏操作面板","隱藏操作面板","조작 패널 숨기기","Ocultar controles","Masquer les commandes","Bedienfeld ausblenden","Ocultar controles","Nascondi comandi","ซ่อนแผงควบคุม","Ẩn bảng điều khiển"),
         "操作パネルを表示" to listOf("操作パネルを表示","Show controls","显示操作面板","顯示操作面板","조작 패널 표시","Mostrar controles","Afficher les commandes","Bedienfeld anzeigen","Mostrar controles","Mostra comandi","แสดงแผงควบคุม","Hiện bảng điều khiển"),
         "無料版" to listOf("無料版","Free","免费版","免費版","무료 버전","Gratis","Gratuit","Kostenlos","Grátis","Gratis","ฟรี","Miễn phí"),
+        "炎の大きさ" to listOf("炎の大きさ","Flame size","火焰大小","火焰大小","불꽃 크기","Tamaño de llama","Taille de la flamme","Flammengröße","Tamanho da chama","Dimensione fiamma","ขนาดเปลวไฟ","Cỡ lửa"),
+        "小" to listOf("小","Small","小","小","작게","Pequeña","Petite","Klein","Pequena","Piccola","เล็ก","Nhỏ"),
+        "標準" to listOf("標準","Standard","标准","標準","표준","Estándar","Standard","Standard","Padrão","Standard","มาตรฐาน","Tiêu chuẩn"),
+        "大" to listOf("大","Large","大","大","크게","Grande","Grande","Groß","Grande","Grande","ใหญ่","Lớn"),
         "開発用PROプレビュー" to listOf("開発用PROプレビュー","Developer PRO preview","开发用PRO预览","開發用PRO預覽","개발용 PRO 미리보기","Vista PRO de desarrollo","Aperçu PRO de développement","PRO-Entwicklungsvorschau","Prévia PRO de desenvolvimento","Anteprima PRO di sviluppo","ตัวอย่าง PRO สำหรับพัฒนา","Xem thử PRO cho phát triển"),
         "無料版：6種類の魔法・通常カメラ・ドラゴンAR・写真保存" to listOf("無料版：6種類の魔法・通常カメラ・ドラゴンAR・写真保存","Free: six spells, live camera, dragon AR and photos","免费：六种魔法、普通相机、龙AR和照片保存","免費：六種魔法、一般相機、龍AR及照片儲存","무료: 마법 6종, 일반 카메라, 드래곤 AR, 사진 저장","Gratis: seis hechizos, cámara, dragón AR y fotos","Gratuit : six sorts, caméra, dragon RA et photos","Kostenlos: sechs Zauber, Kamera, Drachen-AR und Fotos","Grátis: seis magias, câmera, dragão AR e fotos","Gratis: sei magie, fotocamera, drago AR e foto","ฟรี: เวท 6 แบบ กล้องปกติ มังกร AR และภาพถ่าย","Miễn phí: 6 phép, camera, rồng AR và ảnh"),
         "PRO：無料版の全機能＋恐竜・動画保存" to listOf("PRO：無料版の全機能＋恐竜・動画保存","PRO: all free features plus dinosaur and video saving","PRO：全部免费功能＋恐龙和视频保存","PRO：全部免費功能＋恐龍及影片儲存","PRO: 모든 무료 기능과 공룡, 영상 저장","PRO: todo lo gratis más dinosaurio y vídeos","PRO : toutes les fonctions gratuites, dinosaure et vidéos","PRO: alles Kostenlose plus Dino und Videos","PRO: tudo do grátis mais dinossauro e vídeos","PRO: tutte le funzioni gratuite più dinosauro e video","PRO: ทุกฟังก์ชันฟรี พร้อมไดโนเสาร์และบันทึกวิดีโอ","PRO: mọi tính năng miễn phí, thêm khủng long và lưu video"),

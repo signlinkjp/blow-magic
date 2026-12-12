@@ -2001,6 +2001,62 @@
       "Mostra comandi",
       "แสดงแผงควบคุม",
       "Hiện bảng điều khiển"
+    ],
+    "炎の大きさ": [
+      "炎の大きさ",
+      "Flame size",
+      "火焰大小",
+      "火焰大小",
+      "불꽃 크기",
+      "Tamaño de llama",
+      "Taille de la flamme",
+      "Flammengröße",
+      "Tamanho da chama",
+      "Dimensione fiamma",
+      "ขนาดเปลวไฟ",
+      "Cỡ lửa"
+    ],
+    "小": [
+      "小",
+      "Small",
+      "小",
+      "小",
+      "작게",
+      "Pequeña",
+      "Petite",
+      "Klein",
+      "Pequena",
+      "Piccola",
+      "เล็ก",
+      "Nhỏ"
+    ],
+    "標準": [
+      "標準",
+      "Standard",
+      "标准",
+      "標準",
+      "표준",
+      "Estándar",
+      "Standard",
+      "Standard",
+      "Padrão",
+      "Standard",
+      "มาตรฐาน",
+      "Tiêu chuẩn"
+    ],
+    "大": [
+      "大",
+      "Large",
+      "大",
+      "大",
+      "크게",
+      "Grande",
+      "Grande",
+      "Groß",
+      "Grande",
+      "Grande",
+      "ใหญ่",
+      "Lớn"
     ]
   }
 }

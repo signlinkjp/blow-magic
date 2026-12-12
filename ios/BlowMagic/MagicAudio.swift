@@ -23,6 +23,10 @@ final class MagicAudio {
         observer=NotificationCenter.default.addObserver(forName:AVAudioSession.interruptionNotification,object:nil,queue:.main){[weak self] note in
             guard let self=self,let raw=note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,let type=AVAudioSession.InterruptionType(rawValue:raw)else{return}
             self.interrupted=(type == .began);self.cancelCast();self.stopPlayers()
+            // No.025: a finished interruption has to release the mute. Only `stop()` cleared this
+            // flag before, so after one phone call every later cast stayed silent until the
+            // player left LIVE MAGIC and came back.
+            if type == .ended { self.interrupted=false }
         }
     }
     deinit{if let observer {NotificationCenter.default.removeObserver(observer)}}

@@ -24,18 +24,112 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         guard let cg=ci.createCGImage(image,from:image.extent) else {return nil}
         return UIImage(cgImage:cg)
     }
-    private let cameraQueue = DispatchQueue(label:"magic.camera")
+    // No.025: one serial queue per job. The session is configured, started and stopped on
+    // `sessionQueue`, and sample buffers are delivered on `frameQueue`. They used to be the same
+    // queue, and `startRunning()`/`stopRunning()` are blocking calls: a start or stop could wait
+    // on a frame callback that was waiting for that same queue. The preview then stayed on its
+    // last frame with no error and no way back — the freeze reported on the Build 5 device. Face
+    // detection also moved off the frame queue onto `visionQueue` (a 60 ms Vision pass there
+    // starves frame delivery and, through it, the heartbeat that notices a dead camera).
+    private let sessionQueue = DispatchQueue(label:"magic.session",qos:.userInitiated)
+    private let frameQueue = DispatchQueue(label:"magic.camera",qos:.userInteractive)
+    private let visionQueue = DispatchQueue(label:"magic.vision",qos:.utility)
     private let audioQueue = DispatchQueue(label:"magic.audio")
     private let audioSlot=DispatchSemaphore(value:1)
     private let engine = AVAudioEngine()
     private var tapInstalled = false
     private var detector = EnhancedBreathDetector()
-    private var active = false // main queue only
-    private var generation = 0
+    // State shared by the main queue, the session queue, the frame queue and Vision.
+    private let stateLock = NSLock()
+    private var active = false
+    private var cameraToken = 0
+    private var analysisEnabled = false
+    private var analysisIsFront = false
+    private var lastFrameAt: TimeInterval = 0
+    private var lastAnalysis: TimeInterval = 0
+    private var visionBusy = false
+    private var interrupted = false
+    private var lastRecovery: TimeInterval = 0
+    private var sinceRestart = 0
+    private var watchdog: DispatchSourceTimer?
+    private var observers: [NSObjectProtocol] = []
+    private var generation = 0 // main queue only
     @Published private(set) var front = false
     @Published private(set) var mouth: MouthSample?
-    private var faces: [(id: UUID, center: CGPoint, size: CGSize)] = []
+    private var faces: [(id: UUID, center: CGPoint, size: CGSize)] = [] // main queue only
     private var selectedFacePoint: CGPoint?
+    private var micEnabled = true
+    @Published private(set) var power: Float = 0
+    @Published private(set) var cameraStatus = tr("カメラを準備中")
+    @Published private(set) var micStatus = tr("マイクを準備中")
+    private var sensitivity: Float = 1 // audio queue only
+
+    private var isActive: Bool { stateLock.lock(); defer{stateLock.unlock()}; return active }
+    private var tokenNow: Int { stateLock.lock(); defer{stateLock.unlock()}; return cameraToken }
+    private var isInterrupted: Bool { stateLock.lock(); defer{stateLock.unlock()}; return interrupted }
+    private var lastFrameAge: TimeInterval { stateLock.lock(); defer{stateLock.unlock()}; return ProcessInfo.processInfo.systemUptime-lastFrameAt }
+
+    override init() {
+        super.init()
+        let center = NotificationCenter.default
+        // No.025: a capture session that is interrupted (a call, Siri, Control Centre, an audio
+        // route change), that fails with a runtime error, or whose media services are reset keeps
+        // `isRunning == true` and simply stops delivering frames. Without these observers the
+        // preview froze until the screen was left and entered again; each of them now recovers.
+        observers.append(center.addObserver(forName:.AVCaptureSessionWasInterrupted,object:session,queue:.main){[weak self] _ in
+            guard let self=self else{return}
+            self.stateLock.lock(); self.interrupted=true; self.stateLock.unlock()
+            self.clearFrame(); self.cameraStatus = tr("カメラ切替中")
+        })
+        observers.append(center.addObserver(forName:.AVCaptureSessionInterruptionEnded,object:session,queue:.main){[weak self] _ in
+            guard let self=self else{return}
+            self.stateLock.lock(); self.interrupted=false; self.stateLock.unlock()
+            self.cameraStatus = tr("カメラ準備中")
+            self.requestCamera()
+        })
+        observers.append(center.addObserver(forName:.AVCaptureSessionRuntimeError,object:session,queue:.main){[weak self] _ in
+            self?.recover("runtime error")
+        })
+        observers.append(center.addObserver(forName:.AVCaptureSessionDidStartRunning,object:session,queue:.main){[weak self] _ in
+            guard let self=self else{return}
+            self.stateLock.lock(); self.lastFrameAt=ProcessInfo.processInfo.systemUptime; self.sinceRestart=0; self.stateLock.unlock()
+            self.cameraStatus = ""
+        })
+        observers.append(center.addObserver(forName:UIApplication.willEnterForegroundNotification,object:nil,queue:.main){[weak self] _ in
+            guard let self=self, self.isActive else{return}
+            // The session can come back from the background running but silent. Only a session
+            // that really stopped (or has gone quiet) is reconfigured, so returning to the app
+            // does not restart a camera that is already fine.
+            self.sessionQueue.async {
+                let quiet = self.lastFrameAge > 1.0
+                if !self.session.isRunning || quiet { DispatchQueue.main.async { self.requestCamera() } }
+            }
+        })
+        observers.append(center.addObserver(forName:AVAudioSession.interruptionNotification,object:nil,queue:.main){[weak self] note in
+            guard let self=self,
+                  let raw=note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type=AVAudioSession.InterruptionType(rawValue:raw), type == .ended else{return}
+            // The breath detector's engine is stopped by the interruption and never restarted it.
+            if self.isActive, self.micEnabled, !self.engine.isRunning { self.requestMic() }
+        })
+        let timer = DispatchSource.makeTimerSource(queue:sessionQueue)
+        timer.schedule(deadline:.now()+3,repeating:1)
+        timer.setEventHandler{[weak self] in self?.heartbeat()}
+        timer.resume(); watchdog = timer
+    }
+    deinit {
+        observers.forEach{NotificationCenter.default.removeObserver($0)}
+        watchdog?.cancel()
+    }
+
+    private func setActive(_ value: Bool) {
+        stateLock.lock()
+        active = value
+        if !value { analysisEnabled = false; visionBusy = false; interrupted = false }
+        cameraToken += 1
+        stateLock.unlock()
+    }
+
     func selectFace(at point: CGPoint, in view: CGSize) -> Bool {
         guard !front else { return false }
         let candidates = faces.compactMap { face -> (UUID, CGFloat)? in
@@ -44,116 +138,188 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
             return distance < min(view.width,view.height)*0.20 ? (face.id,distance) : nil
         }
         guard let id = candidates.min(by: {$0.1 < $1.1})?.0 else { return false }
-        selectedFacePoint=faces.first(where: {$0.id == id})?.center; return true
+        stateLock.lock(); selectedFacePoint = faces.first(where: {$0.id == id})?.center; stateLock.unlock()
+        return true
     }
     private let videoOutput = AVCaptureVideoDataOutput()
-    private var cameraToken = 0 // main only
-    private var analysisToken = 0 // camera queue only
-    private var analysisEnabled = false
-    private var analysisIsFront = false
-    private var lastAnalysis: TimeInterval = 0
-    private let faceRequest = VNDetectFaceLandmarksRequest()
-    private var micEnabled = true
-    @Published private(set) var power: Float = 0
-    @Published private(set) var cameraStatus = tr("カメラを準備中")
-    @Published private(set) var micStatus = tr("マイクを準備中")
-    private var sensitivity: Float = 1 // audio queue only
 
     func setSensitivity(_ value: Float) { audioQueue.async { self.sensitivity = value } }
     func start() {
-        guard !active else { return }; active = true; generation += 1
+        guard !isActive else { return }
+        setActive(true); generation += 1
         sfx.start("live",mic:micEnabled);media.onSound={[weak self] name in self?.sfx.ui(name)};requestCamera(); requestMic()
     }
     func startAudioOnly() {
-        guard !active else { return }; active = true; generation += 1; sfx.start("ar",mic:micEnabled);requestMic()
+        guard !isActive else { return }
+        setActive(true); generation += 1; sfx.start("ar",mic:micEnabled);requestMic()
     }
     func stop(completion: (() -> Void)? = nil) {
-        media.stop(); sfx.stop();clearFrame(); active = false; generation += 1; cameraToken += 1; power = 0; mouth = nil
-        cameraQueue.async { if self.session.isRunning { self.session.stopRunning() }; self.analysisEnabled = false; if let completion = completion { DispatchQueue.main.async(execute:completion) } }
+        media.stop(); sfx.stop();clearFrame(); setActive(false); power = 0; mouth = nil
+        sessionQueue.async { [weak self] in
+            guard let self=self else{return}
+            if self.session.isRunning { self.session.stopRunning() }
+            if let completion = completion { DispatchQueue.main.async(execute:completion) }
+        }
         stopMic()
     }
-    func switchCamera() { guard !media.busy else {return}; power=0;sfx.cancelCast();cameraStatus=tr("カメラ切替中"); clearFrame(); front.toggle(); mouth = nil; faces=[]; selectedFacePoint=nil; if active { requestCamera() } }
+    func switchCamera() {
+        guard !media.busy else {return}
+        power=0;sfx.cancelCast();cameraStatus=tr("カメラ切替中"); clearFrame(); front.toggle(); mouth = nil; faces=[]
+        stateLock.lock(); selectedFacePoint=nil; stateLock.unlock()
+        if isActive { requestCamera() }
+    }
     func setMic(_ enabled: Bool) {
         guard micEnabled != enabled else {return}
         micEnabled = enabled;sfx.setMic(enabled);generation += 1; power = 0
-        if enabled && active { requestMic() } else { stopMic(); micStatus = tr("息検知 OFF") }
+        if enabled && isActive { requestMic() } else { stopMic(); micStatus = tr("息検知 OFF") }
     }
+
+    /// Main queue: ask for permission, then hand the whole session change to `sessionQueue`.
     private func requestCamera() {
-        cameraStatus=tr("カメラ準備中"); cameraToken += 1; let token = cameraToken; let position: AVCaptureDevice.Position = front ? .front : .back
+        cameraStatus=tr("カメラ準備中")
+        stateLock.lock(); cameraToken += 1; let token=cameraToken; stateLock.unlock()
+        let position: AVCaptureDevice.Position = front ? .front : .back
         AVCaptureDevice.requestAccess(for:.video) { granted in
             DispatchQueue.main.async {
-                guard self.active, self.cameraToken == token, (self.front ? AVCaptureDevice.Position.front : .back) == position else { return }
+                guard self.isActive, self.tokenNow == token, (self.front ? AVCaptureDevice.Position.front : .back) == position else { return }
                 guard granted else { self.cameraStatus = tr("カメラ許可が必要（設定で変更）"); return }
-                self.cameraQueue.async {
-                    guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for:.video, position:position), let input = try? AVCaptureDeviceInput(device:device) else {
-                        DispatchQueue.main.async { self.cameraStatus = tr("カメラ利用不可") }; return
-                    }
-                    self.session.beginConfiguration()
-                    self.session.sessionPreset = .high
-                    let old = self.session.inputs
-                    old.forEach { self.session.removeInput($0) }
-                    let ok = self.session.canAddInput(input)
-                    if ok { self.session.addInput(input) } else { old.forEach { if self.session.canAddInput($0) { self.session.addInput($0) } } }
-                    if ok && !self.session.outputs.contains(where: { $0 === self.videoOutput }) && self.session.canAddOutput(self.videoOutput) {
-                        self.videoOutput.alwaysDiscardsLateVideoFrames = true
-                        self.videoOutput.setSampleBufferDelegate(self, queue:self.cameraQueue)
-                        self.session.addOutput(self.videoOutput)
-                    }
-                    if let c = self.videoOutput.connection(with:.video) {
-                        if c.isVideoOrientationSupported { c.videoOrientation = .portrait }
-                        if c.isVideoMirroringSupported { c.automaticallyAdjustsVideoMirroring = false; c.isVideoMirrored = position == .front }
-                    }
-                    self.clearFrame(); self.analysisToken = token; self.analysisEnabled = ok && self.session.outputs.contains(where: { $0 === self.videoOutput }); self.analysisIsFront = position == .front; self.lastAnalysis = 0
-                    self.session.commitConfiguration()
-                    if ok && !self.session.isRunning { self.session.startRunning() }
-                    let ready=self.analysisEnabled
-                    DispatchQueue.main.async { if self.active && self.cameraToken == token { self.cameraStatus = ready ? "" : tr("カメラ切替失敗") } }
-                }
+                self.sessionQueue.async { self.configure(position:position,token:token) }
             }
         }
     }
+
+    /// session queue only. Everything that touches the session happens here.
+    private func configure(position: AVCaptureDevice.Position, token: Int) {
+        guard isActive, tokenNow == token else { return }
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for:.video, position:position),
+              let input = try? AVCaptureDeviceInput(device:device) else {
+            DispatchQueue.main.async { if self.isActive, self.tokenNow == token { self.cameraStatus = tr("カメラ利用不可") } }
+            return
+        }
+        // A running session whose input is swapped can keep the preview on its last frame, so the
+        // swap happens on a stopped session and the session is started again afterwards.
+        if session.isRunning { session.stopRunning() }
+        let previous = session.inputs
+        session.beginConfiguration()
+        session.sessionPreset = .high
+        previous.forEach { session.removeInput($0) }
+        let ok = session.canAddInput(input)
+        if ok { session.addInput(input) } else { previous.forEach { if session.canAddInput($0) { session.addInput($0) } } }
+        if !session.outputs.contains(where: { $0 === videoOutput }) && session.canAddOutput(videoOutput) {
+            videoOutput.alwaysDiscardsLateVideoFrames = true
+            videoOutput.setSampleBufferDelegate(self, queue:frameQueue)
+            session.addOutput(videoOutput)
+        }
+        let wired = session.outputs.contains(where: { $0 === videoOutput })
+        if let connection = videoOutput.connection(with:.video) {
+            if connection.isVideoOrientationSupported { connection.videoOrientation = .portrait }
+            if connection.isVideoMirroringSupported { connection.automaticallyAdjustsVideoMirroring = false; connection.isVideoMirrored = position == .front }
+        }
+        session.commitConfiguration()
+        clearFrame()
+        stateLock.lock()
+        analysisEnabled = ok && wired
+        analysisIsFront = position == .front
+        lastAnalysis = 0
+        lastFrameAt = ProcessInfo.processInfo.systemUptime
+        sinceRestart = 0
+        stateLock.unlock()
+        if ok && !session.isRunning { session.startRunning() }
+        stateLock.lock(); let ready = analysisEnabled; stateLock.unlock()
+        DispatchQueue.main.async { if self.isActive, self.tokenNow == token { self.cameraStatus = ready ? "" : tr("カメラ切替失敗") } }
+    }
+
+    private func recover(_ reason: String) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now-lastRecovery > 2 else { return }
+        lastRecovery = now
+        NSLog("Capture: recovering the camera after %@", reason)
+        clearFrame(); cameraStatus = tr("カメラ準備中")
+        guard isActive else { return }
+        requestCamera()
+    }
+
+    /// session queue only. A camera that reports `isRunning` while no frame arrives for two
+    /// seconds is restarted: that is what an interruption, a media-services reset or a thermal
+    /// trip looks like from this side, and nothing else in the app would notice.
+    private func heartbeat() {
+        stateLock.lock()
+        let live=active, enabled=analysisEnabled, blocked=interrupted
+        let since=ProcessInfo.processInfo.systemUptime-lastFrameAt
+        stateLock.unlock()
+        guard live, enabled, !blocked, session.isRunning, since > 2.0 else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now-lastRecovery > 2 else { return }
+        lastRecovery = now
+        NSLog("Capture: no frame for %.1f s, restarting the session", since)
+        session.stopRunning()
+        if isActive, !isInterrupted { session.startRunning() }
+        stateLock.lock(); lastFrameAt = ProcessInfo.processInfo.systemUptime; sinceRestart += 1; let attempts = sinceRestart; stateLock.unlock()
+        if attempts >= 3 { DispatchQueue.main.async { if self.isActive { self.cameraStatus = tr("カメラ利用不可") } } }
+    }
+
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = ProcessInfo.processInfo.systemUptime
-        guard analysisEnabled, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         frameLock.lock(); latestFrame=buffer; latestTime=now; frameLock.unlock()
-        guard now - lastAnalysis >= 0.10 else {return}
-        lastAnalysis = now; let token = analysisToken
-        var sample: MouthSample?
-        var detectedFaces: [(id: UUID, center: CGPoint, size: CGSize)] = []
-        do {
-            try VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:]).perform([faceRequest])
-            let observations = faceRequest.results ?? []
-            detectedFaces = observations.map { face in let b=face.boundingBox; return (face.uuid,CGPoint(x:b.midX*CGFloat(CVPixelBufferGetWidth(buffer)),y:(1-b.midY)*CGFloat(CVPixelBufferGetHeight(buffer))),CGSize(width:CVPixelBufferGetWidth(buffer),height:CVPixelBufferGetHeight(buffer))) }
-            let chosen = (selectedFacePoint.flatMap { target in observations.min(by: { a,b in
-                let size=CGSize(width:CVPixelBufferGetWidth(buffer),height:CVPixelBufferGetHeight(buffer))
-                func distance(_ face: VNFaceObservation) -> CGFloat { let box=face.boundingBox; return hypot(box.midX*size.width-target.x,(1-box.midY)*size.height-target.y) }
-                return distance(a)<distance(b)
-            }) }) ?? observations.max(by: { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height })
-            if let chosen=chosen, selectedFacePoint != nil { let b=chosen.boundingBox; selectedFacePoint=CGPoint(x:b.midX*CGFloat(CVPixelBufferGetWidth(buffer)),y:(1-b.midY)*CGFloat(CVPixelBufferGetHeight(buffer))) }
-            if let face = chosen {
-                let points = face.landmarks?.outerLips?.normalizedPoints ?? []
-                let isFront = analysisIsFront
-                if isFront && points.isEmpty { DispatchQueue.main.async { if self.cameraToken == token { self.mouth = nil } }; return }
-                let x = isFront ? points.reduce(CGFloat(0)) { $0 + $1.x } / CGFloat(points.count) : 0.5
-                let y = isFront ? points.reduce(CGFloat(0)) { $0 + $1.y } / CGFloat(points.count) : 0.5
-                let b = face.boundingBox
-                sample = MouthSample(point: CGPoint(x:b.minX + x*b.width, y:1-b.minY-y*b.height), imageSize: CGSize(width:CVPixelBufferGetWidth(buffer), height:CVPixelBufferGetHeight(buffer)), time: now)
+        stateLock.lock()
+        lastFrameAt = now; sinceRestart = 0
+        let enabled=analysisEnabled, token=cameraToken, frontSide=analysisIsFront
+        let due = enabled && !visionBusy && now-lastAnalysis >= 0.10
+        if due { lastAnalysis = now; visionBusy = true }
+        stateLock.unlock()
+        guard due else {return}
+        // No.025: Vision runs on its own serial queue and drops a frame when the previous pass is
+        // still working, so a slow pass can no longer hold up the frame queue (or the heartbeat).
+        visionQueue.async { [weak self] in
+            guard let self=self else{return}
+            var sample: MouthSample?
+            var detected: [(id: UUID, center: CGPoint, size: CGSize)] = []
+            let request = VNDetectFaceLandmarksRequest()
+            do {
+                try VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:]).perform([request])
+                let observations = request.results ?? []
+                let size = CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
+                detected = observations.map { face in let b=face.boundingBox; return (face.uuid,CGPoint(x:b.midX*size.width,y:(1-b.midY)*size.height),size) }
+                self.stateLock.lock(); let target = self.selectedFacePoint; self.stateLock.unlock()
+                let chosen = (target.flatMap { target in observations.min(by: { a,b in
+                    func distance(_ face: VNFaceObservation) -> CGFloat { let box=face.boundingBox; return hypot(box.midX*size.width-target.x,(1-box.midY)*size.height-target.y) }
+                    return distance(a)<distance(b)
+                }) }) ?? observations.max(by: { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height })
+                if let chosen=chosen, target != nil {
+                    let b=chosen.boundingBox
+                    let point=CGPoint(x:b.midX*size.width,y:(1-b.midY)*size.height)
+                    self.stateLock.lock(); self.selectedFacePoint=point; self.stateLock.unlock()
+                }
+                if let face = chosen {
+                    let points = face.landmarks?.outerLips?.normalizedPoints ?? []
+                    if frontSide && points.isEmpty { sample = nil } else {
+                        let x = frontSide ? points.reduce(CGFloat(0)) { $0 + $1.x } / CGFloat(max(1,points.count)) : 0.5
+                        let y = frontSide ? points.reduce(CGFloat(0)) { $0 + $1.y } / CGFloat(max(1,points.count)) : 0.5
+                        let b = face.boundingBox
+                        sample = MouthSample(point: CGPoint(x:b.minX + x*b.width, y:1-b.minY-y*b.height), imageSize: size, time: now)
+                    }
+                }
+            } catch { sample = nil }
+            let result = sample
+            DispatchQueue.main.async {
+                self.stateLock.lock(); self.visionBusy=false; let live=self.active, current=self.cameraToken; self.stateLock.unlock()
+                guard live, current == token else {return}
+                self.mouth = result; self.faces = detected
             }
-        } catch { sample = nil }
-        let result = sample
-        let faceSnapshot = detectedFaces
-        DispatchQueue.main.async { if self.active && self.cameraToken == token { self.mouth = result; self.faces = faceSnapshot } }
+        }
     }
+
     private func requestMic() {
         guard micEnabled else { return }
         let token = generation
         AVCaptureDevice.requestAccess(for:.audio) { granted in
             DispatchQueue.main.async {
-                guard self.active, self.micEnabled, self.generation == token else { return }
+                guard self.isActive, self.micEnabled, self.generation == token else { return }
                 guard granted else { self.micStatus = tr("マイク許可なし・タッチで操作"); return }
                 self.audioQueue.async {
                     guard !self.engine.isRunning else {
-                        DispatchQueue.main.async { if self.active && self.generation == token { self.micStatus = tr("息検知 ON") } }; return
+                        DispatchQueue.main.async { if self.isActive && self.generation == token { self.micStatus = tr("息検知 ON") } }; return
                     }
                     do {
                         let audio = AVAudioSession.sharedInstance()
@@ -169,22 +335,22 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
                             self.audioQueue.async {
                                 guard self.engine.isRunning else {self.audioSlot.signal();return}
                                 let p = self.detector.process(pcm, sensitivity:self.sensitivity,sampleRate:format.sampleRate,suppressed:self.sfx.blocksMic())
-                                DispatchQueue.main.async { defer{self.audioSlot.signal()};if self.active && self.micEnabled && self.generation == token { let next:Float=self.sfx.blocksMic() ? 0:p;if (next==0 ? self.power != 0:abs(next-self.power)>=0.005) {self.power=next} } }
+                                DispatchQueue.main.async { defer{self.audioSlot.signal()};if self.isActive && self.micEnabled && self.generation == token { let next:Float=self.sfx.blocksMic() ? 0:p;if (next==0 ? self.power != 0:abs(next-self.power)>=0.005) {self.power=next} } }
                             }
                         }
                         self.tapInstalled = true; self.engine.prepare(); try self.engine.start()
-                        DispatchQueue.main.async { if self.active && self.generation == token { self.micStatus = tr("息検知 ON") } }
+                        DispatchQueue.main.async { if self.isActive && self.generation == token { self.micStatus = tr("息検知 ON") } }
                     } catch {
                         self.engine.stop(); if self.tapInstalled { self.engine.inputNode.removeTap(onBus:0); self.tapInstalled = false }
                         try? AVAudioSession.sharedInstance().setActive(false)
-                        DispatchQueue.main.async { if self.active && self.generation == token { self.power = 0; self.micStatus = tr("マイク利用不可・タッチで操作") } }
+                        DispatchQueue.main.async { if self.isActive && self.generation == token { self.power = 0; self.micStatus = tr("マイク利用不可・タッチで操作") } }
                     }
                 }
             }
         }
     }
     private func stopMic() {
-        let keepPlayback=active && !micEnabled
+        let keepPlayback=isActive && !micEnabled
         audioQueue.async {
             self.engine.stop()
             if self.tapInstalled { self.engine.inputNode.removeTap(onBus:0); self.tapInstalled = false }
@@ -225,8 +391,14 @@ final class MagicMedia: ObservableObject {
     private var count=0
     private var dimensions=CGSize.zero
     private let ci=CIContext()
+    // No.025: composing a full-size frame, rendering it through Core Image and appending it to
+    // the asset writer costs 40-90 ms. On the main thread at 15 fps that backlog is what made the
+    // screen look frozen while a capture was running, so the work moved to one serial queue: the
+    // order of the frames is kept, and `stop()` queues the finish behind every frame already
+    // pending instead of racing them.
+    private let encodeQueue=DispatchQueue(label:"magic.encode",qos:.userInitiated)
     func requestPhoto() { guard !busy else{return}; photo=true;onSound?("ui_shutter"); photoToken+=1; let token=photoToken; busy=true; status=tr("写真を準備中"); DispatchQueue.main.asyncAfter(deadline:.now()+2) { if self.photo && self.photoToken==token {self.photo=false; self.busy=false; self.status=tr("カメラ映像を取得できません")} } }
-    func start() { guard !busy,MagicEditionAccess.video else{return}; recording=true; onSound?("rec_start");busy=true; started=ProcessInfo.processInfo.systemUptime; last=0; count=0; status=tr("● 録画中（最大15秒・無音）"); DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} } }
+    func start() { guard !busy,MagicEditionAccess.video else{return}; recording=true; onSound?("rec_start");busy=true; started=ProcessInfo.processInfo.systemUptime; last=0; status=tr("● 録画中（最大15秒・無音）"); encodeQueue.async { self.count=0 }; DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} } }
     func wantsFrame(_ now:TimeInterval)->Bool { photo || (recording && now-last>=1.0/15.0 && (input?.isReadyForMoreMediaData ?? true)) }
     func ingest(camera:UIImage, overlay:UIImage, viewSize:CGSize, now:TimeInterval) {
         guard wantsFrame(now),viewSize.width>0,viewSize.height>0 else{return}
@@ -235,16 +407,21 @@ final class MagicMedia: ObservableObject {
             guard let (w,h)=MediaMath.dimensions(width:Double(viewSize.width),height:Double(viewSize.height),video:!photo) else{return}
             size=CGSize(width:w,height:h)
         }
-        let format=UIGraphicsImageRendererFormat(); format.scale=1; format.opaque=true
-        let image=UIGraphicsImageRenderer(size:size,format:format).image { _ in
-            UIColor.black.setFill(); UIRectFill(CGRect(origin:.zero,size:size))
-            let scale=max(viewSize.width/camera.size.width,viewSize.height/camera.size.height)
-            let w=camera.size.width*scale,h=camera.size.height*scale
-            let sx=size.width/viewSize.width,sy=size.height/viewSize.height
-            camera.draw(in:CGRect(x:(viewSize.width-w)/2*sx,y:(viewSize.height-h)/2*sy,width:w*sx,height:h*sy))
-            overlay.draw(in:CGRect(origin:.zero,size:size))
+        let shot=photo
+        if shot {photo=false} else {last=now}
+        encodeQueue.async { [weak self] in
+            guard let self=self else{return}
+            let format=UIGraphicsImageRendererFormat(); format.scale=1; format.opaque=true
+            let image=UIGraphicsImageRenderer(size:size,format:format).image { _ in
+                UIColor.black.setFill(); UIRectFill(CGRect(origin:.zero,size:size))
+                let scale=max(viewSize.width/camera.size.width,viewSize.height/camera.size.height)
+                let w=camera.size.width*scale,h=camera.size.height*scale
+                let sx=size.width/viewSize.width,sy=size.height/viewSize.height
+                camera.draw(in:CGRect(x:(viewSize.width-w)/2*sx,y:(viewSize.height-h)/2*sy,width:w*sx,height:h*sy))
+                overlay.draw(in:CGRect(origin:.zero,size:size))
+            }
+            self.accept(image,size:size,now:now,photo:shot)
         }
-        acceptImage(image,size:size,now:now)
     }
     // AR renders camera + virtual objects in one view. No interface or microphone track.
     func ingestComposite(_ image:UIImage,viewSize:CGSize,now:TimeInterval) {
@@ -254,15 +431,21 @@ final class MagicMedia: ObservableObject {
             guard let (w,h)=MediaMath.dimensions(width:Double(viewSize.width),height:Double(viewSize.height),video:!photo) else{return}
             size=CGSize(width:w,height:h)
         }
-        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
-        let scaled=UIGraphicsImageRenderer(size:size,format:format).image{_ in
-            UIColor.black.setFill();UIRectFill(CGRect(origin:.zero,size:size));image.draw(in:CGRect(origin:.zero,size:size))
+        let shot=photo
+        if shot {photo=false} else {last=now}
+        encodeQueue.async { [weak self] in
+            guard let self=self else{return}
+            let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
+            let scaled=UIGraphicsImageRenderer(size:size,format:format).image{_ in
+                UIColor.black.setFill();UIRectFill(CGRect(origin:.zero,size:size));image.draw(in:CGRect(origin:.zero,size:size))
+            }
+            self.accept(scaled,size:size,now:now,photo:shot)
         }
-        acceptImage(scaled,size:size,now:now)
     }
-    private func acceptImage(_ image:UIImage,size:CGSize,now:TimeInterval) {
-        if photo {photo=false; savePhoto(image); return}
-        guard recording else{return}; last=now
+    /// encode queue only.
+    private func accept(_ image:UIImage,size:CGSize,now:TimeInterval,photo shot:Bool) {
+        if shot {savePhoto(image); return}
+        guard recording else{return}
         do {
             if writer == nil {try setup(size)}
             guard let writer,let input,let adapter,writer.status == .writing else {throw NSError(domain:"MagicMedia",code:1)}
@@ -288,11 +471,25 @@ final class MagicMedia: ObservableObject {
     func stop() {
         if photo {photo=false; busy=false; status=tr("撮影を中止しました")}
         guard recording else{return}; recording=false;onSound?("rec_stop")
-        guard count>0,let writer,let input,let url else{fail(tr("録画できる映像がありません"));return}
-        status=tr("動画を保存中"); input.markAsFinished(); self.writer=nil; self.input=nil; self.adapter=nil; self.url=nil
-        writer.finishWriting { DispatchQueue.main.async { if writer.status == .completed {self.saveVideo(url)} else {try? FileManager.default.removeItem(at:url); self.busy=false;self.status=tr("動画生成に失敗しました")} } }
+        status=tr("動画を保存中")
+        encodeQueue.async { [weak self] in
+            guard let self=self else{return}
+            guard self.count>0,let writer=self.writer,let input=self.input,let url=self.url else {
+                self.fail(tr("録画できる映像がありません")); return
+            }
+            input.markAsFinished(); self.writer=nil; self.input=nil; self.adapter=nil; self.url=nil
+            writer.finishWriting { DispatchQueue.main.async { if writer.status == .completed {self.saveVideo(url)} else {try? FileManager.default.removeItem(at:url); self.busy=false;self.status=tr("動画生成に失敗しました")} } }
+        }
     }
-    private func fail(_ message:String){recording=false;busy=false;photo=false;writer?.cancelWriting();writer=nil;input=nil;adapter=nil;if let url {try? FileManager.default.removeItem(at:url)};url=nil;status=message}
+    /// Callable from any queue: the writer belongs to the encode queue.
+    private func fail(_ message:String){
+        encodeQueue.async { [weak self] in
+            guard let self=self else{return}
+            self.writer?.cancelWriting(); self.writer=nil; self.input=nil; self.adapter=nil
+            if let url=self.url {try? FileManager.default.removeItem(at:url)}; self.url=nil
+            DispatchQueue.main.async { self.recording=false; self.busy=false; self.photo=false; self.status=message }
+        }
+    }
     private func savePhoto(_ image:UIImage){ save { PHAssetChangeRequest.creationRequestForAsset(from:image) } }
     private func saveVideo(_ url:URL){ save(cleanup:url) { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL:url) } }
     private func save(cleanup:URL?=nil, changes:@escaping ()->Void){

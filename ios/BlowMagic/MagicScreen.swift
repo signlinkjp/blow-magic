@@ -28,6 +28,9 @@ struct MagicScreen: View {
     @AppStorage("magic.mic") private var mic = true
     @State private var touch = false
     @AppStorage("magic.sensitivity") private var sensitivity = 1.0
+    // No.025: the flame's size (-1 = automatic: the dragon keeps the No.024 plume, the T-Rex is
+    // one step larger). Choosing 小/標準/大 stores the explicit level.
+    @AppStorage("magic.flame") private var flameLevel = FlameStyle.auto
     @State private var autoTrack = true
     @State private var origin = CGPoint(x:0.5,y:0.32)
     @State private var creature = 0
@@ -45,6 +48,18 @@ struct MagicScreen: View {
     @State private var customScene:SCNScene?
     @State private var customBytes:Data?
     @State private var customXYZ=[0.5,0.65,0.5]
+    /// No.025: the flame's size, next to the cast control in both panel modes, and only while
+    /// 炎 is the magic in hand.
+    @ViewBuilder private var flamePicker: some View {
+        if effect == .fire {
+            HStack(spacing:6) {
+                Text(tr("炎の大きさ")).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+                Picker(tr("炎の大きさ"),selection:Binding(get:{FlameStyle.shown(flameLevel)},set:{flameLevel=$0})) {
+                    Text(tr("小")).tag(0); Text(tr("標準")).tag(1); Text(tr("大")).tag(2)
+                }.pickerStyle(.segmented).accessibilityLabel(tr("炎の大きさ"))
+            }
+        }
+    }
     private var labEffect: Magic? {
         guard _isDebugAssertConfiguration() else { return nil }
         if let arg=ProcessInfo.processInfo.environment["BLOW_MAGIC_LAB_EFFECT"],let i=Int(arg),Magic.allCases.indices.contains(i) { return Magic.allCases[i] }
@@ -60,7 +75,7 @@ struct MagicScreen: View {
             CameraPreview(session:capture.session,front:capture.front).ignoresSafeArea()
             CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
-                MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil).id("\(capture.front)-\(customRevision)")
+                MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil,flameSize:flameLevel).id("\(capture.front)-\(customRevision)")
                     .allowsHitTesting(false)
                 Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged { value in
                     if customScene != nil {
@@ -106,6 +121,7 @@ struct MagicScreen: View {
                 }
                 if displayMode == 1 {
                     VStack(spacing:6) {
+                        flamePicker
                         HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR,held:$touch)
                         MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
                     }.padding(10).glassPanel(16)
@@ -154,6 +170,7 @@ struct MagicScreen: View {
                         let chosen = effect == m
                         Button { capture.sfx.ui("ui_tap");effect=m } label: { Text(tr(m.rawValue)).font(.subheadline.weight(chosen ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(chosen ? AnyShapeStyle(m.accent.opacity(0.85)) : AnyShapeStyle(Color.white.opacity(0.10)),in:RoundedRectangle(cornerRadius:12,style:.continuous)).overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(chosen ? Color.white.opacity(0.55) : Color.white.opacity(0.12),lineWidth:1)).shadow(color:chosen ? m.accent.opacity(0.55) : .clear,radius:8) }
                     }}.animation(.easeOut(duration:0.16),value:effect)
+                    flamePicker
                     HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR && !arOpening,held:$touch)
                     MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
                     if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
@@ -177,7 +194,9 @@ struct MagicScreen: View {
         .onAppear {
             if initialCreature != 0 { creature = initialCreature; creatureChoice = initialCreature }
             if forceCast { touch = true }
-            if let labEffect {effect=labEffect;displayMode=2}
+            // No.025: the render lab keeps the compact cast panel, so the capture shows the flame
+            // size control next to the cast button (it used to hide every control).
+            if let labEffect {effect=labEffect;displayMode=1}
             if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() }
         }
         .onDisappear { if !showAR && !arOpening {capture.stop()}; touch=false }
@@ -223,6 +242,8 @@ struct MagicParticles: View {
     var customAnchor=CGPoint(x:0.5,y:0.35)
     var customScale=0.65
     var custom3D=false
+    /// No.025: 小/標準/大 (-1 = automatic for the chosen creature).
+    var flameSize:Int = FlameStyle.auto
     private func customRect(_ size:CGSize)->CGRect? {
         guard let img=customImage,let r=CustomImageLayout.rect(viewW:Double(size.width),viewH:Double(size.height),imageW:Double(img.size.width),imageH:Double(img.size.height),scale:customScale) else{return nil}
         return CGRect(x:r[0],y:r[1],width:r[2],height:r[3])
@@ -309,6 +330,8 @@ struct MagicParticles: View {
     }
     func placement(_ size:CGSize,aim:CGPoint)->(x:CGFloat,y:CGFloat,scale:CGFloat,flip:Bool) { let flip=aim.x<size.width*0.5; return (size.width*(flip ? 0.78:0.22),size.height*0.49,min(size.width,size.height)*0.155,flip) }
     func draw(_ ctx:GraphicsContext,size:CGSize,now:Date,gpuPreview:Bool=false,batch:UIImage?=nil,showAnchor:Bool=false) {
+                    // No.025: one multiplier for the flame, from the shared FlameStyle table.
+                    let flame=CGFloat(FlameStyle.scale(level:flameSize,creature:creature))
                     if creature != 0 && !stage.ready {
                         let l=placement(size,aim:target(size)), t=now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
                         let shadow=Path(ellipseIn:CGRect(x:l.x-l.scale*0.9,y:l.y+l.scale*0.85,width:l.scale*1.8,height:l.scale*0.28))
@@ -332,7 +355,7 @@ struct MagicParticles: View {
                     for p in particles {
                         guard let image=MagicSprites.glow(p.kind) else { break }
                         let f=p.age/p.ttl, a=max(0,1-f)
-                        let gr=p.radius*(p.kind == .fire ? CGFloat(2.0+f*2.1) : CGFloat(1.5+f*1.5))
+                        let gr=p.radius*(p.kind == .fire ? CGFloat(2.0+f*2.1)*flame : CGFloat(1.5+f*1.5))
                         let gx=p.x, gy=p.y
                         if gx < -gr || gx > size.width + gr || gy < -gr || gy > size.height + gr { continue }
                         glow.opacity = a*a*(p.kind == .fire ? 0.44 : 0.30)
@@ -359,7 +382,7 @@ struct MagicParticles: View {
                             // white-hot core and a torn tip instead of a stack of orange ellipses.
                             // One textured quad replaces seven per-particle gradient fills.
                             let flare=CGFloat(1+f*1.0)
-                            let r=p.radius*flare
+                            let r=p.radius*flare*flame
                             let rise=r*CGFloat(max(0,f-0.30))*0.85
                             let sway=CGFloat(sin(p.age*9+p.seed))*r*0.30
                             if let puff=MagicSprites.firePuff(p.seed) {
@@ -461,7 +484,7 @@ struct MagicParticles: View {
                     if power > 0.05, let origin=castOrigin {
                         var layer=ctx
                         layer.blendMode = .plusLighter
-                        let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))
+                        let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))*flame
                         if effect == .fire, let puff=MagicSprites.firePuff(3.1) {
                             for k in 0..<3 {
                                 let kd=CGFloat(k)
@@ -480,7 +503,10 @@ struct MagicParticles: View {
         GeometryReader { geo in
             let active = power>0.025 || !particles.isEmpty || creature != 0 || custom3D || capture.media.busy
             let info = ProcessInfo.processInfo
-            let highRate = !batchRequested && !capture.media.busy && !info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair) && UIScreen.main.maximumFramesPerSecond >= 60
+            // No.025: a creature that is only standing there is drawn by SceneKit; the magic
+            // canvas does not need 60 fps until something is actually cast (or captured).
+            let moving = power>0.025 || !particles.isEmpty || capture.media.busy
+            let highRate = moving && !batchRequested && !capture.media.busy && !info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair) && UIScreen.main.maximumFramesPerSecond >= 60
             TimelineView(.animation(minimumInterval:active ? (highRate ? 1.0/60 : 1.0/30) : 0.10,paused:phase != .active)) { timeline in
                 Canvas { ctx,size in draw(ctx,size:size,now:timeline.date,gpuPreview: !batchRequested && _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_GPU"] == "1" && (highRate || labFixture) && !capture.media.busy,batch:batchFrame,showAnchor:!capture.media.busy) }.onChange(of:timeline.date) { date in
                     step(date,size:geo.size)
@@ -564,6 +590,30 @@ struct HoldCastButton:View {
             .onChange(of:enabled){if !$0{held=false}}
             .onDisappear{held=false}
             .accessibilityAddTraits(.isButton)
+    }
+}
+
+// MARK: - No.025 flame size
+
+/// How large the flame is drawn, as one shared table: iOS and Android read the same numbers and
+/// `tests/no025_contract.py` fails if either side drifts.
+///
+/// The dragon keeps the No.024 plume at 標準 — that is the thickness the user asked to keep. The
+/// T-Rex carries a 1.80 base, so even 小 is wider than the dragon's 標準 and 標準 is the
+/// big, thick flame asked for on the device (its head is small in the frame, and the release read
+/// as a candle). 大/小 stay inside the range that still passes the emitters.
+enum FlameStyle {
+    /// Stored value for "no explicit choice": the default for the creature in play.
+    static let auto = -1
+    static let steps: [Double] = [0.80, 1.00, 1.30]          // 小・標準・大
+    static let bases: [Double] = [1.00, 1.00, 1.80]          // none, dragon, T-Rex
+    static func enabled(_ level: Int) -> Int { level == 0 || level == 2 ? level : 1 }
+    /// The level actually in force, so the picker shows what is being drawn. Automatic means 標準
+    /// for both creatures; the T-Rex is larger only because of its base.
+    static func shown(_ level: Int) -> Int { level == auto ? 1 : enabled(level) }
+    static func scale(level: Int, creature: Int) -> Double {
+        let base = creature >= 0 && creature < bases.count ? bases[creature] : 1.0
+        return steps[shown(level)] * base
     }
 }
 

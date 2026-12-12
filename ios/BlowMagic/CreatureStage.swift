@@ -78,10 +78,11 @@ final class CreatureStageUIView: UIView {
                 custom.background.contents=UIColor.clear
                 sceneView.scene=custom
                 sceneView.pointOfView=custom.rootNode.childNodes.first(where:{$0.camera != nil})
+                sceneView.isPlaying=true
                 handle.customView=self
             }
         }else{
-            if customScene != nil {customScene=nil;handle.customView=nil;sceneView.scene=nil}
+            if customScene != nil {customScene=nil;handle.customView=nil;sceneView.scene=nil;sceneView.isPlaying=false}
             setKind(kind)
         }
     }
@@ -108,7 +109,7 @@ final class CreatureStageUIView: UIView {
         controller?.stop()
         controller = nil
         handle.ready = false
-        guard value != 0 else { sceneView.scene = nil; return }
+        guard value != 0 else { sceneView.scene = nil; sceneView.isPlaying = false; return }
         let spec = value == 2 ? CreatureLabSpec.trex : CreatureLabSpec.fireDragon
         guard let (model, pose) = CreatureStageAssets.load(spec: spec) else {
             NSLog("CreatureStage: model missing for %@", spec.key)
@@ -120,6 +121,7 @@ final class CreatureStageUIView: UIView {
         sceneView.scene = controller.scene
         sceneView.delegate = controller
         sceneView.pointOfView = controller.cameraNode
+        sceneView.isPlaying = true
         controller.start()
         handle.controller = controller
         handle.ready = true
