@@ -8,6 +8,7 @@ extension MagicScreen {
         let args = CommandLine.arguments
         guard let index = args.firstIndex(of: "-stage") else { return nil }
         let value = index + 1 < args.count ? args[index + 1] : "trex"
+        if _isDebugAssertConfiguration(),value=="none" {return (0,false)}
         return (value == "dragon" ? 1 : 2, args.contains("-stageCast"))
     }
 }
