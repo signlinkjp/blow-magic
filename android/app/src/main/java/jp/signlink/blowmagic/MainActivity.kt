@@ -218,20 +218,31 @@ class MainActivity : ComponentActivity() {
                 if(glb)CustomCreaturePreflight.diagnose(bytes)?.let{throw CustomImportException(it)}
                 CustomSavedAsset(bytes,glb,if(glb)doubleArrayOf(.5,.65,.5)else doubleArrayOf(.5,.35,0.0),.65)
             }}
-            // CI capture: the bundled fixture (assets/custom-lab.glb) through the shipped importer.
-            // `media` is created further down onCreate, so the import waits for the first layout.
-            if(intent.getBooleanExtra("customlab",false)) root.postDelayed({prepare{
-                val bytes=assets.open("custom-lab.glb").use{it.readBytes()}
-                CustomSavedAsset(bytes,true,doubleArrayOf(.5,.65,.5),.65)
-            }},4000)
+            // CI capture: the bundled fixture (assets/custom-lab.glb) read through the shipped
+            // import path. It is loaded onto the stage the launch already opened (`stage trex`),
+            // so the capture measures the import and not a second surface creation; the import
+            // runs after the first layout, when `media` and the stage exist.
+            fun labGlb(bytes:ByteArray){
+                if(CustomCreaturePreflight.diagnose(bytes)!=null){customInfo.text=tr(CustomCreaturePreflight.diagnose(bytes)!!.message);return}
+                if(CustomStaticMesh.decode(bytes)==null){customInfo.text=tr(CustomCreatureIssue.malformed.message);return}
+                val model=stage ?: return
+                model.visibility=View.VISIBLE;stageKind=99;particles.custom3D=true
+                model.setCustomAnchor(.5f,.65f,.5f);model.setCustomStatic(bytes);model.setPower(particles.power)
+                customInfo.text=tr("3Dを読み込みました。口の位置を表面タップで指定できます")
+            }
+            if(intent.getBooleanExtra("customlab",false)) root.postDelayed({
+                runCatching{assets.open("custom-lab.glb").use{it.readBytes()}}.onSuccess{labGlb(it)}
+                    .onFailure{customInfo.text=tr(CustomCreatureIssue.malformed.message)}
+            },4000)
             // CI capture: a file the workflow pushed into this app's own external files dir.
-            intent.getStringExtra("customglb")?.let{path->root.postDelayed({prepare{
-                val file=File(path)
-                val allowed=file.canonicalPath.startsWith((getExternalFilesDir(null) ?: filesDir).canonicalPath) || file.canonicalPath.startsWith(filesDir.canonicalPath)
-                require(allowed)
-                val bytes=CustomImportFile.read(file)
-                CustomSavedAsset(bytes,true,doubleArrayOf(.5,.65,.5),.65)
-            }},4000)}
+            intent.getStringExtra("customglb")?.let{path->root.postDelayed({
+                runCatching{
+                    val file=File(path)
+                    val allowed=file.canonicalPath.startsWith((getExternalFilesDir(null) ?: filesDir).canonicalPath) || file.canonicalPath.startsWith(filesDir.canonicalPath)
+                    require(allowed)
+                    CustomImportFile.read(file)
+                }.onSuccess{labGlb(it)}.onFailure{customInfo.text=tr(CustomCreatureIssue.malformed.message)}
+            },4000)}
         }
         val buttons=mutableListOf<Button>()
         val names=listOf(tr("🌪️ 風"),tr("🫧 泡"),tr("🔥 炎"),tr("🧊 氷"),tr("💧 水"),tr("🌸 花"))

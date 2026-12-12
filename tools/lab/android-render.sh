@@ -258,7 +258,7 @@ dump_log dragon
 #    and the screenshots show the imported character in the LIVE MAGIC screen. No.025-B.
 adbs shell am force-stop "$PACKAGE" || true
 launcher_down
-launch --ez fromHome true --ez customlab true --ez stagecast true --ei magic_lab_effect 2 --es stageprobe 1 || say "custom import launch failed"
+launch --ez fromHome true --es stage trex --ez customlab true --ez stagecast true --ei magic_lab_effect 2 --es stageprobe 1 || say "custom import launch failed"
 say "pid: $(adbs shell pidof "$PACKAGE" | tr -d '\r')"
 sleep 25
 launcher_down
