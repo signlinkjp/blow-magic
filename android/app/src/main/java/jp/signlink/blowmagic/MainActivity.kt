@@ -379,6 +379,7 @@ private class MagicView(context:android.content.Context):View(context){
     private var batchFailed=false
     private var batchFrame:Bitmap?=null
     private val batchPaint=Paint(Paint.FILTER_BITMAP_FLAG)
+    private val anchorPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.WHITE;style=Paint.Style.STROKE}
     private var customImage:Bitmap?=null
     var custom3D=false
     fun hasCustomImage()=customImage!=null
@@ -434,7 +435,7 @@ private class MagicView(context:android.content.Context):View(context){
             for(face in CreatureMesh.frame(creature,flip,time,power.toDouble(),afterglow.toDouble(),true)){paint.shader=null;paint.style=Paint.Style.FILL;paint.color=0xff000000.toInt() or MediaMath.litColor(face.color,face.shade,power.toDouble(),effect==2);trianglePath.rewind();trianglePath.moveTo(cx+face.a.x.toFloat()*scale,cy+face.a.y.toFloat()*scale);trianglePath.lineTo(cx+face.b.x.toFloat()*scale,cy+face.b.y.toFloat()*scale);trianglePath.lineTo(cx+face.c.x.toFloat()*scale,cy+face.c.y.toFloat()*scale);trianglePath.close();c.drawPath(trianglePath,paint)} }
         val projectedMouth=if(creature==0)stageMouth?.invoke() else null
         projectedMouth?.let { sx=it.x; sy=it.y }
-        if(advance && custom3D && projectedMouth!=null && power<=.025f){val mark=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.WHITE;style=Paint.Style.STROKE;strokeWidth=2*d};c.drawCircle(sx,sy,8*d,mark)}
+        if(advance && custom3D && projectedMouth!=null && power<=.025f && canEditCustom?.invoke()==true){anchorPaint.strokeWidth=2*d;c.drawCircle(sx,sy,8*d,anchorPaint)}
         customRect()?.let{r->customImage?.let{img->c.drawBitmap(img,null,RectF(r[0].toFloat(),r[1].toFloat(),(r[0]+r[2]).toFloat(),(r[1]+r[3]).toFloat()),batchPaint)};CustomImageLayout.anchor(r,customU,customV)?.let{p->sx=p[0].toFloat();sy=p[1].toFloat()}}
         if(advance && power<=.025f)emissionCarry=0.0
         if(advance && power>.025f && (!custom3D || projectedMouth!=null)){val spread=when(effect){0->145f;1->110f;2->75f;3->95f;4->70f;else->145f}; val speed=when(effect){0->245f;1->100f;2->260f;3->205f;4->235f;else->125f}
