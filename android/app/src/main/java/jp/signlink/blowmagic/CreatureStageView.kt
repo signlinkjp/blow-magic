@@ -214,13 +214,13 @@ class CreatureStageView(context: Context) : TextureView(context) {
 
     /** 0 = hidden, [DRAGON] / [TREX] = that creature. */
     internal fun setCustomStatic(bytes:ByteArray) {
-        customBytes=bytes.copyOf();kind=99;mouthValid=false;loadFailed=false;firstFailureNanos=0L;stallLoggedNanos=0L;recoveryAttempted=false;stallFallbackDelivered=false
+        customBytes=bytes.copyOf();kind=99;mouthValid=false;magicIntensity=0f;loadFailed=false;firstFailureNanos=0L;stallLoggedNanos=0L;recoveryAttempted=false;stallFallbackDelivered=false
         if(isAvailable)load("texture-fixture") else pendingModel="texture-fixture"
     }
     fun setCreature(value: Int) {
         if (value == kind) return
         kind = value
-        customBytes=null;customStatic=false
+        customBytes=null;customStatic=false;magicIntensity=0f
         pendingModel = null; mouthValid = false; firstFailureNanos = 0L; stallLoggedNanos = 0L; recoveryAttempted = false; loadFailed = false; stallFallbackDelivered = false
         if (value == 0) {
             creature?.let { scene.removeEntities(it.entities); assetLoader.destroyAsset(it) }
@@ -496,7 +496,14 @@ class CreatureStageView(context: Context) : TextureView(context) {
                 val p=CreatureStageCore.project(world,viewProjection,widthPx.toFloat(),heightPx.toFloat())
                 mouthValid=p.visible;mouthScreen.set(p.x,p.y)
                 val lamp=engine.lightManager.getInstance(magicLightEntity)
-                if(lamp!=0){val color=magicColors[effect];engine.lightManager.setColor(lamp,color[0],color[1],color[2]);engine.lightManager.setIntensity(lamp,1800f*rawPower*rawPower);engine.lightManager.setPosition(lamp,world[0],world[1]+.06f,world[2]+.12f)}
+                if(lamp!=0){
+                    // No.026-B: use the same attack/release as the built-in creatures.
+                    val targetIntensity=if(mouthValid)1800f*rawPower*rawPower else 0f
+                    val blend=1f-kotlin.math.exp(-dt.coerceIn(0f,.05f)*10f)
+                    magicIntensity+=(targetIntensity-magicIntensity)*blend
+                    if(magicIntensity<.5f)magicIntensity=0f
+                    val color=magicColors[effect];engine.lightManager.setColor(lamp,color[0],color[1],color[2]);engine.lightManager.setIntensity(lamp,magicIntensity);engine.lightManager.setPosition(lamp,world[0],world[1]+.06f,world[2]+.12f)
+                }
             }
             renderFrame(frameTimeNanos,widthPx,heightPx);return
         }
