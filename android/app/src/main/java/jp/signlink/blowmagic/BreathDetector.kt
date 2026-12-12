@@ -29,6 +29,15 @@ internal object MagicMath {
     fun flightVelocity(from:Float,to:Float,seconds:Float):Float = if(seconds>0f)(to-from)/seconds else 0f
     fun flightStep(age:Float,dt:Float,seconds:Float):Float = max(0f,min(dt,seconds-age))
     fun spawnCount(power:Float, live:Int):Int = if(!power.isFinite() || power<=.025f) 0 else minOf(maxOf(0,160-live),maxOf(1,(power.coerceAtMost(1f)*4).toInt()))
+    // Fractional emission budget: independent of 30/60 Hz, bounded after pauses.
+    data class SpawnBudget(val count:Int,val carry:Double)
+    fun timedSpawn(power:Float,live:Int,dt:Double,carry:Double):SpawnBudget {
+        if(!power.isFinite() || power<=.025f || !dt.isFinite()) return SpawnBudget(0,0.0)
+        val base=maxOf(1,(power.coerceAtMost(1f)*4).toInt()).toDouble()
+        val total=carry.coerceIn(0.0,8.0)+base*30*dt.coerceIn(0.0,.05)
+        val whole=total.toInt()
+        return SpawnBudget(minOf(maxOf(0,160-live),6,whole),total-whole)
+    }
 }
 
 // Original low-poly 3D mesh, perspective projection and depth sorting.
