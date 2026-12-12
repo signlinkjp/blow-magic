@@ -256,13 +256,13 @@ private struct WorldScene: UIViewRepresentable {
                 func valid(_ hit:ARRaycastResult)->Bool {
                     let t=hit.worldTransform.columns.3
                     let distance=simd_length(SIMD3<Float>(t.x-camera.x,t.y-camera.y,t.z-camera.z))
-                    return distance.isFinite && (0.35...6.0).contains(distance) && camera.y-t.y>=0.18
+                    return ARPlacementPolicy.accepts(distance:Double(distance),belowCamera:Double(camera.y-t.y))
                 }
                 func ray(_ p:CGPoint,_ mode:ARRaycastQuery.Target)->ARRaycastResult? {
                     guard view.bounds.contains(p),let query=view.raycastQuery(from:p,allowing:mode,alignment:.horizontal) else{return nil}
                     return view.session.raycast(query).first(where:valid)
                 }
-                let radius=min(view.bounds.width,view.bounds.height)*0.018
+                let radius=min(view.bounds.width,view.bounds.height)*CGFloat(ARPlacementPolicy.neighborFraction)
                 let nearby=[CGPoint(x:point.x-radius,y:point.y),CGPoint(x:point.x+radius,y:point.y),CGPoint(x:point.x,y:point.y-radius),CGPoint(x:point.x,y:point.y+radius)]
                 let exact=ray(point,.existingPlaneGeometry)
                 let extended=exact == nil ? ray(point,.existingPlaneInfinite):nil
@@ -276,9 +276,9 @@ private struct WorldScene: UIViewRepresentable {
                     return
                 }
             }
-            guard attempt<10 else{message(tr("床を認識できません。ゆっくりカメラを動かしてください"));return}
+            guard !ARPlacementPolicy.expired(elapsed:Double(attempt+1)*ARPlacementPolicy.retryInterval) else{message(tr("床を認識できません。ゆっくりカメラを動かしてください"));return}
             message(tr("空間を認識中です"))
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.2){[weak self] in self?.tryPlacement(point,token:token,attempt:attempt+1)}
+            DispatchQueue.main.asyncAfter(deadline:.now()+ARPlacementPolicy.retryInterval){[weak self] in self?.tryPlacement(point,token:token,attempt:attempt+1)}
         }
         func renderer(_ renderer:SCNSceneRenderer,didAdd node:SCNNode,for anchor:ARAnchor){
             DispatchQueue.main.async { [weak self, weak node] in
@@ -354,7 +354,7 @@ private struct WorldScene: UIViewRepresentable {
             }else{aimYaw=parent.yaw*Double.pi/180;ready=true}
             simulation.step(dt:dt,input:ready ? parent.input:0,kind:renderedKind,effect:parent.effect,bounds:bounds,tracking:true,aimYaw:aimYaw)
             parent.sound.update(mode:"ar",effect:parent.effect,kind:renderedKind,power:Float(simulation.power),touch:parent.touch,ready:ready)
-            let scale=Float(parent.scale)*(renderedKind == 1 ? 0.75 : 0.45)
+            let scale=Float(ARPlacementPolicy.scale(kind:renderedKind,userScale:parent.scale))
             content.scale=SCNVector3(scale,scale,scale)
             content.eulerAngles.y=Float(aimYaw)
             meshNode?.geometry=Self.model(renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow,bounds:bounds).geometry
