@@ -15,7 +15,9 @@ struct MagicHome:View {
     var body:some View {
         #if DEBUG
         // No.022 render lab: only when the app was launched with -creatureLab.
-        if let lab = CreatureLabScreen.launchConfiguration() {
+        if CommandLine.arguments.contains("-customTextureLab") {
+            CustomTextureLab()
+        } else if let lab = CreatureLabScreen.launchConfiguration() {
             CreatureLabScreen(specKey: lab.specKey, fixedJaw: lab.jaw, cameraMode: lab.camera)
         } else if let stage = MagicScreen.launchConfiguration() {
             MagicScreen(initialCreature: stage.kind, forceCast: stage.cast)
