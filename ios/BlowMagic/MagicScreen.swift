@@ -43,7 +43,6 @@ struct MagicScreen: View {
     @State private var customPicker=false
     @State private var customMessage=""
     @State private var customScene:SCNScene?
-    @State private var customPreview=false
     @State private var customBytes:Data?
     @State private var customXYZ=[0.5,0.65,0.5]
     private var labEffect: Magic? {
@@ -304,7 +303,7 @@ struct MagicParticles: View {
         return CGPoint(x:origin.x*size.width,y:origin.y*size.height)
     }
     func placement(_ size:CGSize,aim:CGPoint)->(x:CGFloat,y:CGFloat,scale:CGFloat,flip:Bool) { let flip=aim.x<size.width*0.5; return (size.width*(flip ? 0.78:0.22),size.height*0.49,min(size.width,size.height)*0.155,flip) }
-    func draw(_ ctx:GraphicsContext,size:CGSize,now:Date,gpuPreview:Bool=false,batch:UIImage?=nil) {
+    func draw(_ ctx:GraphicsContext,size:CGSize,now:Date,gpuPreview:Bool=false,batch:UIImage?=nil,showAnchor:Bool=false) {
                     if creature != 0 && !stage.ready {
                         let l=placement(size,aim:target(size)), t=now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
                         let shadow=Path(ellipseIn:CGRect(x:l.x-l.scale*0.9,y:l.y+l.scale*0.85,width:l.scale*1.8,height:l.scale*0.28))
@@ -315,6 +314,10 @@ struct MagicParticles: View {
                         }
                     }
                     if let image=customImage,let rect=customRect(size){ctx.draw(Image(uiImage:image),in:rect)}
+                    if showAnchor && power<=0.025 {
+                        let p:CGPoint? = custom3D ? stage.mouthPoint() : customRect(size).map{CGPoint(x:$0.minX+$0.width*customAnchor.x,y:$0.minY+$0.height*customAnchor.y)}
+                        if let p {ctx.stroke(Path(ellipseIn:CGRect(x:p.x-8,y:p.y-8,width:16,height:16)),with:.color(.white),lineWidth:1.5)}
+                    }
                     if let batch {ctx.draw(Image(uiImage:batch),in:CGRect(origin:.zero,size:size));return}
                     for p in particles {
                         let f=p.age/p.ttl, a=max(0,1-f), r=p.radius*(p.kind == .fire ? CGFloat(1+f*1.6) : CGFloat(0.7+f*0.7))
@@ -446,7 +449,7 @@ struct MagicParticles: View {
             let info = ProcessInfo.processInfo
             let highRate = !batchRequested && !capture.media.busy && !info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair) && UIScreen.main.maximumFramesPerSecond >= 60
             TimelineView(.animation(minimumInterval:active ? (highRate ? 1.0/60 : 1.0/30) : 0.10,paused:phase != .active)) { timeline in
-                Canvas { ctx,size in draw(ctx,size:size,now:timeline.date,gpuPreview: !batchRequested && _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_GPU"] == "1" && (highRate || labFixture) && !capture.media.busy,batch:batchFrame) }.onChange(of:timeline.date) { date in
+                Canvas { ctx,size in draw(ctx,size:size,now:timeline.date,gpuPreview: !batchRequested && _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_GPU"] == "1" && (highRate || labFixture) && !capture.media.busy,batch:batchFrame,showAnchor:!capture.media.busy) }.onChange(of:timeline.date) { date in
                     step(date,size:geo.size)
                     let frame=renderBatch(size:geo.size)
                     batchFrame=frame
