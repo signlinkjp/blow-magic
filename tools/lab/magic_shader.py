@@ -158,6 +158,11 @@ def for_glsl_like():
     return BODY.replace('ATAN2(', 'atan(')
 
 
+def glsl_types(text):
+    """GLSL ES has no float2/float3; only AGSL (SkSL) and Metal keep those names."""
+    return text.replace('float3', 'vec3').replace('float2', 'vec2').replace('float4', 'vec4')
+
+
 def replace_block(text, body, indent_spaces, begin=BEGIN, end_marker=END):
     start = text.index(begin)
     end = text.index(end_marker)
@@ -173,10 +178,10 @@ def emit():
     glsl = GLSL.read_text()
     metal = replace_block(metal, for_metal(), 0)
     agsl = replace_block(agsl, for_glsl_like(), 0)
-    glsl = replace_block(glsl, for_glsl_like(), 0)
     metal = replace_block(metal, HELPERS, 0, HBEGIN, HEND)
     agsl = replace_block(agsl, HELPERS, 0, HBEGIN, HEND)
-    glsl = replace_block(glsl, HELPERS, 0, HBEGIN, HEND)
+    glsl = replace_block(glsl, glsl_types(HELPERS), 0, HBEGIN, HEND)
+    glsl = replace_block(glsl, glsl_types(for_glsl_like()), 0)
     METAL.write_text(metal)
     AGSL.write_text(agsl)
     GLSL.write_text(glsl)
@@ -184,7 +189,8 @@ def emit():
 
 def check():
     problems = 0
-    for path, body, helpers in ((METAL, for_metal(), HELPERS), (AGSL, for_glsl_like(), HELPERS), (GLSL, for_glsl_like(), HELPERS)):
+    for path, body, helpers in ((METAL, for_metal(), HELPERS), (AGSL, for_glsl_like(), HELPERS),
+                                (GLSL, glsl_types(for_glsl_like()), glsl_types(HELPERS))):
         text = path.read_text()
         ok = True
         for begin, end_marker, expected, name in ((HBEGIN, HEND, helpers, 'helpers'), (BEGIN, END, body, 'body')):

@@ -17,6 +17,9 @@ python3 tools/lab/magic_shader.py --check
 echo "== six-effect Mesa render (No.023-E vs No.023-F)"
 python3 tools/lab/render_lab.py --out downloads/blow-magic-no023f
 
+echo "== shipping Android ES3 shader on a real GLES 3.2 context"
+python3 tools/lab/es3_lab.py
+
 echo "== textured GLB UV-convention parity"
 python3 tools/lab/glb_lab.py
 
