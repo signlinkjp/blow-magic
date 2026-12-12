@@ -360,6 +360,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
             scene.removeEntities(it.entities)
             assetLoader.destroyAsset(it)
         }
+        creature = null; animator = null; animIndex = -1; mouthValid = false
         bones.clear(); boneAxes.clear(); preModify.clear(); lastSet.clear(); eyes = emptyList(); nameOfEntity.clear()
         spec = CreatureLabRig.spec(key)
         loadFailed = false
@@ -422,7 +423,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
             animDuration = 1f
         }
         // the animator resets the pose every frame; sample it once so the bone axes are exact
-        anim?.applyAnimation(max(0, animIndex), 0f)
+        if (anim != null && animIndex >= 0) anim.applyAnimation(animIndex, 0f)
         anim?.updateBoneMatrices()
         applyRoot()
         Log.i(
