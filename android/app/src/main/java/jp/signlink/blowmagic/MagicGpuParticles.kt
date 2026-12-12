@@ -57,7 +57,8 @@ if(kind<0.5){
  float haze=exp(-1.5*p.x*p.x)*exp(-3.2*p.y*p.y)*0.10;
  float fil=pow(max(0.0,sin(p.x*24.0+p.y*11.0+phase*3.0)),10.0)*exp(-2.4*p.y*p.y)*0.30;
  float flutter=0.78+0.22*sin(p.x*9.0-phase*2.0);
- alpha=(s1*0.72+s2*0.42+s3*0.30+haze+fil*0.55)*taper*flutter;
+ float fine=exp(-160.0*pow(abs(p.y-wav-0.10),2.0))*taper;
+ alpha=(s1*0.72+s2*0.42+s3*0.30+haze+fil*0.55)*taper*flutter+fine*0.12;
  rgb=mix(float3(0.45,0.85,1.0),float3(0.92,0.99,1.0),clamp(s1*0.95+s3*0.5,0.0,1.0));
 }else if(kind<1.5){
  // BUBBLE: thin film, iridescent rim, twin highlights, faint transmission of the camera.
@@ -72,6 +73,7 @@ if(kind<0.5){
  rgb=mix(rgb,float3(0.78,0.94,1.0),body*0.22);
  float burst=smoothstep(0.82,0.96,age);
  float pop=exp(-230.0*pow(abs(r-(0.82+0.14*burst)),2.0))*burst;
+ pop*=0.48+0.52*pow(max(0.0,cos(angle*5.0+phase)),4.0);
  alpha=(rim*0.78+fres*0.55+body*0.06+hi+hi2*0.62+arc*0.36)*(1.0-burst*0.8)+pop*0.65;
 }else if(kind<2.5){
  // FIRE: a tapered turbulent flame body with a hot base and a torn tip.
@@ -91,7 +93,9 @@ if(kind<0.5){
  float frontLayer=body*tear*tip*smoothstep(-0.03,0.09,up);
  float backLayer=body*tip*smoothstep(0.15,0.72,back)*smoothstep(0.02,0.14,up)*0.50;
  float density=1.0-(1.0-frontLayer)*(1.0-backLayer);
- float heat=clamp(density*(1.15-0.80*up)*(0.50+0.80*n2),0.0,1.0);
+ // Thin hot filaments across the thicker core; use existing noise to avoid another fBm.
+ float filament=pow(max(0.0,cos(dx*10.0+up*13.0-phase*4.0+n2*5.0)),8.0)*frontLayer*(1.0-up);
+ float heat=clamp(density*(1.15-0.80*up)*(0.50+0.80*n2)+filament*0.20,0.0,1.0);
  float soot=density*smoothstep(0.40,0.86,up)*0.60;
  float smoke=exp(-3.5*pow(abs(dx),2.0))*smoothstep(0.48,0.72,up)*(1.0-smoothstep(0.83,0.99,up))*back*age*0.22;
  float3 cSmoke=float3(0.20,0.18,0.18);
@@ -121,7 +125,8 @@ if(kind<0.5){
  float spark=exp(-70.0*abs(r-0.80))*pow(abs(cos(angle*3.0)),90.0)*(0.55+0.45*sin(phase*2.0));
  float facetBody=1.0-smoothstep(0.34,0.56,length(float2(hp.x*1.0,hp.y*1.12)));
  float glint=exp(-100.0*abs(r-0.45))*pow(max(0.0,cos(angle*6.0-phase)),20.0);
- float shade=clamp(ray*0.95+facet*0.45+hex*((1.0-r)*1.1)+spark+glint*0.45,0.0,1.0);
+ float bevel=exp(-80.0*abs(r-0.32))*pow(abs(cos(angle*3.0+0.4)),10.0);
+ float shade=clamp(ray*0.95+facet*0.45+hex*((1.0-r)*1.1)+spark+glint*0.45+bevel*0.30,0.0,1.0);
  rgb=mix(float3(0.05,0.38,0.88),float3(0.92,1.0,1.0),shade);
  rgb=mix(rgb,float3(0.72,0.95,1.0),hex*0.25*(1.0-r));
  float edge=1.0-smoothstep(0.86,0.97,r);
@@ -141,6 +146,7 @@ if(kind<0.5){
  float glint=exp(-60.0*length(p-float2(0.12,-0.24)));
  rgb=mix(rgb,float3(0.96,1.0,1.0),clamp(glint*2.0,0.0,1.0));
  alpha+=tail+glint*0.40;
+ alpha*=1.0-0.12*age;
 }else{
  // PETALS: veined, curled petal; brighter face, darker curled edge, soft silhouette.
  float ca=cos(phase), sa=sin(phase);
@@ -155,7 +161,7 @@ if(kind<0.5){
  rgb=mix(rgb,float3(0.66,0.08,0.28),curl*0.55);
  float sideVein=exp(-45.0*abs(abs(q.x)-0.17*(1.0-abs(q.y))))*body;
  rgb=mix(rgb,float3(1.0,0.72,0.82),clamp(vein*0.18+sideVein*0.16,0.0,0.5));
- alpha=body*0.94;
+ alpha=body*(0.88+0.06*cos(phase*1.2));
 }
 alpha=clamp(alpha*opacity*(1.0-smoothstep(0.92,1.0,max(abs(p.x),abs(p.y)))),0.0,1.0);
 // <<< MAGIC-BODY
