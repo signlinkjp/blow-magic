@@ -134,23 +134,32 @@ struct MagicParticles: View {
     @Environment(\.scenePhase) private var phase
     @State private var particles: [Particle] = []
     @State private var last: Date?
+    @State private var emissionCarry: Double = 0
     @State private var afterglow: Double = 0
     @State private var lastShot: Double = -10
-    struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; let vx: CGFloat; let vy: CGFloat; let radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0 }
+    struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var vy: CGFloat; let radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0 }
     func step(_ now: Date, size: CGSize) {
-        guard phase == .active else { particles.removeAll(); last=nil; lastShot = -10; afterglow = 0; return }
+        guard phase == .active else { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow = 0; return }
         let dt = min(0.05,max(0,now.timeIntervalSince(last ?? now))); last = now
         particles = particles.compactMap { original in
-            var p = original; let move = CGFloat(p.flight.map { MagicMath.flightStep(age:p.age,dt:dt,seconds:$0) } ?? dt); p.age += dt; p.x += p.vx*move; p.y += p.vy*move
+            var p = original; let move = CGFloat(p.flight.map { MagicMath.flightStep(age:p.age,dt:dt,seconds:$0) } ?? dt)
+            if p.flight == nil {
+                let gravity: CGFloat
+                switch p.kind { case .wind: gravity = -15; case .bubble: gravity = -22; case .fire: gravity = -95; case .ice: gravity = 120; case .water: gravity = 310; case .petals: gravity = 65 }
+                p.vy += gravity * move
+                if p.kind == .petals || p.kind == .wind { p.vx += CGFloat(sin(p.age*8+p.seed))*36*move }
+            }
+            p.age += dt; p.x += p.vx*move; p.y += p.vy*move
             return p.age < p.ttl ? p : nil
         }
         let nowT = ProcessInfo.processInfo.systemUptime
         if power > 0.025 { lastShot = nowT }
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
         capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:power,touch:touch,ready:size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
-        guard capture.cameraStatus.isEmpty,power > 0.025, size.width > 0, size.height > 0 else { return }
+        stage.setEffect(Magic.allCases.firstIndex(of:effect) ?? 0)
+        stage.setPower(capture.cameraStatus.isEmpty ? power : 0)
+        guard capture.cameraStatus.isEmpty,power > 0.025, size.width > 0, size.height > 0 else { emissionCarry=0; return }
         let aim = target(size)
-        stage.setPower(power)
         let aimPoint:CGPoint? = mouth == nil ? nil : aim
         stage.setAim(aimPoint, in: size)
         let layout = placement(size,aim:aim); let t = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
@@ -160,9 +169,13 @@ struct MagicParticles: View {
             else { let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power),afterglow:afterglow); start=CGPoint(x:layout.x+CGFloat(m.x)*layout.scale,y:layout.y+CGFloat(m.y)*layout.scale) }
         }
         let strength=CGFloat(power)
-        for _ in 0..<MagicMath.spawnCount(power:power,live:particles.count) {
-            let spread: CGFloat = effect == .fire ? 75 : 125
-            let speed: CGFloat = effect == .fire ? 260 : 150
+        var carry = emissionCarry
+        let count = MagicMath.timedSpawn(power:power,live:particles.count,dt:dt,carry:&carry)
+        emissionCarry = carry
+        for _ in 0..<count {
+            let spread: CGFloat
+            let speed: CGFloat
+            switch effect { case .wind: spread=145; speed=245; case .bubble: spread=110; speed=100; case .fire: spread=75; speed=260; case .ice: spread=95; speed=205; case .water: spread=70; speed=235; case .petals: spread=145; speed=125 }
             let flight:Double? = front ? nil : 0.34
             let jitter = CGFloat.random(in:-12...12)
             let vx: CGFloat = flight.map { CGFloat(MagicMath.flightVelocity(from:Double(start.x),to:Double(aim.x+jitter),seconds:$0)) } ?? CGFloat.random(in:-spread...spread)*strength
@@ -289,7 +302,10 @@ struct MagicParticles: View {
     }
     var body: some View {
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval:(power>0.025 || !particles.isEmpty || creature != 0 || capture.media.busy) ? 1.0/30 : 0.10,paused:phase != .active)) { timeline in
+            let active = power>0.025 || !particles.isEmpty || creature != 0 || capture.media.busy
+            let info = ProcessInfo.processInfo
+            let highRate = !capture.media.busy && !info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair) && UIScreen.main.maximumFramesPerSecond >= 60
+            TimelineView(.animation(minimumInterval:active ? (highRate ? 1.0/60 : 1.0/30) : 0.10,paused:phase != .active)) { timeline in
                 Canvas { ctx,size in draw(ctx,size:size,now:timeline.date) }.onChange(of:timeline.date) { date in
                     step(date,size:geo.size)
                     let now=ProcessInfo.processInfo.systemUptime
@@ -308,7 +324,8 @@ struct MagicParticles: View {
                         }
                     }
                 }
-                .onChange(of:creature) { _ in particles.removeAll(); lastShot = -10; afterglow = 0 }
+                .onChange(of:creature) { _ in particles.removeAll(); emissionCarry=0; lastShot = -10; afterglow = 0 }
+                .onChange(of:phase) { value in if value != .active { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow=0 } }
             }
         }
     }
