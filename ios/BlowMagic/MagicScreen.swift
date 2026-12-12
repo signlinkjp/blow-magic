@@ -43,6 +43,7 @@ struct MagicScreen: View {
     @State private var customAnchor=CGPoint(x:0.5,y:0.35)
     @State private var customScale=0.65
     @State private var customRevision=UUID()
+    @State private var importGeneration=UUID()
     @State private var customPicker=false
     @State private var customMessage=""
     @State private var customIssue:CustomCreatureIssue?
@@ -182,7 +183,7 @@ struct MagicScreen: View {
                 importURL(url,glb:url.pathExtension.lowercased()=="glb")
             }catch {customIssue = .corruptContainer;customMessage=""}
         }
-        .onChange(of:creature){value in if value != 0 {customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID()}}
+        .onChange(of:creature){value in if value != 0 {invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID()}}
         .onAppear {
             if initialCreature != 0 { creature = initialCreature; creatureChoice = initialCreature }
             if forceCast { touch = true }
@@ -193,43 +194,54 @@ struct MagicScreen: View {
             if let path=CustomCreatureLab.path {importLabFile(path)}
             if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() }
         }
-        .onDisappear { if !showAR && !arOpening {capture.stop()}; touch=false }
+        .onDisappear { invalidateImport(); if !showAR && !arOpening {capture.stop()}; touch=false }
         .onChange(of:phase) { p in guard !showAR && !arOpening else {return}; if p == .active { capture.start() } else { capture.stop(); touch=false } }
     }
     // No.025-B: the importer is part of the shipping screen. Reading, validating and building the
     // SceneKit scene all happen off the main thread (a 30 MB file would otherwise stall the live
     // camera), and the answer lands as either a reason from CustomCreatureIssue or a ready scene.
+    // No.026-A: discard superseded worker results instead of replacing a newer selection.
+    private func invalidateImport() {
+        importGeneration=UUID()
+        if customMessage == tr("読み込み中…") { customMessage="" }
+    }
+    private func beginImport()->UUID {
+        let token=UUID();importGeneration=token
+        customIssue=nil;customMessage=tr("読み込み中…")
+        return token
+    }
     private func importURL(_ url:URL, glb:Bool) {
         guard !capture.media.busy else{return}
-        customIssue=nil;customMessage=tr("読み込み中…")
+        let token=beginImport()
         DispatchQueue.global(qos:.userInitiated).async {
             let bytes:Data
             do { bytes=try CustomImportFile.read(url,limit:(glb ? 30:15)*1024*1024) }
-            catch CustomImportFile.Failure.tooLarge { self.onMain(.failure(.tooLarge));return }
-            catch { self.onMain(.failure(.corruptContainer));return }
-            self.importBytes(bytes,glb:glb,anchor:glb ? [0.5,0.65,0.5]:[0.5,0.35,0],scale:0.65)
+            catch CustomImportFile.Failure.tooLarge { self.onMain(.failure(.tooLarge),token:token);return }
+            catch { self.onMain(.failure(.corruptContainer),token:token);return }
+            self.importBytes(bytes,glb:glb,anchor:glb ? [0.5,0.65,0.5]:[0.5,0.35,0],scale:0.65,token:token)
         }
     }
     private func applyCustom(_ saved:CustomSavedAsset) {
         guard saved.valid,!capture.media.busy else{return}
-        customIssue=nil;customMessage=tr("読み込み中…")
+        let token=beginImport()
         DispatchQueue.global(qos:.userInitiated).async {
-            self.importBytes(saved.bytes,glb:saved.glb,anchor:saved.anchor,scale:saved.scale)
+            self.importBytes(saved.bytes,glb:saved.glb,anchor:saved.anchor,scale:saved.scale,token:token)
         }
     }
-    private func importBytes(_ bytes:Data, glb:Bool, anchor:[Double], scale:Double) {
+    private func importBytes(_ bytes:Data, glb:Bool, anchor:[Double], scale:Double, token:UUID) {
         if glb {
-            if let issue=CustomCreaturePreflight.diagnose(bytes) {onMain(.failure(issue));return}
-            guard let scene=CustomImportRender.scene(bytes) else{onMain(.failure(.malformed));return}
-            onMain(.success((scene,nil,bytes,anchor,scale)))
+            if let issue=CustomCreaturePreflight.diagnose(bytes) {onMain(.failure(issue),token:token);return}
+            guard let scene=CustomImportRender.scene(bytes) else{onMain(.failure(.malformed),token:token);return}
+            onMain(.success((scene,nil,bytes,anchor,scale)),token:token)
         }else{
-            guard let image=CustomImportRender.image(bytes) else{onMain(.failure(.imageUnsupported));return}
-            onMain(.success((nil,image,bytes,anchor,scale)))
+            guard let image=CustomImportRender.image(bytes) else{onMain(.failure(.imageUnsupported),token:token);return}
+            onMain(.success((nil,image,bytes,anchor,scale)),token:token)
         }
     }
-    private func onMain(_ result:Result<(SCNScene?,UIImage?,Data,[Double],Double),CustomCreatureIssue>) {
+    private func onMain(_ result:Result<(SCNScene?,UIImage?,Data,[Double],Double),CustomCreatureIssue>,token:UUID) {
         DispatchQueue.main.async {
-            guard !self.capture.media.busy else{return}
+            guard token == self.importGeneration else{return}
+            guard !self.capture.media.busy else{self.customMessage="";return}
             switch result {
             case .failure(let issue): self.customIssue=issue;self.customMessage=""
             case .success(let value):
@@ -256,7 +268,7 @@ struct MagicScreen: View {
         let scene=CustomImportRender.scene(bytes)
         NSLog("CUSTOM_IMPORT ok bytes=%d vertices=%d triangles=%d scene=%d",bytes.count,mesh.positions.count/3,mesh.indices.count/3,scene != nil ? 1:0)
     }
-    private func removeCustom(){customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID();customIssue=nil;customMessage=tr("取り除きました")}
+    private func removeCustom(){invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID();customIssue=nil;customMessage=tr("取り除きました")}
     private func saveCustom(){
         guard let bytes=customBytes else{return}
         do{let is3D=customScene != nil
@@ -265,7 +277,7 @@ struct MagicScreen: View {
         }catch{customIssue=nil;customMessage=tr("保存に失敗しました")}
     }
     private func loadCustom(){do{applyCustom(try CustomSavedAsset.load())}catch{customIssue=nil;customMessage=tr("保存されたキャラクターはありません")}}
-    private func deleteCustom(){do{try CustomSavedAsset.delete();customIssue=nil;customMessage=tr("保存を削除しました")}catch{customIssue=nil;customMessage=tr("削除に失敗しました")}}
+    private func deleteCustom(){invalidateImport();do{try CustomSavedAsset.delete();customIssue=nil;customMessage=tr("保存を削除しました")}catch{customIssue=nil;customMessage=tr("削除に失敗しました")}}
     /// CI capture only: a file placed in this app's own container, read through the same bounded
     /// importer and rendered by the same release path. Paths outside the container are ignored.
     private func importLabFile(_ path:String) {
