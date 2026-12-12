@@ -190,7 +190,7 @@ struct MagicParticles: View {
         return CGPoint(x:origin.x*size.width,y:origin.y*size.height)
     }
     func placement(_ size:CGSize,aim:CGPoint)->(x:CGFloat,y:CGFloat,scale:CGFloat,flip:Bool) { let flip=aim.x<size.width*0.5; return (size.width*(flip ? 0.78:0.22),size.height*0.49,min(size.width,size.height)*0.155,flip) }
-    func draw(_ ctx:GraphicsContext,size:CGSize,now:Date) {
+    func draw(_ ctx:GraphicsContext,size:CGSize,now:Date,gpuPreview:Bool=false) {
                     if creature != 0 && !stage.ready {
                         let l=placement(size,aim:target(size)), t=now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
                         let shadow=Path(ellipseIn:CGRect(x:l.x-l.scale*0.9,y:l.y+l.scale*0.85,width:l.scale*1.8,height:l.scale*0.28))
@@ -203,6 +203,14 @@ struct MagicParticles: View {
                     for p in particles {
                         let f=p.age/p.ttl, a=max(0,1-f), r=p.radius*(p.kind == .fire ? CGFloat(1+f*1.6) : CGFloat(0.7+f*0.7))
                         let x=p.x, y=p.y, center=CGPoint(x:x,y:y), rect=CGRect(x:x-r,y:y-r,width:r*2,height:r*2)
+                        if #available(iOS 17.0, *), gpuPreview {
+                            let extent=max(2,r*1.55)
+                            let bounds=CGRect(x:x-extent,y:y-extent,width:extent*2,height:extent*2)
+                            let kind=Float(Magic.allCases.firstIndex(of:p.kind) ?? 0)
+                            let shader=ShaderLibrary.magicParticle(.float2(center),.float(Float(extent)),.float(kind),.float(Float(p.spin+p.age*5)),.float(Float(a)))
+                            ctx.fill(Path(bounds),with:.shader(shader,bounds:bounds))
+                            continue
+                        }
                         let circle=Path(ellipseIn:rect)
                         switch p.kind {
                         case .fire:
@@ -306,7 +314,7 @@ struct MagicParticles: View {
             let info = ProcessInfo.processInfo
             let highRate = !capture.media.busy && !info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair) && UIScreen.main.maximumFramesPerSecond >= 60
             TimelineView(.animation(minimumInterval:active ? (highRate ? 1.0/60 : 1.0/30) : 0.10,paused:phase != .active)) { timeline in
-                Canvas { ctx,size in draw(ctx,size:size,now:timeline.date) }.onChange(of:timeline.date) { date in
+                Canvas { ctx,size in draw(ctx,size:size,now:timeline.date,gpuPreview: _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_GPU"] == "1" && !capture.media.busy) }.onChange(of:timeline.date) { date in
                     step(date,size:geo.size)
                     let now=ProcessInfo.processInfo.systemUptime
                     if phase == .active,capture.cameraStatus.isEmpty,capture.media.wantsFrame(now),let camera=capture.cameraImage(),geo.size.width>0,geo.size.height>0 {
