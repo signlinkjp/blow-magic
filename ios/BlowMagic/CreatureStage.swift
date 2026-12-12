@@ -19,8 +19,8 @@ final class CreatureStageHandle: ObservableObject {
     func feetPoint() -> CGPoint? { controller?.feetPoint() }
     func customAnchor(at point:CGPoint)->[Double]? { customView?.customAnchor(at:point) }
     func snapshot(size: CGSize) -> UIImage? { customView?.customSnapshot() ?? controller?.snapshot(size: size) }
-    func setPower(_ value: Float) { controller?.setPower(value) }
-    func setEffect(_ index: Int) { controller?.setEffect(index) }
+    func setPower(_ value: Float) { controller?.setPower(value); customView?.setCustomPower(value) }
+    func setEffect(_ index: Int) { controller?.setEffect(index); customView?.setCustomEffect(index) }
     func setAim(_ point: CGPoint?, in size: CGSize) { controller?.setAim(point, in: size) }
     func clear() { controller?.clear() }
 }
@@ -49,6 +49,10 @@ final class CreatureStageUIView: UIView {
     private var kind = 0
     private var customScene:SCNScene?
     private var anchor=[0.5,0.65,0.5]
+    private let customLamp=SCNNode()
+    private var customLightIntensity:Double=0
+    private var customLightTime:Double=0
+    private let customColors:[UIColor]=[.systemCyan,.systemTeal,.systemOrange,.systemCyan,.systemBlue,.systemPink]
 
     init(handle: CreatureStageHandle) {
         self.handle = handle
@@ -73,8 +77,12 @@ final class CreatureStageUIView: UIView {
         self.anchor=anchor
         if let custom {
             if customScene !== custom {
-                controller?.stop();controller=nil;handle.controller=nil
+                controller?.stop();controller=nil;handle.controller=nil;handle.ready=false
                 sceneView.delegate=nil;self.kind=0;customScene=custom
+                customLamp.removeFromParentNode()
+                let lamp=SCNLight();lamp.type = .omni;lamp.intensity=0;lamp.castsShadow=false
+                customLamp.light=lamp;custom.rootNode.addChildNode(customLamp)
+                customLightIntensity=0;customLightTime=0
                 custom.background.contents=UIColor.clear
                 sceneView.scene=custom
                 sceneView.pointOfView=custom.rootNode.childNodes.first(where:{$0.camera != nil})
@@ -82,9 +90,25 @@ final class CreatureStageUIView: UIView {
                 handle.customView=self
             }
         }else{
-            if customScene != nil {customScene=nil;handle.customView=nil;sceneView.scene=nil;sceneView.isPlaying=false}
+            if customScene != nil {customLamp.removeFromParentNode();customScene=nil;handle.customView=nil;sceneView.scene=nil;sceneView.isPlaying=false}
             setKind(kind)
         }
+    }
+    // No.026-B: static imported meshes also receive the selected magic's local light.
+    func setCustomEffect(_ index:Int) { customLamp.light?.color=customColors[min(5,max(0,index))] }
+    func setCustomPower(_ value:Float) {
+        guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),anchor.count==3,anchor.allSatisfy({$0.isFinite && (0...1).contains($0)}) else{return}
+        let power=value.isFinite ? Double(min(1,max(0,value))) : 0
+        let now=ProcessInfo.processInfo.systemUptime
+        let dt=customLightTime == 0 ? 1.0/30.0 : min(0.1,max(0,now-customLightTime))
+        customLightTime=now
+        customLightIntensity += (650*power*power-customLightIntensity)*(1-exp(-dt*10))
+        if customLightIntensity < 0.5 {customLightIntensity=0}
+        let (lo,hi)=mesh.boundingBox
+        let local=SCNVector3(lo.x+(hi.x-lo.x)*Float(anchor[0]),lo.y+(hi.y-lo.y)*Float(anchor[1]),lo.z+(hi.z-lo.z)*Float(anchor[2]))
+        let p=mesh.convertPosition(local,to:scene.rootNode)
+        customLamp.position=SCNVector3(p.x,p.y+0.06,p.z+0.12)
+        customLamp.light?.intensity=CGFloat(customLightIntensity)
     }
     func customMouth()->CGPoint? {
         guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),
