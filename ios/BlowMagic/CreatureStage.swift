@@ -363,9 +363,11 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
                                           blue: CGFloat(source.emissive[2]), alpha: 1)
             m.emission.intensity = 1.4
         }
-        for property in [m.diffuse, m.normal, m.metalness, m.roughness] {
+        for property in [m.diffuse, m.normal, m.metalness, m.roughness, m.ambientOcclusion] {
             property.wrapS = .repeat
             property.wrapT = .repeat
+            property.minificationFilter = .linear
+            property.magnificationFilter = .linear
             property.mipFilter = .linear
         }
         return m
