@@ -28,6 +28,9 @@ internal class MagicBatchRenderer private constructor():AutoCloseable {
     private var h=0
     private var closed=false
     private var frameCount=0
+    private var slowFrames=0
+    private var edgeLimit=960f
+    private var budgetExhausted=false
     private var pixels:ByteBuffer?=null
     private var rows:ByteBuffer?=null
     private var row=ByteArray(0)
@@ -87,7 +90,8 @@ internal class MagicBatchRenderer private constructor():AutoCloseable {
         if(closed || viewWidth<=1 || viewHeight<=1 || items.size>160 || items.any{!it.x.isFinite()||!it.y.isFinite()||!it.extent.isFinite()||it.extent<=0||it.extent>4096||!it.kind.isFinite()||it.kind !in 0f..5f||!it.phase.isFinite()||!it.opacity.isFinite()})return null
         val started=System.nanoTime()
         lastDrawCalls=if(items.isEmpty())0 else 1
-        val s=min(1f,960f/max(viewWidth,viewHeight))
+        if(budgetExhausted)return null
+        val s=min(1f,edgeLimit/max(viewWidth,viewHeight))
         val old=save()
         return try{
             setup(max(1,(viewWidth*s).roundToInt()),max(1,(viewHeight*s).roundToInt()))
@@ -110,6 +114,8 @@ internal class MagicBatchRenderer private constructor():AutoCloseable {
             val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply{copyPixelsFromBuffer(flipped)}
             frameCount++
             lastMicros=(System.nanoTime()-started)/1000
+            slowFrames=if(lastMicros>25000)slowFrames+1 else 0
+            if(slowFrames>=6){slowFrames=0;if(edgeLimit>640f){edgeLimit=640f;android.util.Log.i("MagicBatch","MAGIC_BATCH_BUDGET backend=es3 edge=640")}else{budgetExhausted=true;android.util.Log.w("MagicBatch","MAGIC_BATCH_BUDGET backend=es3 fallback")}}
             if(frameCount==1 || frameCount%120==0)android.util.Log.i("MagicBatch","MAGIC_BATCH_FRAME backend=es3 n=$frameCount particles=${items.size} size=${w}x$h drawcalls=1 cpu_us=$lastMicros")
             bitmap
         }catch(e:Exception){lastDrawCalls=0;android.util.Log.e("MagicBatch","ES3 batch failed",e);null}
