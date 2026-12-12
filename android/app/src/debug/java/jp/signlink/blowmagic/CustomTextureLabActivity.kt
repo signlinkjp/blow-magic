@@ -1,0 +1,26 @@
+package jp.signlink.blowmagic
+
+import android.app.Activity
+import android.os.Bundle
+import android.graphics.Color
+import android.util.Base64
+import android.widget.FrameLayout
+import android.util.Log
+
+// Exists only in the debug source set. Uses the real imported GLB and Filament stage.
+class CustomTextureLabActivity:Activity() {
+    private var stage:CreatureStageView?=null
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        val root=FrameLayout(this).apply{setBackgroundColor(Color.rgb(12,18,28))}
+        val view=CreatureStageView(this)
+        stage=view;root.addView(view,FrameLayout.LayoutParams(-1,-1));setContentView(root)
+        val bytes=Base64.decode(FIXTURE,Base64.DEFAULT)
+        view.setDebugTextureFixture(bytes)
+        Log.i("CreatureStage","CUSTOM_TEXTURE_LAB_REQUEST bytes=${bytes.size}")
+    }
+    override fun onStart(){super.onStart();stage?.resume()}
+    override fun onStop(){stage?.pause();super.onStop()}
+    override fun onDestroy(){stage?.release();stage=null;super.onDestroy()}
+    companion object {private const val FIXTURE="Z2xURgIAAAAkBwAASAMAAEpTT057ImFzc2V0Ijp7InZlcnNpb24iOiIyLjAifSwic2NlbmUiOjAsInNjZW5lcyI6W3sibm9kZXMiOlswXX1dLCJub2RlcyI6W3sibWVzaCI6MH1dLCJtZXNoZXMiOlt7InByaW1pdGl2ZXMiOlt7ImF0dHJpYnV0ZXMiOnsiUE9TSVRJT04iOjAsIlRFWENPT1JEXzAiOjJ9LCJpbmRpY2VzIjoxLCJtYXRlcmlhbCI6MH1dfV0sImJ1ZmZlcnMiOlt7ImJ5dGVMZW5ndGgiOjk1OH1dLCJidWZmZXJWaWV3cyI6W3siYnVmZmVyIjowLCJieXRlT2Zmc2V0IjowLCJieXRlTGVuZ3RoIjoyODh9LHsiYnVmZmVyIjowLCJieXRlT2Zmc2V0IjoyODgsImJ5dGVMZW5ndGgiOjE0NH0seyJidWZmZXIiOjAsImJ5dGVPZmZzZXQiOjQzMiwiYnl0ZUxlbmd0aCI6MTkyfSx7ImJ1ZmZlciI6MCwiYnl0ZU9mZnNldCI6NjI0LCJieXRlTGVuZ3RoIjozMzR9XSwiYWNjZXNzb3JzIjpbeyJidWZmZXJWaWV3IjowLCJjb21wb25lbnRUeXBlIjo1MTI2LCJjb3VudCI6MjQsInR5cGUiOiJWRUMzIn0seyJidWZmZXJWaWV3IjoxLCJjb21wb25lbnRUeXBlIjo1MTI1LCJjb3VudCI6MzYsInR5cGUiOiJTQ0FMQVIifSx7ImJ1ZmZlclZpZXciOjIsImNvbXBvbmVudFR5cGUiOjUxMjYsImNvdW50IjoyNCwidHlwZSI6IlZFQzIifV0sIm1hdGVyaWFscyI6W3sicGJyTWV0YWxsaWNSb3VnaG5lc3MiOnsiYmFzZUNvbG9yRmFjdG9yIjpbMSwxLDEsMV0sImJhc2VDb2xvclRleHR1cmUiOnsiaW5kZXgiOjB9LCJtZXRhbGxpY0ZhY3RvciI6MC4yMiwicm91Z2huZXNzRmFjdG9yIjowLjV9fV0sInRleHR1cmVzIjpbeyJzb3VyY2UiOjB9XSwiaW1hZ2VzIjpbeyJidWZmZXJWaWV3IjozLCJtaW1lVHlwZSI6ImltYWdlL3BuZyJ9XX3AAwAAQklOAGZmJj9mZia/ZmYmv2ZmJj9mZiY/ZmYmv2ZmJj9mZiY/ZmYmP2ZmJj9mZia/ZmYmP2ZmJr9mZia/ZmYmP2ZmJr9mZiY/ZmYmP2ZmJr9mZiY/ZmYmv2ZmJr9mZia/ZmYmv2ZmJr9mZiY/ZmYmv2ZmJr9mZiY/ZmYmP2ZmJj9mZiY/ZmYmP2ZmJj9mZiY/ZmYmv2ZmJr9mZia/ZmYmP2ZmJr9mZia/ZmYmv2ZmJj9mZia/ZmYmv2ZmJj9mZia/ZmYmP2ZmJr9mZia/ZmYmP2ZmJj9mZia/ZmYmP2ZmJj9mZiY/ZmYmP2ZmJr9mZiY/ZmYmP2ZmJj9mZia/ZmYmv2ZmJr9mZia/ZmYmv2ZmJr9mZiY/ZmYmv2ZmJj9mZiY/ZmYmvwAAAAABAAAAAgAAAAAAAAACAAAAAwAAAAQAAAAFAAAABgAAAAQAAAAGAAAABwAAAAgAAAAJAAAACgAAAAgAAAAKAAAACwAAAAwAAAANAAAADgAAAAwAAAAOAAAADwAAABAAAAARAAAAEgAAABAAAAASAAAAEwAAABQAAAAVAAAAFgAAABQAAAAWAAAAFwAAAAAAAAAAAIA/AACAPwAAgD8AAIA/AAAAAAAAAAAAAAAAAAAAAAAAgD8AAIA/AACAPwAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAIA/AACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AACAPwAAgD8AAIA/AAAAAAAAAAAAAAAAAAAAAAAAgD8AAIA/AACAPwAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAIA/AACAPwAAAAAAAAAAAAAAAIlQTkcNChoKAAAADUlIRFIAAABAAAAAQAgCAAAAJQvmiQAAARVJREFUeJztmCsOwkAURV8JaCQLIGkReGyx1CFq2BAbQYAgQYBF4xGUHXQHSMSQpkk/JLTDndfe4woJr2dOO5PgJWHgXx+ik/QWDdD30BT1Al4SBlYHjLdTq7+vvkA/BFzepnpQwCy/sxG6XiC/8G5G6HoB96kTKD4zDj5F3S1QtdiuRehogfpldiqC+gLD0k+fy9mf7+Nn1BegABoKoKEAmvJzoAlfz+n0FrU4jgUqyM7y/D9zk8W59UHqC6gX8Px9y1mTeCUiweFiLkenV/bVfbcWkfnm2OI49QUogMbWNmreBBGR2NKEDyxQINt/DPldyAbqC1AADQXQUAANBdBQAA0F0FAADQXQUAANBdBQAA0F0LwBmeIwzuRZQksAAAAASUVORK5CYIIAAA=="}
+}
