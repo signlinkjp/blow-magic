@@ -506,7 +506,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         ambient.light = ambientLight
         scene.rootNode.addChildNode(ambient)
         let lamp = SCNLight(); lamp.type = .omni; lamp.intensity = 0
-        lamp.attenuationStartDistance = 0.02; lamp.attenuationEndDistance = 1.15
+        lamp.attenuationStartDistance = 0.02; lamp.attenuationEndDistance = 0.60
         lamp.castsShadow = false; magicLight.light = lamp
         scene.rootNode.addChildNode(magicLight)
     }
@@ -595,7 +595,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         // A bounded, smoothly decaying light illuminates the actual model materials. No.024 raises
         // the cast response from power^2 to power^1.5 and shortens the falloff, so a half breath
         // lights the mouth without turning the whole creature into an orange statue.
-        let targetIntensity = 430 * pow(state.power, 1.5)
+        let targetIntensity = 520 * pow(state.power, 1.5)
         let blend = 1 - exp(-min(0.05,max(0,dt))*10)
         magicIntensity += (targetIntensity-magicIntensity)*blend
         if magicIntensity < 0.5 { magicIntensity = 0 }
