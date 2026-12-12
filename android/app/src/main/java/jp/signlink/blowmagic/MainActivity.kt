@@ -86,9 +86,9 @@ class MainActivity : ComponentActivity() {
         particles.batchRequested = debugBuild && intent.getBooleanExtra("gpu_batch",false)
         labEffect=if(debugBuild)intent.getIntExtra("magic_lab_effect",-1).takeIf{it in 0..5}else null
         labEffect?.let{particles.effect=it;particles.setFront(true)}
-        stage?.onRenderStall={ if(stageKind!=0){ particles.setCreature(stageKind); Log.w("CreatureStage","STAGE_FALLBACK render-stall kind=$stageKind") } }
+        stage?.onRenderStall={ if(stageKind==99){particles.custom3D=false;stage?.visibility=View.GONE;stageKind=0}else if(stageKind!=0){ particles.setCreature(stageKind); Log.w("CreatureStage","STAGE_FALLBACK render-stall kind=$stageKind") } }
         particles.stageMouth={ stage?.mouthPoint() }
-        particles.stageShadow={ stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.feetPoint() }
+        particles.stageShadow={ stage?.takeIf { stageKind!=99 && it.visibility==View.VISIBLE && it.ready }?.feetPoint() }
         particles.onCastFrame={effect,kind,power->stage?.setEffect(effect);sfx.update(effect,kind,power,touch,visible && preview.previewStreamState.value==PreviewView.StreamState.STREAMING)}
         particles.allowHighRate={ ::media.isInitialized && !media.busy }
         root.addView(particles,FrameLayout.LayoutParams(-1,-1))
@@ -117,51 +117,87 @@ class MainActivity : ComponentActivity() {
         if(debugBuild && labEffect==null){
             val customInfo=text("MY MAGIC CREATURE • Preview",12f)
             val scale=SeekBar(this).apply{max=65;progress=45}
-            val remove=button("Remove image")
+            val remove=button("Remove character")
+            val axes=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=View.GONE}
+            val xyz=doubleArrayOf(.5,.65,.5)
+            var source:ByteArray?=null
+            var isGLB=false
+            var importGeneration=0
             scale.visibility=View.GONE;remove.visibility=View.GONE
             particles.canEditCustom={::media.isInitialized && !media.busy}
             particles.onCustomAnchor={u,v->customInfo.text="Anchor: ${(u*100).toInt()}%, ${(v*100).toInt()}%"}
+            val sliders=(0..2).map{i->
+                val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+                row.addView(text(listOf("X","Y","Z")[i]))
+                val bar=SeekBar(this).apply{max=100;progress=(xyz[i]*100).roundToInt()}
+                row.addView(bar,LinearLayout.LayoutParams(0,dp(40),1f));axes.addView(row)
+                bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                    override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){if(!media.busy){xyz[i]=p/100.0;stage?.setCustomAnchor(xyz[0].toFloat(),xyz[1].toFloat(),xyz[2].toFloat())}}
+                    override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){}
+                })
+                bar
+            }
+            fun removeCurrent(){
+                importGeneration++;source=null;particles.setCustomImage(null);particles.custom3D=false
+                if(stageKind==99)setStageCreature(0)
+                axes.visibility=View.GONE;scale.visibility=View.GONE;remove.visibility=View.GONE
+            }
+            fun applyItem(item:CustomSavedAsset,image:Bitmap?){
+                if(!item.valid() || media.busy)return
+                modelToggle.isChecked=false;setStageCreature(0);particles.setCustomImage(null)
+                source=item.bytes;isGLB=item.glb
+                if(item.glb){
+                    val model=stage ?: return
+                    stageKind=99;particles.custom3D=true;model.visibility=View.VISIBLE
+                    item.anchor.copyInto(xyz);sliders.forEachIndexed{i,bar->bar.progress=(xyz[i]*100).roundToInt()}
+                    model.setCustomAnchor(xyz[0].toFloat(),xyz[1].toFloat(),xyz[2].toFloat())
+                    model.setDebugTextureFixture(item.bytes);model.setPower(particles.power)
+                    axes.visibility=View.VISIBLE;scale.visibility=View.GONE;customInfo.text="Static 3D • X / Y / Z anchor"
+                    model.postDelayed({if(stageKind==99 && model.failed){removeCurrent();customInfo.text="GLB render failed"}},1500)
+                }else if(image!=null){
+                    particles.custom3D=false;particles.setCustomImage(image);particles.restoreImageAnchor(item.anchor[0],item.anchor[1],item.scale)
+                    scale.progress=((item.scale-.2)*100).roundToInt();axes.visibility=View.GONE;scale.visibility=View.VISIBLE;customInfo.text="Image ready • tap mouth"
+                }
+                remove.visibility=View.VISIBLE
+            }
+            fun prepare(load:()->CustomSavedAsset){
+                if(media.busy)return
+                val token=++importGeneration;customInfo.text="Checking file…"
+                Thread {
+                    val result=runCatching {
+                        val item=load();require(item.valid())
+                        val image=if(item.glb){require(CustomStaticMesh.decode(item.bytes)!=null);null}else CustomImportLab.image(item.bytes) ?: error("image")
+                        Pair(item,image)
+                    }
+                    runOnUiThread {
+                        if(isFinishing||isDestroyed||media.busy||token!=importGeneration)return@runOnUiThread
+                        result.fold(onSuccess={applyItem(it.first,it.second)},onFailure={customInfo.text="Unsupported or oversized file"})
+                    }
+                }.start()
+            }
             bottom.addView(button("MY MAGIC CREATURE • PNG / JPEG / GLB").apply{setOnClickListener{if(!media.busy){touch=false;refreshPower();customPicker.launch(arrayOf("image/png","image/jpeg","model/gltf-binary","application/octet-stream"))}}})
-            bottom.addView(customInfo);bottom.addView(scale);bottom.addView(remove)
+            bottom.addView(customInfo);bottom.addView(scale);bottom.addView(axes);bottom.addView(remove)
             scale.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                 override fun onProgressChanged(s:SeekBar?,p:Int,u:Boolean){if(!media.busy)particles.setCustomScale(.2+p/100.0)}
                 override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){}
             })
-            remove.setOnClickListener{if(!media.busy){particles.setCustomImage(null);customInfo.text="Image removed";scale.visibility=View.GONE;remove.visibility=View.GONE}}
-            customSelection={uri->
-                if(!media.busy) {
-                    customInfo.text="Checking file…"
-                    Thread {
-                        val result=runCatching {
-                            val bytes=CustomImportLab.read(contentResolver,uri)
-                            if(CustomImportLab.isGLB(bytes)){
-                                require(CustomStaticMesh.decode(bytes)!=null);Pair(bytes,null as Bitmap?)
-                            }else Pair(null as ByteArray?,CustomImportLab.image(bytes) ?: error("image"))
-                        }
-                        runOnUiThread {
-                            if(isFinishing||isDestroyed||media.busy)return@runOnUiThread
-                            result.fold(onSuccess={ (glb,image)->
-                                if(glb!=null){
-                                    customInfo.text="Static GLB preview only"
-                                    val dialog=android.app.Dialog(this)
-                                    val layout=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(0xff101823.toInt())}
-                                    val model=CreatureStageView(this)
-                                    layout.addView(model,LinearLayout.LayoutParams(-1,0,1f))
-                                    layout.addView(button("Done").apply{setOnClickListener{dialog.dismiss()}})
-                                    dialog.setContentView(layout)
-                                    stage?.pause()
-                                    dialog.setOnDismissListener{model.pause();model.release();if(visible)stage?.resume()}
-                                    dialog.show();dialog.window?.setLayout(-1,(resources.displayMetrics.heightPixels*.75).toInt())
-                                    model.setDebugTextureFixture(glb);model.resume()
-                                }else if(image!=null){
-                                    modelToggle.isChecked=false;setStageCreature(0);particles.setCustomImage(image)
-                                    customInfo.text="Image ready • tap mouth";scale.progress=45;scale.visibility=View.VISIBLE;remove.visibility=View.VISIBLE
-                                }
-                            },onFailure={customInfo.text="Unsupported or oversized file"})
-                        }
-                    }.start()
-                }
-            }
+            remove.setOnClickListener{if(!media.busy){removeCurrent();customInfo.text="Character removed"}}
+            val storeRow=LinearLayout(this)
+            storeRow.addView(button("Save").apply{setOnClickListener{
+                if(media.busy)return@setOnClickListener
+                val b=source ?: return@setOnClickListener
+                if((isGLB && stageKind!=99)||(!isGLB && !particles.hasCustomImage()))return@setOnClickListener
+                val a=if(isGLB)xyz.copyOf() else particles.savedImageAnchor()
+                val item=CustomSavedAsset(b,isGLB,a,if(isGLB).65 else particles.savedImageScale())
+                customInfo.text=if(runCatching{CustomSavedAsset.save(this@MainActivity,item)}.isSuccess)"Saved locally" else "Save failed"
+            }},LinearLayout.LayoutParams(0,-2,1f))
+            storeRow.addView(button("Load").apply{setOnClickListener{prepare{CustomSavedAsset.load(this@MainActivity)}}},LinearLayout.LayoutParams(0,-2,1f))
+            storeRow.addView(button("Delete saved").apply{setOnClickListener{if(!media.busy){CustomSavedAsset.delete(this@MainActivity);customInfo.text="Saved character deleted"}}},LinearLayout.LayoutParams(0,-2,1f))
+            bottom.addView(storeRow)
+            customSelection={uri->prepare{
+                val bytes=CustomImportLab.read(contentResolver,uri);val glb=CustomImportLab.isGLB(bytes)
+                CustomSavedAsset(bytes,glb,if(glb)doubleArrayOf(.5,.65,.5)else doubleArrayOf(.5,.35,0.0),.65)
+            }}
         }
         val buttons=mutableListOf<Button>()
         val names=listOf(tr("🌪️ 風"),tr("🫧 泡"),tr("🔥 炎"),tr("🧊 氷"),tr("💧 水"),tr("🌸 花"))
@@ -276,6 +312,7 @@ class MainActivity : ComponentActivity() {
     /** The real 3D stage replaces the software creature; the software one stays as a fallback. */
     private fun setStageCreature(kind:Int){
         val view=stage
+        particles.custom3D=false
         if(kind==0||view==null||!stageAssetsAvailable()){ view?.setCreature(0); view?.visibility=View.GONE; stageKind=0; particles.setCreature(kind); return }
         stageKind=kind; view.visibility=View.VISIBLE; view.setCreature(kind); view.setPower(particles.power)
         particles.setCreature(0)
@@ -343,6 +380,11 @@ private class MagicView(context:android.content.Context):View(context){
     private var batchFrame:Bitmap?=null
     private val batchPaint=Paint(Paint.FILTER_BITMAP_FLAG)
     private var customImage:Bitmap?=null
+    var custom3D=false
+    fun hasCustomImage()=customImage!=null
+    fun savedImageAnchor()=doubleArrayOf(customU,customV,0.0)
+    fun savedImageScale()=customScale
+    fun restoreImageAnchor(u:Double,v:Double,scale:Double){customU=u;customV=v;setCustomScale(scale)}
     private var customU=.5;private var customV=.35;private var customScale=.65
     var canEditCustom:(()->Boolean)?=null
     var onCustomAnchor:((Double,Double)->Unit)?=null
@@ -390,12 +432,14 @@ private class MagicView(context:android.content.Context):View(context){
         stageShadow?.invoke()?.let { f -> val r=min(width,height)*.16f; paint.shader=RadialGradient(f.x,f.y,r,intArrayOf(0x55000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP); paint.style=Paint.Style.FILL; c.drawOval(f.x-r,f.y-r*.22f,f.x+r,f.y+r*.22f,paint); paint.shader=null }
         if(creature!=0){paint.shader=RadialGradient(cx,cy+scale*.99f,scale*.9f,intArrayOf(0x55000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP);paint.style=Paint.Style.FILL;c.drawOval(cx-scale*.9f,cy+scale*.85f,cx+scale*.9f,cy+scale*1.13f,paint);paint.shader=null;val muzzle=CreatureMesh.muzzle(kind=creature,flip=flip,time=time,power=power.toDouble(),afterglow=afterglow.toDouble());sx=cx+muzzle.x.toFloat()*scale;sy=cy+muzzle.y.toFloat()*scale
             for(face in CreatureMesh.frame(creature,flip,time,power.toDouble(),afterglow.toDouble(),true)){paint.shader=null;paint.style=Paint.Style.FILL;paint.color=0xff000000.toInt() or MediaMath.litColor(face.color,face.shade,power.toDouble(),effect==2);trianglePath.rewind();trianglePath.moveTo(cx+face.a.x.toFloat()*scale,cy+face.a.y.toFloat()*scale);trianglePath.lineTo(cx+face.b.x.toFloat()*scale,cy+face.b.y.toFloat()*scale);trianglePath.lineTo(cx+face.c.x.toFloat()*scale,cy+face.c.y.toFloat()*scale);trianglePath.close();c.drawPath(trianglePath,paint)} }
-        if(creature==0) stageMouth?.invoke()?.let { sx=it.x; sy=it.y }
+        val projectedMouth=if(creature==0)stageMouth?.invoke() else null
+        projectedMouth?.let { sx=it.x; sy=it.y }
+        if(advance && custom3D && projectedMouth!=null && power<=.025f){val mark=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.WHITE;style=Paint.Style.STROKE;strokeWidth=2*d};c.drawCircle(sx,sy,8*d,mark)}
         customRect()?.let{r->customImage?.let{img->c.drawBitmap(img,null,RectF(r[0].toFloat(),r[1].toFloat(),(r[0]+r[2]).toFloat(),(r[1]+r[3]).toFloat()),batchPaint)};CustomImageLayout.anchor(r,customU,customV)?.let{p->sx=p[0].toFloat();sy=p[1].toFloat()}}
         if(advance && power<=.025f)emissionCarry=0.0
-        if(advance && power>.025f){val spread=when(effect){0->145f;1->110f;2->75f;3->95f;4->70f;else->145f}; val speed=when(effect){0->245f;1->100f;2->260f;3->205f;4->235f;else->125f}
+        if(advance && power>.025f && (!custom3D || projectedMouth!=null)){val spread=when(effect){0->145f;1->110f;2->75f;3->95f;4->70f;else->145f}; val speed=when(effect){0->245f;1->100f;2->260f;3->205f;4->235f;else->125f}
             val budget=MagicMath.timedSpawn(power,items.size,dt.toDouble(),emissionCarry);emissionCarry=budget.carry
-            repeat(budget.count){val flight=if(front||customImage!=null)null else .34f; val vx=flight?.let{MagicMath.flightVelocity(sx,tx+rand(-12f,12f)*d,it)} ?: rand(-spread,spread)*power*d;val vy=flight?.let{MagicMath.flightVelocity(sy,ty+rand(-12f,12f)*d,it)} ?: -(speed+rand(0f,100f))*max(.35f,power)*d;val rr=if(effect==2)rand(7f,15f)*(.6f+power) else if(effect==1)rand(7f,19f)*(.7f+power) else rand(6f,17f)*(.65f+power)
+            repeat(budget.count){val flight=if(front||customImage!=null||custom3D)null else .34f; val vx=flight?.let{MagicMath.flightVelocity(sx,tx+rand(-12f,12f)*d,it)} ?: rand(-spread,spread)*power*d;val vy=flight?.let{MagicMath.flightVelocity(sy,ty+rand(-12f,12f)*d,it)} ?: -(speed+rand(0f,100f))*max(.35f,power)*d;val rr=if(effect==2)rand(7f,15f)*(.6f+power) else if(effect==1)rand(7f,19f)*(.7f+power) else rand(6f,17f)*(.65f+power)
                 val ttl=if(effect==2)rand(.48f,.78f) else if(effect==1)rand(1.1f,2.1f) else rand(.55f,1.15f)
                 items.add(Particle(effect,sx,sy,vx,vy,rr*d,0f,ttl,rand(0f,360f),flight,rand(0f,100f)))} }
         if(batchRequested){
