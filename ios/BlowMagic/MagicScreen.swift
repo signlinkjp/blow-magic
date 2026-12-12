@@ -201,6 +201,14 @@ struct MagicParticles: View {
                             ctx.fill(Path(ellipseIn:rect),with:.radialGradient(Gradient(colors:[.white.opacity(a*0.95),.yellow.opacity(a*0.9),.orange.opacity(a*0.62),.red.opacity(0)]),center:CGPoint(x:x+sway,y:y),startRadius:0,endRadius:r*1.45))
                             let core=CGRect(x:x-r*0.42+sway*0.5,y:y-r*0.55,width:r*0.84,height:r*1.25)
                             ctx.fill(Path(ellipseIn:core),with:.radialGradient(Gradient(colors:[.white.opacity(a*0.95),.yellow.opacity(a*0.45),.clear]),center:CGPoint(x:x,y:y),startRadius:0,endRadius:r*0.8))
+                            // No.023: directional flame tongues; keep the existing core and lifetime.
+                            let drift = CGFloat(sin(p.age*15+p.seed))*r*0.28
+                            var tongue=Path()
+                            tongue.move(to:CGPoint(x:x-r*0.45,y:y+r*0.55))
+                            tongue.addQuadCurve(to:CGPoint(x:x+drift,y:y-r*1.75),control:CGPoint(x:x-r*0.9,y:y-r*0.5))
+                            tongue.addQuadCurve(to:CGPoint(x:x+r*0.4,y:y+r*0.55),control:CGPoint(x:x+r*0.8,y:y-r*0.6))
+                            tongue.closeSubpath()
+                            ctx.fill(tongue,with:.linearGradient(Gradient(colors:[.orange.opacity(a*0.12),.yellow.opacity(a*0.72),.white.opacity(a*0.65)]),startPoint:CGPoint(x:x,y:y-r*1.7),endPoint:CGPoint(x:x,y:y+r*0.55)))
                             if p.seed.truncatingRemainder(dividingBy:1) > 0.55 {
                                 let er=p.radius*0.16+0.8
                                 ctx.fill(Path(ellipseIn:CGRect(x:x-r*0.6+sway,y:y-r*1.1,width:er*2,height:er*2)),with:.color(.white.opacity(a*(0.6+0.4*sin(p.age*40+p.seed)))))
@@ -219,6 +227,10 @@ struct MagicParticles: View {
                             ctx.stroke(circle,with:.linearGradient(Gradient(colors:[.white.opacity(a*0.95),.pink.opacity(a*0.55),.cyan.opacity(a*0.75),.white.opacity(a*0.9)]),startPoint:CGPoint(x:bx-r,y:by-r),endPoint:CGPoint(x:bx+r,y:by+r)),lineWidth:max(1.1,r*0.10))
                             ctx.fill(Path(ellipseIn:CGRect(x:bx-r*0.55,y:by-r*0.62,width:r*0.55,height:r*0.26)),with:.color(.white.opacity(a*0.9)))
                             ctx.fill(Path(ellipseIn:CGRect(x:bx+r*0.28,y:by+r*0.30,width:r*0.28,height:r*0.16)),with:.color(.white.opacity(a*0.35)))
+                            // Thin-film secondary reflection; no opaque fill over the camera.
+                            var film=Path()
+                            film.addArc(center:CGPoint(x:bx,y:by),radius:r*0.84,startAngle:.degrees(105),endAngle:.degrees(205),clockwise:false)
+                            ctx.stroke(film,with:.linearGradient(Gradient(colors:[.purple.opacity(a*0.55),.mint.opacity(a*0.65),.clear]),startPoint:CGPoint(x:bx-r,y:by+r),endPoint:CGPoint(x:bx+r,y:by-r)),style:StrokeStyle(lineWidth:max(0.7,r*0.055),lineCap:.round))
                             if f > 0.86 {   // pop
                                 let pr=r*CGFloat(1+(f-0.86)*6), pa=(1-f)/0.14
                                 ctx.stroke(Path(ellipseIn:CGRect(x:bx-pr,y:by-pr,width:pr*2,height:pr*2)),with:.color(.cyan.opacity(pa*0.7)),lineWidth:1.2)
@@ -235,15 +247,43 @@ struct MagicParticles: View {
                                 path.addQuadCurve(to:CGPoint(x:x+r*2.2*dir+off*dir,y:y-r+off*0.8),control:CGPoint(x:x+CGFloat(sin(phase+Double(k)))*r*0.6,y:y-r*1.5+off))
                                 ctx.stroke(path,with:.color(.cyan.opacity(a*0.18)),style:StrokeStyle(lineWidth:r*0.42,lineCap:.round))
                                 ctx.stroke(path,with:.color(.white.opacity(a*0.85)),style:StrokeStyle(lineWidth:max(1,r*0.10),lineCap:.round))
+                                if k == 1 {
+                                    ctx.stroke(path,with:.color(.white.opacity(a*0.30)),style:StrokeStyle(lineWidth:max(0.8,r*0.055),lineCap:.round,dash:[r*0.32,r*0.2]))
+                                }
                             }
                         case .ice:
-                            var path=Path(); for i in 0..<6 { let angle=Double(i)*Double.pi/3+p.spin; path.move(to:center); path.addLine(to:CGPoint(x:x+cos(angle)*r,y:y+sin(angle)*r)) }
+                            var path=Path()
+                            for i in 0..<6 {
+                                let angle=Double(i)*Double.pi/3+p.spin
+                                let dx=CGFloat(cos(angle)), dy=CGFloat(sin(angle))
+                                path.move(to:center); path.addLine(to:CGPoint(x:x+dx*r,y:y+dy*r))
+                                for side in [-1.0,1.0] {
+                                    let branch=angle+Double.pi+side*Double.pi/4
+                                    let joint=CGPoint(x:x+dx*r*0.67,y:y+dy*r*0.67)
+                                    path.move(to:joint)
+                                    path.addLine(to:CGPoint(x:joint.x+CGFloat(cos(branch))*r*0.32,y:joint.y+CGFloat(sin(branch))*r*0.32))
+                                }
+                            }
+                            ctx.stroke(path,with:.color(.cyan.opacity(a*0.22)),lineWidth:5)
                             ctx.stroke(path,with:.color(.cyan.opacity(a)),lineWidth:3); ctx.stroke(path,with:.color(.white.opacity(a)),lineWidth:1)
                         case .water:
-                            let drop=Path(ellipseIn:CGRect(x:x-r*0.55,y:y-r,width:r*1.1,height:r*2))
+                            var drop=Path()
+                            drop.move(to:CGPoint(x:x,y:y-r))
+                            drop.addQuadCurve(to:CGPoint(x:x,y:y+r),control:CGPoint(x:x-r*1.15,y:y+r*0.7))
+                            drop.addQuadCurve(to:CGPoint(x:x,y:y-r),control:CGPoint(x:x+r*1.15,y:y+r*0.7))
+                            drop.closeSubpath()
                             ctx.fill(drop,with:.radialGradient(Gradient(colors:[.white.opacity(a),.cyan.opacity(a*0.8),.blue.opacity(a*0.25)]),center:CGPoint(x:x-r*0.2,y:y-r*0.35),startRadius:0,endRadius:r*1.4))
                         case .petals:
-                            var local=ctx; local.translateBy(x:x,y:y); local.rotate(by:.radians(p.spin+f*5)); let petal=Path(ellipseIn:CGRect(x:-r*0.45,y:-r,width:r*0.9,height:r*2)); local.fill(petal,with:.linearGradient(Gradient(colors:[.white.opacity(a),.pink.opacity(a)]),startPoint:CGPoint(x:0,y:-r),endPoint:CGPoint(x:0,y:r)))
+                            var local=ctx; local.translateBy(x:x,y:y); local.rotate(by:.radians(p.spin+f*5))
+                            let w=r*CGFloat(0.30+0.24*abs(cos(p.age*5+p.seed)))
+                            var petal=Path()
+                            petal.move(to:CGPoint(x:0,y:r))
+                            petal.addQuadCurve(to:CGPoint(x:0,y:-r*0.78),control:CGPoint(x:-w*1.8,y:-r*0.8))
+                            petal.addQuadCurve(to:CGPoint(x:0,y:r),control:CGPoint(x:w*1.8,y:-r*0.8))
+                            petal.closeSubpath()
+                            local.fill(petal,with:.linearGradient(Gradient(colors:[.white.opacity(a),.pink.opacity(a),.red.opacity(a*0.72)]),startPoint:CGPoint(x:0,y:-r),endPoint:CGPoint(x:0,y:r)))
+                            var vein=Path(); vein.move(to:CGPoint(x:0,y:r*0.78)); vein.addQuadCurve(to:CGPoint(x:0,y:-r*0.55),control:CGPoint(x:w*0.18,y:0))
+                            local.stroke(vein,with:.color(.white.opacity(a*0.35)),lineWidth:max(0.5,r*0.045))
                         }
                     }
     }
