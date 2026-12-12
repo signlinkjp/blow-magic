@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
 // Experimental per-fragment particle material, CPU positions retained.
-[[ stitchable ]] half4 magicParticle(float2 pos, float2 center, float radius, float kind, float phase, float opacity) {
+inline half4 magicColor(float2 pos, float2 center, float radius, float kind, float phase, float opacity) {
 float2 p=(pos-center)/max(radius,1.0);
 float r=length(p); float angle=atan2(p.y,p.x);
 float alpha=0.0; float3 rgb=float3(1.0);
@@ -61,4 +61,28 @@ if(kind<0.5){
 }
 alpha=clamp(alpha*opacity*(1.0-smoothstep(0.92,1.0,max(abs(p.x),abs(p.y)))),0.0,1.0);
 return half4(half3(clamp(rgb,0.0,1.0))*half(alpha),half(alpha));
+}
+
+[[ stitchable ]] half4 magicParticle(float2 pos,float2 center,float radius,float kind,float phase,float opacity) {
+ return magicColor(pos,center,radius,kind,phase,opacity);
+}
+// No.023-E: one instanced quad per particle in a single offscreen render pass.
+struct MagicInstance { float4 rect; float4 params; };
+struct MagicVertexOut {
+ float4 position [[position]];
+ float2 local;
+ float3 params [[flat]];
+};
+vertex MagicVertexOut magicBatchVertex(uint vid [[vertex_id]],uint iid [[instance_id]],constant MagicInstance* items [[buffer(0)]]) {
+ const float2 corners[4]={float2(-1,-1),float2(1,-1),float2(-1,1),float2(1,1)};
+ MagicInstance item=items[iid];float2 p=corners[vid];
+ MagicVertexOut out;
+ out.position=float4(item.rect.xy+p*item.rect.zw,0,1);
+ out.local=float2(p.x,-p.y);
+ out.params=item.params.xyz;
+ return out;
+}
+fragment half4 magicBatchFragment(MagicVertexOut in [[stage_in]]) {
+ // Radius 1: input local is already normalized, screen y points down.
+ return magicColor(in.local,float2(0),1.0,in.params.x,in.params.y,in.params.z);
 }
