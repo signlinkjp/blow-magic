@@ -44,6 +44,8 @@ struct MagicScreen: View {
     @State private var customMessage=""
     @State private var customScene:SCNScene?
     @State private var customPreview=false
+    @State private var customBytes:Data?
+    @State private var customXYZ=[0.5,0.65,0.5]
     private var labEffect: Magic? {
         guard _isDebugAssertConfiguration() else { return nil }
         if let arg=ProcessInfo.processInfo.environment["BLOW_MAGIC_LAB_EFFECT"],let i=Int(arg),Magic.allCases.indices.contains(i) { return Magic.allCases[i] }
@@ -57,11 +59,15 @@ struct MagicScreen: View {
     var body: some View {
         ZStack {
             CameraPreview(session:capture.session,front:capture.front).ignoresSafeArea()
-            CreatureStageView(handle:stage,kind:creature).ignoresSafeArea().allowsHitTesting(false)
+            CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
-                MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale).id("\(capture.front)-\(customRevision)")
+                MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil).id("\(capture.front)-\(customRevision)")
                     .allowsHitTesting(false)
                 Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged { value in
+                    if customScene != nil {
+                        if !capture.media.busy,let anchor=stage.customAnchor(at:value.location){customXYZ=anchor}
+                        return
+                    }
                     if let image=customImage {
                         if !capture.media.busy,let r=CustomImageLayout.rect(viewW:Double(geo.size.width),viewH:Double(geo.size.height),imageW:Double(image.size.width),imageH:Double(image.size.height),scale:customScale),let uv=CustomImageLayout.uv(r,x:Double(value.location.x),y:Double(value.location.y)){customAnchor=CGPoint(x:uv[0],y:uv[1])}
                         return
@@ -124,7 +130,23 @@ struct MagicScreen: View {
                             Text("Tap the mouth on your image").font(.caption)
                             Slider(value:$customScale,in:0.2...0.85).disabled(capture.media.busy).accessibilityLabel("Image scale")
                             Text("Anchor: \(Int(customAnchor.x*100))%, \(Int(customAnchor.y*100))%").font(.caption)
-                            Button("Remove image"){customImage=nil;customRevision=UUID();customMessage=""}.disabled(capture.media.busy)
+                            Button("Remove image"){customImage=nil;customBytes=nil;customRevision=UUID();customMessage=""}.disabled(capture.media.busy)
+                        }
+                        if customScene != nil {
+                            Text("Tap model surface or adjust X / Y / Z").font(.caption)
+                            ForEach(0..<3,id:\.self){i in
+                                HStack{Text(["X","Y","Z"][i]);Slider(value:Binding(get:{customXYZ[i]},set:{customXYZ[i]=$0}),in:0...1).disabled(capture.media.busy)}
+                            }
+                            Button("Remove 3D"){customScene=nil;customBytes=nil;customRevision=UUID()}.disabled(capture.media.busy)
+                        }
+                        HStack{
+                            Button("Save"){guard let bytes=customBytes else{return};do{
+                                let is3D=customScene != nil
+                                try CustomSavedAsset(bytes:bytes,glb:is3D,anchor:is3D ? customXYZ:[Double(customAnchor.x),Double(customAnchor.y),0],scale:customScale).save()
+                                customMessage="Saved locally"
+                            }catch{customMessage="Save failed"}}.disabled(capture.media.busy || customBytes==nil || (customScene==nil && customImage==nil))
+                            Button("Load"){do{let saved=try CustomSavedAsset.load();applyCustom(saved)}catch{customMessage="No valid saved character"}}.disabled(capture.media.busy)
+                            Button("Delete saved"){do{try CustomSavedAsset.delete();customMessage="Saved character deleted"}catch{customMessage="Delete failed"}}.disabled(capture.media.busy)
                         }
                         if !customMessage.isEmpty{Text(customMessage).font(.caption)}
                     }.font(.caption)
@@ -147,25 +169,11 @@ struct MagicScreen: View {
                 let url=try result.get()
                 let isGLB=url.pathExtension.lowercased()=="glb"
                 let bytes=try CustomImportLab.read(url,limit:(isGLB ? 30:15)*1024*1024)
-                if isGLB {
-                    guard let scene=CustomImportLab.scene(bytes) else{customMessage="Unsupported GLB profile";return}
-                    customScene=scene;customPreview=true;customMessage="Static 3D preview only"
-                }else{
-                    guard let image=CustomImportLab.image(bytes) else{customMessage="Unsupported or oversized image";return}
-                    touch=false;creature=0;customImage=image;customAnchor=CGPoint(x:0.5,y:0.35);customRevision=UUID();customMessage="Image ready • tap mouth"
-                }
+                applyCustom(CustomSavedAsset(bytes:bytes,glb:isGLB,anchor:isGLB ? [0.5,0.65,0.5]:[0.5,0.35,0],scale:0.65))
             }catch{customMessage="File not imported"}
         }
-        .sheet(isPresented:$customPreview,onDismiss:{customScene=nil}) {
-            NavigationStack {
-                if let scene=customScene {
-                    SceneView(scene:scene,pointOfView:scene.rootNode.childNodes.first(where:{$0.camera != nil}),options:[.allowsCameraControl],preferredFramesPerSecond:30,antialiasingMode:.multisampling2X)
-                        .navigationTitle("Static GLB preview").toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){customPreview=false}}}
-                }
-            }
-        }
         #endif
-        .onChange(of:creature){value in if value != 0 {customImage=nil;customRevision=UUID()}}
+        .onChange(of:creature){value in if value != 0 {customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID()}}
         .onAppear {
             if initialCreature != 0 { creature = initialCreature; creatureChoice = initialCreature }
             if forceCast { touch = true }
@@ -175,6 +183,21 @@ struct MagicScreen: View {
         .onDisappear { if !showAR && !arOpening {capture.stop()}; touch=false }
         .onChange(of:phase) { p in guard !showAR && !arOpening else {return}; if p == .active { capture.start() } else { capture.stop(); touch=false } }
     }
+    #if DEBUG
+    private func applyCustom(_ saved:CustomSavedAsset) {
+        guard saved.valid,!capture.media.busy else{return}
+        if saved.glb {
+            guard let scene=CustomImportLab.scene(saved.bytes) else{customMessage="Unsupported GLB profile";return}
+            touch=false;creature=0;customImage=nil;customScene=scene;customXYZ=saved.anchor
+            customMessage="Static 3D ready • tap surface"
+        }else{
+            guard let image=CustomImportLab.image(saved.bytes) else{customMessage="Unsupported image";return}
+            touch=false;creature=0;customScene=nil;customImage=image;customAnchor=CGPoint(x:saved.anchor[0],y:saved.anchor[1])
+            customMessage="Image ready • tap mouth"
+        }
+        customBytes=saved.bytes;customScale=saved.scale;customRevision=UUID()
+    }
+    #endif
 }
 
 struct MediaControls: View {
@@ -199,6 +222,7 @@ struct MagicParticles: View {
     var customImage:UIImage?=nil
     var customAnchor=CGPoint(x:0.5,y:0.35)
     var customScale=0.65
+    var custom3D=false
     private func customRect(_ size:CGSize)->CGRect? {
         guard let img=customImage,let r=CustomImageLayout.rect(viewW:Double(size.width),viewH:Double(size.height),imageW:Double(img.size.width),imageH:Double(img.size.height),scale:customScale) else{return nil}
         return CGRect(x:r[0],y:r[1],width:r[2],height:r[3])
@@ -256,6 +280,7 @@ struct MagicParticles: View {
             if stage.ready { start = stage.mouthPoint() ?? start }
             else { let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power),afterglow:afterglow); start=CGPoint(x:layout.x+CGFloat(m.x)*layout.scale,y:layout.y+CGFloat(m.y)*layout.scale) }
         }
+        if custom3D {guard let mouth=stage.mouthPoint() else{return};start=mouth}
         if let r=customRect(size) {start=CGPoint(x:r.minX+r.width*customAnchor.x,y:r.minY+r.height*customAnchor.y)}
         let strength=CGFloat(power)
         var carry = emissionCarry
@@ -265,7 +290,7 @@ struct MagicParticles: View {
             let spread: CGFloat
             let speed: CGFloat
             switch effect { case .wind: spread=145; speed=245; case .bubble: spread=110; speed=100; case .fire: spread=75; speed=260; case .ice: spread=95; speed=205; case .water: spread=70; speed=235; case .petals: spread=145; speed=125 }
-            let flight:Double? = (front || customImage != nil) ? nil : 0.34
+            let flight:Double? = (front || customImage != nil || custom3D) ? nil : 0.34
             let jitter = CGFloat.random(in:-12...12)
             let vx: CGFloat = flight.map { CGFloat(MagicMath.flightVelocity(from:Double(start.x),to:Double(aim.x+jitter),seconds:$0)) } ?? CGFloat.random(in:-spread...spread)*strength
             let vy: CGFloat = flight.map { CGFloat(MagicMath.flightVelocity(from:Double(start.y),to:Double(aim.y+jitter),seconds:$0)) } ?? -(speed+CGFloat.random(in:0...100))*max(0.35,strength)
@@ -417,7 +442,7 @@ struct MagicParticles: View {
     }
     var body: some View {
         GeometryReader { geo in
-            let active = power>0.025 || !particles.isEmpty || creature != 0 || capture.media.busy
+            let active = power>0.025 || !particles.isEmpty || creature != 0 || custom3D || capture.media.busy
             let info = ProcessInfo.processInfo
             let highRate = !batchRequested && !capture.media.busy && !info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair) && UIScreen.main.maximumFramesPerSecond >= 60
             TimelineView(.animation(minimumInterval:active ? (highRate ? 1.0/60 : 1.0/30) : 0.10,paused:phase != .active)) { timeline in
@@ -431,7 +456,7 @@ struct MagicParticles: View {
                         renderer.scale=capture.media.recording ? 1 : min(1080/geo.size.width,1920/geo.size.height)
                         if let canvas=renderer.uiImage {
                             let overlay:UIImage
-                            if creature != 0, let scene=stage.snapshot(size:geo.size) {
+                            if (creature != 0 || custom3D), let scene=stage.snapshot(size:geo.size) {
                                 overlay=UIGraphicsImageRenderer(size:geo.size).image { _ in
                                     scene.draw(in:CGRect(origin:.zero,size:geo.size))
                                     canvas.draw(in:CGRect(origin:.zero,size:geo.size))
