@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
         stage?.onRenderStall={ if(stageKind==99){particles.custom3D=false;stage?.visibility=View.GONE;stageKind=0}else if(stageKind!=0){ particles.setCreature(stageKind); Log.w("CreatureStage","STAGE_FALLBACK render-stall kind=$stageKind") } }
         particles.stageMouth={ stage?.mouthPoint() }
         particles.stageShadow={ stage?.takeIf { stageKind!=99 && it.visibility==View.VISIBLE && it.ready }?.feetPoint() }
-        particles.onCastFrame={effect,kind,power->stage?.setEffect(effect);sfx.update(effect,kind,power,touch,visible && preview.previewStreamState.value==PreviewView.StreamState.STREAMING)}
+        particles.onCastFrame={effect,kind,power->stage?.setEffect(effect);val ready=!particles.custom3D || stage?.mouthPoint()!=null;sfx.update(effect,kind,if(ready)power else 0f,touch && ready,ready && visible && preview.previewStreamState.value==PreviewView.StreamState.STREAMING)}
         particles.allowHighRate={ ::media.isInitialized && !media.busy }
         root.addView(particles,FrameLayout.LayoutParams(-1,-1))
         val top=panel()
@@ -501,16 +501,16 @@ private class MagicView(context:android.content.Context):View(context){
     private data class Particle(val kind:Int,var x:Float,var y:Float,var vx:Float,var vy:Float,val radius:Float,var age:Float,val ttl:Float,val spin:Float,val flight:Float?=null,val seed:Float=0f)
     private val items=mutableListOf<Particle>()
     private val rng=kotlin.random.Random.Default
-    fun setCreature(kind:Int){creature=kind;items.clear();batchFrame=null;emissionCarry=0.0;lastShot=-10.0;afterglow=0f;invalidate()}
-    fun setFront(value:Boolean){selectedFaceId=null;faceBoxes=emptyList();front=value;ox=.5f;oy=if(value).42f else .32f;autoTrack=true;items.clear();batchFrame=null;clearMouth()}
+    fun setCreature(kind:Int){creature=kind;items.clear();batchFrame=null;emissionCarry=0.0;lastShot=-10.0;afterglow=0f;castActive=false;invalidate()}
+    fun setFront(value:Boolean){selectedFaceId=null;faceBoxes=emptyList();front=value;ox=.5f;oy=if(value).42f else .32f;autoTrack=true;items.clear();batchFrame=null;castActive=false;emissionCarry=0.0;clearMouth()}
     fun setMouth(x:Float,y:Float){mouth=PointF(x,y); mouthTime=android.os.SystemClock.elapsedRealtime()}
     fun clearMouth(){mouth=null; mouthTime=0L}
-    fun resume(){running=true; last=0; emissionCarry=0.0; lastShot=-10.0; afterglow=0f; invalidate()}; fun pause(){running=false; power=0f; items.clear(); batchFrame=null; batchRenderer?.close();batchRenderer=null;batchFailed=false; emissionCarry=0.0; lastShot=-10.0; afterglow=0f; clearMouth(); invalidate()}
+    fun resume(){running=true; last=0; emissionCarry=0.0; lastShot=-10.0; afterglow=0f; invalidate()}; fun pause(){running=false; power=0f; items.clear(); batchFrame=null; batchRenderer?.close();batchRenderer=null;batchFailed=false; emissionCarry=0.0; lastShot=-10.0; afterglow=0f; castActive=false; clearMouth(); invalidate()}
     override fun onTouchEvent(e:MotionEvent):Boolean { if(customImage!=null){if(canEditCustom?.invoke()==true && (e.actionMasked==MotionEvent.ACTION_DOWN||e.actionMasked==MotionEvent.ACTION_MOVE)){customRect()?.let{r->CustomImageLayout.uv(r,e.x.toDouble(),e.y.toDouble())?.let{uv->customU=uv[0];customV=uv[1];onCustomAnchor?.invoke(customU,customV);invalidate()}}};if(e.actionMasked==MotionEvent.ACTION_UP)performClick();return true}; if(selectingFace && e.actionMasked==MotionEvent.ACTION_MOVE)return true; if(e.actionMasked==MotionEvent.ACTION_UP || e.actionMasked==MotionEvent.ACTION_CANCEL)selectingFace=false; if(e.actionMasked==MotionEvent.ACTION_DOWN && !front){val hit=faceBoxes.firstOrNull { it.contains(e.x.toInt(),e.y.toInt()) }; if(hit!=null){selectedX=hit.exactCenterX();selectedY=hit.exactCenterY();selectedFaceId=null;autoTrack=true;onFaceSelected?.invoke();selectingFace=true;return true}}; if(e.actionMasked==MotionEvent.ACTION_DOWN || e.actionMasked==MotionEvent.ACTION_MOVE){autoTrack=false; onManualOrigin?.invoke(); ox=(e.x/max(1,width)).coerceIn(0f,1f); oy=(e.y/max(1,height)).coerceIn(0f,1f)}; if(e.actionMasked==MotionEvent.ACTION_UP)performClick(); return true }
     override fun performClick():Boolean{super.performClick(); return true}
     private fun rand(a:Float,b:Float)=a+rng.nextFloat()*(b-a)
     fun snapshot(c:Canvas){if(running)drawScene(c,false)}
-    override fun onDraw(c:Canvas){super.onDraw(c);if(running){drawScene(c,true);onCastFrame?.invoke(effect,creature,power);val active=power>.025f||items.isNotEmpty()||creature!=0; val high=active && !batchRequested && c.isHardwareAccelerated && allowHighRate?.invoke()==true && !powerManager.isPowerSaveMode && (android.os.Build.VERSION.SDK_INT<29 || powerManager.currentThermalStatus<android.os.PowerManager.THERMAL_STATUS_MODERATE); if(high)postInvalidateDelayed(16L) else postInvalidateDelayed(if(active)33L else 100L)}}
+    override fun onDraw(c:Canvas){super.onDraw(c);if(running){drawScene(c,true);onCastFrame?.invoke(effect,creature,power);val moving=power>.025f||items.isNotEmpty(); val active=moving||creature!=0||custom3D; val high=moving && !batchRequested && c.isHardwareAccelerated && allowHighRate?.invoke()==true && !powerManager.isPowerSaveMode && (android.os.Build.VERSION.SDK_INT<29 || powerManager.currentThermalStatus<android.os.PowerManager.THERMAL_STATUS_MODERATE); if(high)postInvalidateDelayed(16L) else postInvalidateDelayed(if(active)33L else 100L)}}
     private fun drawScene(c:Canvas,advance:Boolean){
         val now=if(advance || last==0L)android.os.SystemClock.elapsedRealtime() else last; val dt=if(!advance || last==0L)0f else ((now-last)/1000f).coerceIn(0f,.05f); if(advance)last=now
         val d=resources.displayMetrics.density; val it=items.iterator()
@@ -532,8 +532,11 @@ private class MagicView(context:android.content.Context):View(context){
         if(advance && custom3D && projectedMouth!=null && power<=.025f && canEditCustom?.invoke()==true){anchorPaint.strokeWidth=2*d;c.drawCircle(sx,sy,8*d,anchorPaint)}
         customRect()?.let{r->customImage?.let{img->c.drawBitmap(img,null,RectF(r[0].toFloat(),r[1].toFloat(),(r[0]+r[2]).toFloat(),(r[1]+r[3]).toFloat()),batchPaint)};CustomImageLayout.anchor(r,customU,customV)?.let{p->sx=p[0].toFloat();sy=p[1].toFloat()}}
         if(advance && power<=.025f)emissionCarry=0.0
-        castActive = advance && power>.025f && (!custom3D || projectedMouth!=null)
-        if(castActive){ castX=sx; castY=sy }
+        // No.026-B: capture redraws must not mutate the live cast state or drop its root glow.
+        if(advance){
+            castActive = power>.025f && (!custom3D || projectedMouth!=null)
+            if(castActive){ castX=sx; castY=sy } else emissionCarry=0.0
+        }
         if(advance && power>.025f && (!custom3D || projectedMouth!=null)){val spread=when(effect){0->145f;1->110f;2->75f;3->95f;4->70f;else->145f}; val speed=when(effect){0->245f;1->100f;2->260f;3->205f;4->235f;else->125f}
             val budget=MagicMath.timedSpawn(power,items.size,dt.toDouble(),emissionCarry);emissionCarry=budget.carry
             repeat(budget.count){val flight=if(front||customImage!=null||custom3D)null else .34f; val vx=flight?.let{MagicMath.flightVelocity(sx,tx+rand(-12f,12f)*d,it)} ?: rand(-spread,spread)*power*d;val vy=flight?.let{MagicMath.flightVelocity(sy,ty+rand(-12f,12f)*d,it)} ?: -(speed+rand(0f,100f))*max(.35f,power)*d;val rr=if(effect==2)rand(7f,15f)*(.6f+power) else if(effect==1)rand(7f,19f)*(.7f+power) else rand(6f,17f)*(.65f+power)
@@ -575,7 +578,8 @@ private class MagicView(context:android.content.Context):View(context){
             paint.xfermode=prevXfer
         }
         for(p in items){val f=p.age/p.ttl; val a=((1-f)*255).toInt().coerceIn(0,255); val x=p.x; val y=p.y; paint.shader=null; paint.style=Paint.Style.FILL; paint.alpha=255
-            if(p.kind!=2){ val cr=p.radius*1.6f; if(p.x<-cr||p.x>width+cr||p.y<-cr||p.y>height+cr)continue }
+            val cr=if(p.kind==2)p.radius*(1+f*1.6f)*3f*max(1f,flame) else p.radius*5.4f
+            if(p.x<-cr||p.x>width+cr||p.y<-cr||p.y>height+cr)continue
             if(advance && !batchRequested && gpuPreviewRequested && c.isHardwareAccelerated && allowHighRate?.invoke()==true && android.os.Build.VERSION.SDK_INT>=33 && !powerManager.isPowerSaveMode && powerManager.currentThermalStatus<android.os.PowerManager.THERMAL_STATUS_MODERATE){
                 val gpu=gpuParticles
                 if(gpu!=null){
@@ -604,7 +608,7 @@ private class MagicView(context:android.content.Context):View(context){
                     paint.style=Paint.Style.FILL; paint.shader=null
                     paint.alpha=((av.pow(2.6f)*.86f+.06f*av)*255).toInt().coerceIn(0,255)
                     val w=r*2.45f; val h=r*3.10f; val px=x+sway*.7f; val py=y-rise
-                    c.save(); c.rotate(p.spin+p.age*(if(p.vx>=0) 2.1f else -2.1f),px,py)
+                    c.save(); c.rotate(p.spin+p.age*(if(p.vx>=0) 120.32f else -120.32f),px,py)
                     c.drawBitmap(MagicSprites.puff(p.seed),null,RectF(px-w/2f,py-h*.60f,px+w/2f,py+h*.40f),paint)
                     c.restore()
                     if((p.seed%1f)>.55f){
@@ -622,7 +626,7 @@ private class MagicView(context:android.content.Context):View(context){
                     }
                 }
                 0->{val r=p.radius*(.9f+f*.9f);val ph=p.age*9+p.seed;for(k in 0..2){val off=k*r*.42f;val path=effectPath;path.rewind();path.moveTo(x-r*2.2f+off,y+r-off*.8f);path.quadTo(x+sin(ph+k)*r*.6f,y-r*1.5f+off,x+r*2.2f+off,y-r+off*.8f);paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.color=Color.argb((a*.18f).toInt(),120,225,255);paint.strokeWidth=r*.42f;c.drawPath(path,paint);paint.color=Color.argb((a*.85f).toInt(),255,255,255);paint.strokeWidth=max(1f,r*.10f);c.drawPath(path,paint);if(k==1){paint.color=Color.argb((a*.30f).toInt(),255,255,255);paint.strokeWidth=max(.8f,r*.055f);paint.pathEffect=DashPathEffect(floatArrayOf(r*.32f,r*.2f),0f);c.drawPath(path,paint);paint.pathEffect=null}};paint.style=Paint.Style.FILL}
-                4->{val r=p.radius*(.7f+f*.7f);paint.shader=RadialGradient(x-r*.2f,y-r*.35f,r*1.4f,intArrayOf(Color.argb(a,255,255,255),Color.argb((a*.8f).toInt(),30,210,255),Color.argb((a*.25f).toInt(),0,80,255)),null,Shader.TileMode.CLAMP);trianglePath.rewind();trianglePath.moveTo(x,y-r);trianglePath.quadTo(x-r*1.15f,y+r*.7f,x,y+r);trianglePath.quadTo(x+r*1.15f,y+r*.7f,x,y-r);trianglePath.close();c.drawPath(trianglePath,paint);paint.shader=null}
+                4->{val r=p.radius*(.7f+f*.7f);paint.shader=RadialGradient(x-r*.2f,y-r*.35f,r*1.4f,intArrayOf(Color.argb(a,255,255,255),Color.argb((a*.8f).toInt(),30,210,255),Color.argb((a*.25f).toInt(),0,80,255)),null,Shader.TileMode.CLAMP);trianglePath.rewind();trianglePath.moveTo(x,y-r);trianglePath.quadTo(x-r*1.15f,y+r*.7f,x,y+r);trianglePath.quadTo(x+r*1.15f,y+r*.7f,x,y-r);trianglePath.close();c.drawPath(trianglePath,paint);paint.shader=null;trianglePath.rewind();trianglePath.moveTo(x-r*.16f,y-r*.54f);trianglePath.quadTo(x-r*.49f,y-r*.1f,x-r*.36f,y+r*.15f);paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.strokeWidth=max(.6f,r*.075f);paint.color=Color.argb((a*.78f).toInt(),255,255,255);c.drawPath(trianglePath,paint);paint.style=Paint.Style.FILL}
                 5->{val r=p.radius*(.7f+f*.7f);c.save();c.translate(x,y);c.rotate(p.spin+f*286);val w=r*(.30f+.24f*abs(cos(p.age*5+p.seed)));trianglePath.rewind();trianglePath.moveTo(0f,r);trianglePath.quadTo(-w*1.8f,-r*.8f,0f,-r*.78f);trianglePath.quadTo(w*1.8f,-r*.8f,0f,r);trianglePath.close();paint.shader=LinearGradient(0f,-r,0f,r,intArrayOf(Color.argb(a,255,255,255),Color.argb(a,255,110,180),Color.argb((a*.72f).toInt(),255,0,60)),null,Shader.TileMode.CLAMP);c.drawPath(trianglePath,paint);paint.shader=null;trianglePath.rewind();trianglePath.moveTo(0f,r*.78f);trianglePath.quadTo(w*.18f,0f,0f,-r*.55f);paint.style=Paint.Style.STROKE;paint.strokeWidth=max(.5f,r*.045f);paint.color=Color.argb((a*.35f).toInt(),255,255,255);c.drawPath(trianglePath,paint);paint.style=Paint.Style.FILL;c.restore()}
                 3->{ // Ice: six crystal rays, not wind
                     val r=p.radius*(.7f+f*.7f)
@@ -642,7 +646,7 @@ private class MagicView(context:android.content.Context):View(context){
             val prevXfer=paint.xfermode
             paint.xfermode=PorterDuffXfermode(PorterDuff.Mode.ADD)
             paint.shader=null; paint.style=Paint.Style.FILL
-            val s=min(width,height)*.042f*(.55f+.85f*power)*flame
+            val s=min(width,height)*.042f*(.55f+.85f*power)*(if(effect==2)flame else 1f)
             if(effect==2){
                 for(k in 0..2){
                     val kd=k.toFloat()
