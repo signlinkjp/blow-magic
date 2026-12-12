@@ -33,6 +33,19 @@
 
 iOS の撮影コマンドはワークフロー内に直書きされているため、ワークフローを編集せずにキャプチャを1枚増やすことはできない。代わりに `-stage` 起動時に同梱 `models/custom-lab.glb` を配布版 importer に通し、`CUSTOM_IMPORT ok bytes=… vertices=… triangles=… scene=1` を NSLog へ出す（`simulator-log.txt` に含まれる）。iOS の絵としての持ち込み3Dキャラ撮影は、ワークフローへ1ステップ追加する本人承認待ち。
 
+## CI実施記録（`no022-lab.yml` は未編集）
+
+| Run | 結果 | 内容 |
+|---|---|---|
+| 49027542173 | 両OS success | 初回。iOS は各 `-stage` 起動で `CUSTOM_IMPORT ok bytes=1396 vertices=3 triangles=1 scene=1`。Android の取り込み起動は `media` 初期化前に走って落ちた（launcher 表示）。 |
+| 49028898235 | 両OS success | `prepare` の lateinit ガードと遅延実行で修正。04 はアプリがまだ前面に出ておらずカメラ映像のみ。配布画面に新セクションが出ていることを確認。 |
+| 49032479775 | 両OS success | 04 がドラゴンのまま（force-stop のコメントアウトで activity 再利用）。 |
+| 49034346706 | 両OS success | 取り込みは実行された（`CUSTOM_TEXTURE_LAB_LOADED entities=1`）が、この起動は Filament の beginFrame が失敗し stall fallback が stage を隠した。 |
+| 49035866519 | 両OS success | `stage trex` で開いた stage に取り込みを載せる方式に変更。アプリ内3Dビューの probe に取り込んだ三角形が描画された（`opaque=15% colours=7`）。画面合成はエミュレータ側で遅延。 |
+| 49037713801 (+rerun) | 両OS success | Maven Central 429 で Android ビルドが1回失敗、rerun で success。 |
+
+エミュレータ（SwiftShader）の 3D 合成は起動ごとに不安定で、内蔵 T-REX でも同じ stall が起きる。アプリ自身の 3D ビュー描画（probe）は通っている。
+
 ## 残り
 
 - iOS 実描画スクショ（持ち込み3Dキャラ）はワークフロー追記が必要
