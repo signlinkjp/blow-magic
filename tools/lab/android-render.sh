@@ -206,26 +206,6 @@ capture() {
   fi
 }
 
-# 1) the shipped importer: the bundled fixture is read through the same import path a user's
-#    file takes (bounded read -> preflight reasons -> strict decode -> canonical GLB -> Filament),
-#    and the screenshots show the imported character in the LIVE MAGIC screen. No.025-B.
-#    It runs first: the emulator's software GL is fastest right after install, and the import +
-#    Filament start-up is the heaviest launch of the capture.
-adbs shell am force-stop "$PACKAGE" || true
-launcher_down
-launch --ez fromHome true --ez customlab true --ez stagecast true --ei magic_lab_effect 2 --ez stageprobe 1 || say "custom import launch failed"
-say "pid: $(adbs shell pidof "$PACKAGE" | tr -d '\r')"
-sleep 30
-launcher_down
-capture 04-stage-custom.png
-sleep 10
-capture 04b-stage-custom.png
-sleep 10
-capture 04c-stage-custom.png
-for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_probe "$probe" custom-; done
-dump_app_log custom
-dump_log custom
-
 # 2) the built-in creature standing in the live screen, breathing on its own
 #    `stageprobe 1` asks the app to write what its own 3D view drew (files/probe/*.png).
 adbs shell am force-stop "$PACKAGE" || true
@@ -273,7 +253,25 @@ for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_prob
 dump_app_log dragon
 dump_log dragon
 
-# 5) A/B: the debug-only render lab draws the same GLBs through the same Filament path on an
+# 5) the shipped importer: the bundled fixture is read through the same import path a user's
+#    file takes (bounded read -> preflight reasons -> strict decode -> canonical GLB -> Filament),
+#    and the screenshots show the imported character in the LIVE MAGIC screen. No.025-B.
+#adbs shell am force-stop "$PACKAGE" || true
+launcher_down
+launch --ez fromHome true --ez customlab true --ez stagecast true --ei magic_lab_effect 2 --es stageprobe 1 || say "custom import launch failed"
+say "pid: $(adbs shell pidof "$PACKAGE" | tr -d '\r')"
+sleep 25
+launcher_down
+capture 04-stage-custom.png
+sleep 15
+capture 04b-stage-custom.png
+sleep 15
+capture 04c-stage-custom.png
+for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_probe "$probe" custom-; done
+dump_app_log custom
+dump_log custom
+
+# 6) A/B: the debug-only render lab draws the same GLBs through the same Filament path on an
 #    opaque surface, in a window of its own. Its own PNGs say whether the creature renders at all
 #    on this emulator, which tells a renderer problem apart from a compositing one. Best effort:
 #    the captures above are already on disk and the gate does not depend on this.
