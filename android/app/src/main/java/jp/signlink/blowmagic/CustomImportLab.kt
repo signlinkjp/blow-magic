@@ -37,3 +37,27 @@ internal object CustomImportLab {
         if(matrix.isIdentity)bitmap else try{Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,matrix,true).also{if(it!==bitmap)bitmap.recycle()}}catch(e:Exception){bitmap.recycle();throw e}
     }.getOrNull()
 }
+
+/** One local slot, atomic replace; original source bytes are revalidated on restore. */
+internal data class CustomSavedAsset(val bytes:ByteArray,val glb:Boolean,val anchor:DoubleArray,val scale:Double) {
+    fun valid()=bytes.size in 1..((if(glb)30 else 15)*1024*1024) &&
+        anchor.size==3 && anchor.all{it.isFinite() && it in 0.0..1.0} &&
+        scale.isFinite() && scale in 0.2..0.85
+    companion object {
+        private fun file(context:android.content.Context)=android.util.AtomicFile(java.io.File(context.noBackupFilesDir,"custom-character-v1.bin"))
+        fun save(context:android.content.Context,item:CustomSavedAsset) {
+            require(item.valid());val atomic=file(context);val stream=atomic.startWrite()
+            try{val d=java.io.DataOutputStream(stream);d.writeInt(0x424d4331);d.writeBoolean(item.glb);item.anchor.forEach{d.writeDouble(it)};d.writeDouble(item.scale);d.writeInt(item.bytes.size);d.write(item.bytes);d.flush();atomic.finishWrite(stream)}
+            catch(e:Exception){atomic.failWrite(stream);throw e}
+        }
+        fun load(context:android.content.Context):CustomSavedAsset {
+            return java.io.DataInputStream(file(context).openRead()).use { d->
+                require(d.readInt()==0x424d4331);val glb=d.readBoolean();val anchor=DoubleArray(3){d.readDouble()};val scale=d.readDouble()
+                val n=d.readInt();require(n in 1..((if(glb)30 else 15)*1024*1024))
+                val b=ByteArray(n);d.readFully(b);require(d.read()==-1)
+                CustomSavedAsset(b,glb,anchor,scale).also{require(it.valid())}
+            }
+        }
+        fun delete(context:android.content.Context){file(context).delete()}
+    }
+}
