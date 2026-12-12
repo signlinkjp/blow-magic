@@ -37,7 +37,7 @@ if(kind<0.5){
  float stripe2=exp(-55.0*abs(p.y-wave-0.27))*exp(-2.5*p.x*p.x);
  alpha=0.85*stripe+0.45*stripe2; rgb=float3(0.72,0.95,1.0);
 }else if(kind<1.5){
- float rim=exp(-90.0*pow(r-0.81,2.0));
+ float rim=exp(-90.0*pow(abs(r-0.81),2.0));
  float hi=exp(-35.0*length(p-float2(-0.35,-0.4)));
  rgb=0.55+0.45*cos(float3(0.0,2.1,4.2)+angle*2.0+phase);
  rgb=mix(rgb,float3(1.0),clamp(hi*3.0,0.0,1.0));
@@ -51,13 +51,13 @@ if(kind<0.5){
  alpha=heat*0.93;
 }else if(kind<3.5){
  float ray=pow(abs(cos(angle*3.0+phase*0.12)),35.0);
- float branches=exp(-90.0*pow(r-0.49,2.0))*pow(abs(cos(angle*6.0)),12.0);
+ float branches=exp(-90.0*pow(abs(r-0.49),2.0))*pow(abs(cos(angle*6.0)),12.0);
  alpha=(ray*0.85+branches*0.55)*(1.0-smoothstep(0.75,0.97,r));
  rgb=mix(float3(0.17,0.68,1.0),float3(0.94,1.0,1.0),ray);
 }else if(kind<4.5){
  float w=max(0.12,0.58*(p.y+0.95));
  float d=length(float2(p.x/w,(p.y-0.06)*1.12));
- float edge=exp(-40.0*pow(d-0.84,2.0));
+ float edge=exp(-40.0*pow(abs(d-0.84),2.0));
  float hi=exp(-22.0*length(p-float2(-0.18,0.13)));
  rgb=mix(float3(0.02,0.49,0.93),float3(0.86,1.0,1.0),clamp(edge+hi*3.0,0.0,1.0));
  alpha=(0.26+0.55*edge+hi)*(1.0-smoothstep(0.85,1.0,d));
