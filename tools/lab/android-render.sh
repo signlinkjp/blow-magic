@@ -256,7 +256,7 @@ dump_log dragon
 # 5) the shipped importer: the bundled fixture is read through the same import path a user's
 #    file takes (bounded read -> preflight reasons -> strict decode -> canonical GLB -> Filament),
 #    and the screenshots show the imported character in the LIVE MAGIC screen. No.025-B.
-#adbs shell am force-stop "$PACKAGE" || true
+adbs shell am force-stop "$PACKAGE" || true
 launcher_down
 launch --ez fromHome true --ez customlab true --ez stagecast true --ei magic_lab_effect 2 --es stageprobe 1 || say "custom import launch failed"
 say "pid: $(adbs shell pidof "$PACKAGE" | tr -d '\r')"
