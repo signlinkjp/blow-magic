@@ -398,6 +398,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
         }
         if(!debugStatic){resourceLoader.loadResources(asset);scene.addEntities(asset.entities)}
         creature = asset
+        if(debugStatic)Log.i(TAG,"CUSTOM_TEXTURE_LAB_LOADED entities=${asset.entities.size}")
         for (entity in asset.entities) {
             val name = asset.getName(entity) ?: continue
             bones[name] = entity
