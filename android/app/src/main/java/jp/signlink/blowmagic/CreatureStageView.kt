@@ -65,6 +65,9 @@ class CreatureStageView(context: Context) : TextureView(context) {
     private val resourceLoader = ResourceLoader(engine)
     private var indirectLight: IndirectLight? = null
     private val stageLightEntities = mutableListOf<Int>()
+    private var magicLightEntity = 0
+    private var magicIntensity = 0f
+    private val magicColors = arrayOf(floatArrayOf(.72f,.92f,1f),floatArrayOf(.65f,.9f,1f),floatArrayOf(1f,.43f,.09f),floatArrayOf(.35f,.75f,1f),floatArrayOf(.24f,.65f,1f),floatArrayOf(1f,.48f,.7f))
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var swapChain: SwapChain? = null
     private val transforms get() = engine.transformManager
@@ -215,9 +218,9 @@ class CreatureStageView(context: Context) : TextureView(context) {
     }
 
     /** Raw 0..1 breath power from the real microphone (already sensitivity-scaled). */
-    fun setPower(power: Float) { rawPower = power.coerceIn(0f, 1f) }
+    fun setPower(power: Float) { rawPower = if(power.isFinite()) power.coerceIn(0f, 1f) else 0f }
 
-    fun setEffect(index: Int) { effect = index }
+    fun setEffect(index: Int) { effect = index.coerceIn(0,5) }
 
     /** Screen-space target from face tracking; [has] false returns the idle gaze. */
     fun setAim(x: Float, y: Float, has: Boolean) {
@@ -329,6 +332,12 @@ class CreatureStageView(context: Context) : TextureView(context) {
             .build(engine, rim)
         scene.addEntities(intArrayOf(rim))
         stageLightEntities.add(rim)
+        magicLightEntity = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.POINT)
+            .color(1f, .43f, .09f).intensity(0f).falloff(1.8f)
+            .position(0f,0f,0f).castShadows(false).build(engine, magicLightEntity)
+        scene.addEntities(intArrayOf(magicLightEntity))
+        stageLightEntities.add(magicLightEntity)
     }
 
     private fun addAmbient() {
@@ -489,6 +498,18 @@ class CreatureStageView(context: Context) : TextureView(context) {
         // pose again after our bone edits so the mouth socket matches what is drawn
         val mouthWorld = CreatureLabRig.mouthWorld(spec, boneWorld(headEntity), boneWorld(jawEntity))
         updateCamera(widthPx, heightPx, framingFor(widthPx.toFloat(), heightPx.toFloat()))
+        // Same six-color light palette as iOS; one GPU light, not one per particle.
+        val lamp = engine.lightManager.getInstance(magicLightEntity)
+        if (lamp != 0) {
+            val targetIntensity = 1800f * state.power * state.power
+            val blend = 1f - kotlin.math.exp(-dt.coerceIn(0f,.05f)*10f)
+            magicIntensity += (targetIntensity-magicIntensity)*blend
+            if (magicIntensity < .5f) magicIntensity = 0f
+            val color = magicColors[effect]
+            engine.lightManager.setColor(lamp,color[0],color[1],color[2])
+            engine.lightManager.setIntensity(lamp,magicIntensity)
+            engine.lightManager.setPosition(lamp,mouthWorld[0],mouthWorld[1]+.06f,mouthWorld[2]+.12f)
+        }
         val projected = CreatureStageCore.project(mouthWorld, viewProjection, widthPx.toFloat(), heightPx.toFloat())
         mouthScreen.set(projected.x, projected.y)
         mouthValid = projected.visible
