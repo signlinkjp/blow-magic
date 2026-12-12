@@ -12,6 +12,7 @@ final class MagicBatchRenderer {
     private struct Instance { var rect:SIMD4<Float>; var params:SIMD4<Float> }
     private let device:MTLDevice, queue:MTLCommandQueue, pipeline:MTLRenderPipelineState
     private var target:MTLTexture?
+    private var frameCount=0
     init?() {
         guard let d=MTLCreateSystemDefaultDevice(),let q=d.makeCommandQueue(),let lib=d.makeDefaultLibrary(),
               let v=lib.makeFunction(name:"magicBatchVertex"),let f=lib.makeFunction(name:"magicBatchFragment") else{return nil}
@@ -56,6 +57,8 @@ final class MagicBatchRenderer {
         guard let provider=CGDataProvider(data:bytes as CFData),let color=CGColorSpace(name:CGColorSpace.sRGB),
               let image=CGImage(width:w,height:h,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:w*4,space:color,
                bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue).union(.byteOrder32Big),provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent) else{return nil}
+        frameCount+=1
+        if frameCount==1 || frameCount%120==0 {NSLog("MAGIC_BATCH_FRAME backend=metal n=%d particles=%d size=%dx%d",frameCount,particles.count,w,h)}
         return UIImage(cgImage:image)
     }
 }
