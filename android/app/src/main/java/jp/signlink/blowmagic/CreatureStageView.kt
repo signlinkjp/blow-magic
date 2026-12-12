@@ -114,6 +114,8 @@ class CreatureStageView(context: Context) : TextureView(context) {
     private var pendingModel: String? = null
     private var debugFixtureBytes:ByteArray?=null
     private var debugStatic=false
+    private var customAnchor=floatArrayOf(.5f,.65f,.5f)
+    internal fun setCustomAnchor(x:Float,y:Float,z:Float){if(floatArrayOf(x,y,z).all{it.isFinite() && it in 0f..1f})customAnchor=floatArrayOf(x,y,z)}
     val ready: Boolean get() = creature != null
 
     /** True once a load has definitively failed (unreadable asset or unparsable GLB). */
@@ -211,7 +213,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
     /** 0 = hidden, [DRAGON] / [TREX] = that creature. */
     internal fun setDebugTextureFixture(bytes:ByteArray) {
         if((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)==0)return
-        debugFixtureBytes=bytes.copyOf();kind=99;mouthValid=false;loadFailed=false
+        debugFixtureBytes=bytes.copyOf();kind=99;mouthValid=false;loadFailed=false;firstFailureNanos=0L;stallLoggedNanos=0L;recoveryAttempted=false
         if(isAvailable)load("texture-fixture") else pendingModel="texture-fixture"
     }
     fun setCreature(value: Int) {
@@ -487,6 +489,14 @@ class CreatureStageView(context: Context) : TextureView(context) {
 
         if(debugStatic){
             updateCamera(widthPx,heightPx,framingFor(widthPx.toFloat(),heightPx.toFloat()))
+            stageBounds?.let{b->
+                val local=floatArrayOf(b.minX+(b.maxX-b.minX)*customAnchor[0],b.minY+(b.maxY-b.minY)*customAnchor[1],b.minZ+(b.maxZ-b.minZ)*customAnchor[2])
+                val world=CreatureLabRig.transformPoint(modelMatrix,local)
+                val p=CreatureStageCore.project(world,viewProjection,widthPx.toFloat(),heightPx.toFloat())
+                mouthValid=p.visible;mouthScreen.set(p.x,p.y)
+                val lamp=engine.lightManager.getInstance(magicLightEntity)
+                if(lamp!=0){val color=magicColors[effect];engine.lightManager.setColor(lamp,color[0],color[1],color[2]);engine.lightManager.setIntensity(lamp,1800f*rawPower*rawPower);engine.lightManager.setPosition(lamp,world[0],world[1]+.06f,world[2]+.12f)}
+            }
             renderFrame(frameTimeNanos,widthPx,heightPx);return
         }
         animator?.let { anim -> if (animIndex >= 0) anim.applyAnimation(animIndex, seconds % animDuration) }
