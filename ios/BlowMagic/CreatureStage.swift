@@ -174,6 +174,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     private var normaliseMatrix = Mat4()
 
     private let sceneView: SCNView
+    private let worldMode:Bool
 
     private var boneNodes: [SCNNode] = []
     private let creatureRoot = SCNNode()
@@ -193,11 +194,12 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     private var mouthWorld = Vec3()
     private let lock = NSLock()
 
-    init(model: CreatureModel, pose: CreatureLabPose, spec: CreatureLabSpec, sceneView: SCNView) {
+    init(model: CreatureModel, pose: CreatureLabPose, spec: CreatureLabSpec, sceneView: SCNView, worldMode:Bool=false) {
         self.model = model
         self.pose = pose
         self.spec = spec
         self.sceneView = sceneView
+        self.worldMode=worldMode
         self.scene = SCNScene()
         super.init()
         buildScene()
@@ -335,10 +337,33 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         normaliseMatrix = Mat4.translation(-centerX * scale, -pose.boundsMin.y * scale, -centerZ * scale)
             * Mat4.scale(scale, scale, scale)
 
-        addLighting()
-        addContactShadow()
-        addCamera()
-        applyFraming()
+        if worldMode {
+            pose.update(time:0,breathPower:0)
+            let forward=pose.aimWorld
+            let yaw=atan2(forward.z,forward.x)
+            let orientation=Mat4.rotation(axis:Vec3(0,1,0),degrees:yaw*180/Double.pi)
+            creatureRoot.simdTransform=CreatureStageLighting.simd(orientation*normaliseMatrix)
+            let light=SCNLight();light.type = .omni;light.intensity=0;light.attenuationEndDistance=2
+            magicLight.light=light;creatureRoot.addChildNode(magicLight)
+        }else{
+            addLighting()
+            addContactShadow()
+            addCamera()
+            applyFraming()
+        }
+    }
+
+    // Independent pose instance and root for world-space AR; no LIVE camera or shadow.
+    func attachWorld(to parent:SCNNode){guard worldMode else{return};parent.addChildNode(creatureRoot)}
+    func updateWorld(time:Double,power:Double,effect:Int)->SCNVector3? {
+        guard worldMode,pose.headNode != nil,pose.jawNode != nil else{return nil}
+        pose.update(time:time,breathPower:power)
+        for (index,node) in boneNodes.enumerated() where index<pose.localMatrices.count {node.simdTransform=CreatureStageLighting.simd(pose.localMatrices[index])}
+        let p=pose.mouthWorld
+        magicLight.position=SCNVector3(Float(p.x),Float(p.y),Float(p.z))
+        magicLight.light?.intensity=CGFloat(650*power*power)
+        magicLight.light?.color=Self.magicColors[min(5,max(0,effect))]
+        return creatureRoot.convertPosition(magicLight.position,to:creatureRoot.parent)
     }
 
     // ------------------------------------------------------------------ framing
