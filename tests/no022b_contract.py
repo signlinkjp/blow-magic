@@ -127,6 +127,30 @@ checks = {
         'tr("' not in stage and 'tr("' not in ios_stage,
 }
 
+# No.026-B: structural guards for visual/capture consistency (not a rendered test).
+checks.update({
+    'iOS cast root invalidated before source resolution':
+        'castOrigin=nil' in live and 'guard let mouth=stage.mouthPoint() else{emissionCarry=0;return}' in live,
+    'Android snapshots preserve the live cast root':
+        'if(advance){\n            castActive = power>.025f' in main
+        and 'castActive = advance &&' not in main,
+    'flame size cannot scale the other five cast roots':
+        '*(effect == .fire ? flame : 1)' in live
+        and '*(if(effect==2)flame else 1f)' in main,
+    'imported cast sound requires a valid mouth projection':
+        'let sourceReady = !custom3D || stage.mouthPoint() != nil' in live
+        and 'val ready=!particles.custom3D || stage?.mouthPoint()!=null' in main,
+    'Android idle stage does not force the magic canvas to 60 fps':
+        'val high=moving && !batchRequested' in main,
+    'imported model lighting is smoothed on both platforms':
+        'customLightIntensity +=' in ios_stage
+        and 'magicIntensity+=(targetIntensity-magicIntensity)*blend' in stage,
+    'Android flame rotation uses degrees instead of radians':
+        '120.32f else -120.32f' in main,
+    'water highlights are present on both platforms':
+        'var shine=Path()' in live and 'trianglePath.moveTo(x-r*.16f,y-r*.54f)' in main,
+})
+
 for name, ok in checks.items():
     print(('PASS ' if ok else 'FAIL ') + name)
 assert all(checks.values()), [n for n, v in checks.items() if not v]
