@@ -74,7 +74,7 @@ enum CustomImportLab {
     static func image(_ bytes:Data)->UIImage? {
         guard bytes.count<=15*1024*1024,let source=CGImageSourceCreateWithData(bytes as CFData,nil),
               CGImageSourceGetCount(source)==1,
-              let type=CGImageSourceGetType(source) as String?,["public.png","public.jpeg"].contains(type),
+              let type=CGImageSourceGetType(source),["public.png","public.jpeg"].contains(type as String),
               let p=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
               let w=p[kCGImagePropertyPixelWidth] as? Int,let h=p[kCGImagePropertyPixelHeight] as? Int,
               (1...4096).contains(w),(1...4096).contains(h),
