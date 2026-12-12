@@ -7,6 +7,7 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.util.Log
 import android.view.Choreographer
+import android.view.View
 import android.view.TextureView
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
@@ -128,6 +129,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
     private var firstFailureNanos = 0L
     private var stallLoggedNanos = 0L
     private var recoveryAttempted = false
+    private var stallFallbackDelivered = false
     var onRenderStall: (() -> Unit)? = null
     private var swapChainsCreated = 0
     private var noChainLogged = false
@@ -213,14 +215,14 @@ class CreatureStageView(context: Context) : TextureView(context) {
     /** 0 = hidden, [DRAGON] / [TREX] = that creature. */
     internal fun setDebugTextureFixture(bytes:ByteArray) {
         if((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)==0)return
-        debugFixtureBytes=bytes.copyOf();kind=99;mouthValid=false;loadFailed=false;firstFailureNanos=0L;stallLoggedNanos=0L;recoveryAttempted=false
+        debugFixtureBytes=bytes.copyOf();kind=99;mouthValid=false;loadFailed=false;firstFailureNanos=0L;stallLoggedNanos=0L;recoveryAttempted=false;stallFallbackDelivered=false
         if(isAvailable)load("texture-fixture") else pendingModel="texture-fixture"
     }
     fun setCreature(value: Int) {
         if (value == kind) return
         kind = value
         debugFixtureBytes=null;debugStatic=false
-        pendingModel = null; mouthValid = false; firstFailureNanos = 0L; stallLoggedNanos = 0L; recoveryAttempted = false; loadFailed = false
+        pendingModel = null; mouthValid = false; firstFailureNanos = 0L; stallLoggedNanos = 0L; recoveryAttempted = false; loadFailed = false; stallFallbackDelivered = false
         if (value == 0) {
             creature?.let { scene.removeEntities(it.entities); assetLoader.destroyAsset(it) }
             creature = null
@@ -601,6 +603,15 @@ class CreatureStageView(context: Context) : TextureView(context) {
                     stallLoggedNanos=frameTimeNanos
                     Log.w(TAG,"STAGE_STALL_PERSIST n=$beginFrameFailures drawn=$framesDrawn" +
                         " viewport=${widthPx}x$heightPx (3D stays visible, last frame kept)")
+                    // No.023-K: keeping the last frame only helps when a real frame was drawn.
+                    // When the stall starts before the creature ever appeared, that frame is
+                    // empty, so hand the screen to the software creature once instead of
+                    // leaving an empty area where the model should be.
+                    if(!stallFallbackDelivered && framesDrawn<=2L && visibility==View.VISIBLE && isAvailable && drawnCoveragePercent()<3){
+                        stallFallbackDelivered=true
+                        Log.w(TAG,"STAGE_STALL_FALLBACK drawn=$framesDrawn empty=true")
+                        onRenderStall?.invoke()
+                    }
                 }
                 // Once the compositor stops taking frames, this view's own buffer is the only
                 // picture of what Filament drew, so a pending probe is written from it now.
@@ -623,6 +634,31 @@ class CreatureStageView(context: Context) : TextureView(context) {
         probeFile = file
         probeAtFrame = framesDrawn + atFrame
     }
+
+    /**
+     * No.023-K: how much of the drawn buffer is not transparent, sampled sparsely. Used only on
+     * the stall path, so the cost is paid once. A failure to read returns 100 (assume a picture)
+     * so a read problem can never force the substitute creature.
+     */
+    private fun drawnCoveragePercent():Int = runCatching {
+        if(view.viewport.width<=0 || view.viewport.height<=0) return@runCatching 100
+        val w=(view.viewport.width/4).coerceAtLeast(1)
+        val h=(view.viewport.height/4).coerceAtLeast(1)
+        val bitmap=getBitmap(w,h) ?: return@runCatching 100
+        var opaque=0;var counted=0
+        var y=0
+        while(y<bitmap.height){
+            var x=0
+            while(x<bitmap.width){
+                if(((bitmap.getPixel(x,y) ushr 24) and 0xFF)>8) opaque++
+                counted++
+                x+=(bitmap.width/48).coerceAtLeast(1)
+            }
+            y+=(bitmap.height/48).coerceAtLeast(1)
+        }
+        bitmap.recycle()
+        opaque*100/counted.coerceAtLeast(1)
+    }.getOrDefault(100)
 
     private fun maybeWriteProbe(force: Boolean = false) {
         val file = probeFile ?: return

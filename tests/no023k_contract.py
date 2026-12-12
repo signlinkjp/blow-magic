@@ -45,6 +45,10 @@ checks = {
     'AR particle draw still guards a missing program':
         'if(simulation.particles.isEmpty()||particleProgram==0)return' in ar_kt,
 
+    'AR stage falls back to the software creature when an early stall drew nothing':
+        'STAGE_STALL_FALLBACK' in (android / 'CreatureStageView.kt').read_text()
+        and 'stallFallbackDelivered=true' in (android / 'CreatureStageView.kt').read_text(),
+
     # 2. debug gates
     'iOS high-detail AR creature is debug/internal only':
         '#if DEBUG || BLOWMAGIC_INTERNAL_METRICS' in ar_swift
