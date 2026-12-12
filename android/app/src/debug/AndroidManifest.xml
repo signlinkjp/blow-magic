@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>
+        <activity android:name="jp.signlink.blowmagic.CustomTextureLabActivity" android:exported="true" android:label="Custom texture renderer lab" />
         <activity android:name="jp.signlink.blowmagic.CreatureLabActivity"
             android:exported="true" android:label="Creature renderer lab" />
         <!-- Debug builds only: lets the No.022-B render workflow start the live screen straight
