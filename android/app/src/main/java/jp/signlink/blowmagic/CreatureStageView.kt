@@ -121,6 +121,9 @@ class CreatureStageView(context: Context) : TextureView(context) {
     // ------------------------------------------------------------------ diagnostics
     private var framesDrawn = 0L
     private var beginFrameFailures = 0
+    private var firstFailureNanos = 0L
+    private var recoveryAttempted = false
+    var onRenderStall: (() -> Unit)? = null
     private var swapChainsCreated = 0
     private var noChainLogged = false
     private var probeFile: File? = null
@@ -206,6 +209,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
     fun setCreature(value: Int) {
         if (value == kind) return
         kind = value
+        pendingModel = null; mouthValid = false; firstFailureNanos = 0L; recoveryAttempted = false; loadFailed = false
         if (value == 0) {
             creature?.let { scene.removeEntities(it.entities); assetLoader.destroyAsset(it) }
             creature = null
@@ -240,6 +244,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
         running = true
         startNanos = System.nanoTime()
         lastFrameNanos = 0L
+        firstFailureNanos = 0L
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
@@ -532,6 +537,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
             renderer.render(view)
             renderer.endFrame()
             framesDrawn++
+            firstFailureNanos = 0L
             when {
                 framesDrawn == 1L -> Log.i(
                     TAG,
@@ -545,6 +551,21 @@ class CreatureStageView(context: Context) : TextureView(context) {
             maybeWriteProbe()
         } else {
             beginFrameFailures++
+            if(firstFailureNanos==0L)firstFailureNanos=frameTimeNanos
+            if(frameTimeNanos-firstFailureNanos>=2_000_000_000L){
+                if(!recoveryAttempted){
+                    recoveryAttempted=true;firstFailureNanos=frameTimeNanos
+                    // Reduce pressure once; do not repeatedly recreate native handles.
+                    view.setPostProcessingEnabled(false)
+                    Log.w(TAG,"STAGE_RECOVERY disable-post-processing")
+                }else{
+                    mouthValid=false;loadFailed=true;firstFailureNanos=0L
+                    visibility=GONE
+                    Log.e(TAG,"STAGE_STALL_FALLBACK")
+                    onRenderStall?.invoke()
+                    return
+                }
+            }
             if (beginFrameFailures == 1 || beginFrameFailures % 120 == 0) {
                 Log.w(TAG, "STAGE_BEGINFRAME_FAIL n=$beginFrameFailures viewport=${widthPx}x$heightPx")
             }
