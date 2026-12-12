@@ -206,8 +206,30 @@ capture() {
   fi
 }
 
-# 1) the creature standing in the live screen, breathing on its own
+# 1) the shipped importer: the bundled fixture is read through the same import path a user's
+#    file takes (bounded read -> preflight reasons -> strict decode -> canonical GLB -> Filament),
+#    and the screenshots show the imported character in the LIVE MAGIC screen. No.025-B.
+#    It runs first: the emulator's software GL is fastest right after install, and the import +
+#    Filament start-up is the heaviest launch of the capture.
+adbs shell am force-stop "$PACKAGE" || true
+launcher_down
+launch --ez fromHome true --ez customlab true --ez stagecast true --ei magic_lab_effect 2 --ez stageprobe 1 || say "custom import launch failed"
+say "pid: $(adbs shell pidof "$PACKAGE" | tr -d '\r')"
+sleep 30
+launcher_down
+capture 04-stage-custom.png
+sleep 10
+capture 04b-stage-custom.png
+sleep 10
+capture 04c-stage-custom.png
+for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_probe "$probe" custom-; done
+dump_app_log custom
+dump_log custom
+
+# 2) the built-in creature standing in the live screen, breathing on its own
 #    `stageprobe 1` asks the app to write what its own 3D view drew (files/probe/*.png).
+adbs shell am force-stop "$PACKAGE" || true
+launcher_down
 launch --ez fromHome true --es stage trex --es stageprobe 1 || say "trex launch failed"
 say "pid: $(adbs shell pidof "$PACKAGE" | tr -d '\r')"
 # The rigged GLB and its PBR shaders take a while on the emulator's software GL, so the first
@@ -224,7 +246,7 @@ for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_prob
 dump_app_log trex
 dump_log trex
 
-# 2) a cast: jaw open, magic leaving the 3D mouth
+# 3) a cast: jaw open, magic leaving the 3D mouth
 #    No.023-G: the cast shot is the flame shot. `magic_lab_effect 2` is the debug-only effect
 #    switch the app already reads (0..5, 2 = 炎), and `stageprobe` asks for the view's own bitmap
 #    so the real GLB still leaves evidence even when the emulator's compositor stops taking
@@ -239,7 +261,7 @@ for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_prob
 dump_app_log trex-cast
 dump_log trex-cast
 
-# 3) the other creature
+# 4) the other creature
 adbs shell am force-stop "$PACKAGE" || true
 launcher_down
 launch --ez fromHome true --es stage dragon --ez stagecast true --ei magic_lab_effect 2 --ez stageprobe true || say "dragon launch failed"
@@ -250,20 +272,6 @@ capture 03b-stage-dragon-cast.png
 for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_probe "$probe" dragon-; done
 dump_app_log dragon
 dump_log dragon
-
-# 4) the shipped importer: the bundled fixture is read through the same import path a user's file
-#    takes (bounded read -> preflight reasons -> strict decode -> canonical GLB -> Filament), and
-#    the screenshot shows the imported character in the LIVE MAGIC screen. No.025-B.
-adbs shell am force-stop "$PACKAGE" || true
-launcher_down
-launch --ez fromHome true --ez customlab true --ez stagecast true --ei magic_lab_effect 2 --ez stageprobe true || say "custom import launch failed"
-sleep 14
-capture 04-stage-custom.png
-sleep 8
-capture 04b-stage-custom.png
-for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_probe "$probe" custom-; done
-dump_app_log custom
-dump_log custom
 
 # 5) A/B: the debug-only render lab draws the same GLBs through the same Filament path on an
 #    opaque surface, in a window of its own. Its own PNGs say whether the creature renders at all
