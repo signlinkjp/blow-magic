@@ -56,3 +56,48 @@ struct CustomTextureLab:View {
     }
 }
 #endif
+
+#if DEBUG
+// Bounded file read and single-image decode. No cloud upload or broad Photos permission.
+enum CustomImportLab {
+    static func read(_ url:URL,limit:Int) throws -> Data {
+        let access=url.startAccessingSecurityScopedResource()
+        defer {if access{url.stopAccessingSecurityScopedResource()}}
+        let handle=try FileHandle(forReadingFrom:url);defer{try? handle.close()}
+        var result=Data()
+        while let chunk=try handle.read(upToCount:65536),!chunk.isEmpty {
+            guard chunk.count<=limit-result.count else{throw CocoaError(.fileReadTooLarge)}
+            result.append(chunk)
+        }
+        return result
+    }
+    static func image(_ bytes:Data)->UIImage? {
+        guard bytes.count<=15*1024*1024,let source=CGImageSourceCreateWithData(bytes as CFData,nil),
+              CGImageSourceGetCount(source)==1,
+              let type=CGImageSourceGetType(source) as String?,["public.png","public.jpeg"].contains(type),
+              let p=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              let w=p[kCGImagePropertyPixelWidth] as? Int,let h=p[kCGImagePropertyPixelHeight] as? Int,
+              (1...4096).contains(w),(1...4096).contains(h),
+              let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[
+                kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,
+                kCGImageSourceThumbnailMaxPixelSize:2048,kCGImageSourceShouldCacheImmediately:true
+              ] as CFDictionary) else{return nil}
+        return UIImage(cgImage:cg)
+    }
+    static func scene(_ bytes:Data)->SCNScene? {
+        guard let mesh=try? CustomStaticMesh.decode(bytes),let node=CustomStaticScene.make(mesh) else{return nil}
+        let (lo,hi)=node.boundingBox
+        let extent=max(hi.x-lo.x,max(hi.y-lo.y,hi.z-lo.z))
+        guard extent.isFinite,extent>0.0001 else{return nil}
+        let parent=SCNNode();let scale=1.6/extent
+        node.scale=SCNVector3(scale,scale,scale)
+        node.position=SCNVector3(-(lo.x+hi.x)*0.5*scale,-(lo.y+hi.y)*0.5*scale,-(lo.z+hi.z)*0.5*scale)
+        parent.addChildNode(node);parent.eulerAngles=SCNVector3(-0.22,0.45,0)
+        let scene=SCNScene();scene.rootNode.addChildNode(parent);scene.background.contents=UIColor(red:0.05,green:0.08,blue:0.12,alpha:1)
+        let cam=SCNNode();cam.camera=SCNCamera();cam.position=SCNVector3(0,0,4);scene.rootNode.addChildNode(cam)
+        let key=SCNNode();key.light=SCNLight();key.light?.type = .omni;key.light?.intensity=1300;key.position=SCNVector3(-2,3,4);scene.rootNode.addChildNode(key)
+        let fill=SCNNode();fill.light=SCNLight();fill.light?.type = .ambient;fill.light?.intensity=450;scene.rootNode.addChildNode(fill)
+        return scene
+    }
+}
+#endif
