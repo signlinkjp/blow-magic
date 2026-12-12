@@ -37,23 +37,33 @@ if(kind<0.5){
  float stripe2=exp(-55.0*abs(p.y-wave-0.27))*exp(-2.5*p.x*p.x);
  alpha=0.85*stripe+0.45*stripe2; rgb=float3(0.72,0.95,1.0);
 }else if(kind<1.5){
- float rim=exp(-90.0*pow(abs(r-0.81),2.0));
- float hi=exp(-35.0*length(p-float2(-0.35,-0.4)));
- rgb=0.55+0.45*cos(float3(0.0,2.1,4.2)+angle*2.0+phase);
- rgb=mix(rgb,float3(1.0),clamp(hi*3.0,0.0,1.0));
- alpha=rim*0.7+hi+0.08*(1.0-smoothstep(0.65,0.82,r));
+ float rim=exp(-180.0*pow(abs(r-0.83),2.0));
+ float fresnel=pow(clamp(r/0.85,0.0,1.0),5.0)*(1.0-smoothstep(0.81,0.88,r));
+ float hi=exp(-30.0*length((p-float2(-0.33,-0.39))*float2(1.0,1.8)));
+ float hi2=exp(-38.0*length(p-float2(0.43,0.37)));
+ rgb=0.56+0.44*cos(float3(0.0,2.1,4.2)+angle*2.0+3.0*r+phase);
+ rgb=mix(rgb,float3(1.0),clamp(hi*4.0+hi2*2.0,0.0,1.0));
+ alpha=rim*0.76+fresnel*0.32+hi+hi2*0.5+0.025*(1.0-smoothstep(0.65,0.83,r));
 }else if(kind<2.5){
- float q=p.x+0.19*sin(p.y*8.0+phase)+0.08*sin(p.y*17.0-phase);
- float taper=0.40+0.23*(p.y+0.6);
- float v=length(float2(q/max(taper,0.15), (p.y+0.05)*0.92));
- float heat=1.0-smoothstep(0.1,1.0,v);
- rgb=mix(float3(1.0,0.12,0.015),float3(1.0,0.95,0.65),heat);
- alpha=heat*0.93;
+ float q=p.x+0.17*sin(p.y*8.0+phase)+0.09*sin(p.y*17.0-phase)+0.035*sin(p.y*33.0+phase*2.0);
+ float taper=max(0.12,0.36+0.29*(p.y+0.45));
+ float v=length(float2(q/taper,(p.y+0.06)*0.95));
+ float heat=1.0-smoothstep(0.06,0.90,v);
+ float plume=(1.0-smoothstep(0.42,1.04,length(float2(q*1.5,p.y))))*0.25;
+ float streak=pow(max(0.0,cos(q*23.0+p.y*9.0+phase)),7.0)*heat;
+ rgb=mix(float3(0.85,0.075,0.008),float3(1.0,0.67,0.10),smoothstep(0.0,0.65,heat));
+ rgb=mix(rgb,float3(1.0,0.98,0.78),clamp(pow(heat,3.0)+streak*0.32,0.0,1.0));
+ alpha=clamp(heat*0.94+plume,0.0,1.0);
 }else if(kind<3.5){
- float ray=pow(abs(cos(angle*3.0+phase*0.12)),35.0);
- float branches=exp(-90.0*pow(abs(r-0.49),2.0))*pow(abs(cos(angle*6.0)),12.0);
- alpha=(ray*0.85+branches*0.55)*(1.0-smoothstep(0.75,0.97,r));
- rgb=mix(float3(0.17,0.68,1.0),float3(0.94,1.0,1.0),ray);
+ float theta=angle+phase*0.12;
+ float ray=pow(abs(cos(theta*3.0)),55.0);
+ float sector=theta+0.5235988-1.0471976*floor((theta+0.5235988)/1.0471976)-0.5235988;
+ float2 iceP=float2(r*cos(sector),r*sin(sector));
+ float branch=exp(-70.0*abs(abs(iceP.y)-(0.60-iceP.x)*0.68))*smoothstep(0.31,0.39,iceP.x)*(1.0-smoothstep(0.60,0.66,iceP.x));
+ float branch2=exp(-85.0*abs(abs(iceP.y)-(0.83-iceP.x)*0.70))*smoothstep(0.56,0.64,iceP.x)*(1.0-smoothstep(0.83,0.88,iceP.x));
+ float glow=exp(-9.0*r*r)*0.16;
+ alpha=(ray*0.88+branch*0.72+branch2*0.62+glow)*(1.0-smoothstep(0.82,0.96,r));
+ rgb=mix(float3(0.13,0.55,0.98),float3(0.94,1.0,1.0),clamp(ray+branch*0.8+branch2*0.65,0.0,1.0));
 }else if(kind<4.5){
  float w=max(0.12,0.58*(p.y+0.95));
  float d=length(float2(p.x/w,(p.y-0.06)*1.12));
