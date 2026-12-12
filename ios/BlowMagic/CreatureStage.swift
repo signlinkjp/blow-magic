@@ -379,6 +379,8 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
             property.minificationFilter = .linear
             property.magnificationFilter = .linear
             property.mipFilter = .linear
+            // Preserve skin and scale detail at grazing angles without new textures.
+            property.maxAnisotropy = 4
         }
         return m
     }
