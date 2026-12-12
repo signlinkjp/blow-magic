@@ -33,12 +33,16 @@ struct MagicScreen: View {
     @State private var showAR = false
     @State private var arOpening = false
     @State private var displayMode = 0 // 0 full, 1 essential controls, 2 viewing
+    private var labEffect: Magic? {
+        guard _isDebugAssertConfiguration(),let arg=ProcessInfo.processInfo.environment["BLOW_MAGIC_LAB_EFFECT"],let i=Int(arg),Magic.allCases.indices.contains(i) else{return nil}
+        return Magic.allCases[i]
+    }
     var body: some View {
         ZStack {
             CameraPreview(session:capture.session,front:capture.front).ignoresSafeArea()
             CreatureStageView(handle:stage,kind:creature).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
-                MagicParticles(capture:capture, stage:stage, effect:effect, power:max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:capture.front, creature:creature,touch:touch).id(capture.front)
+                MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil).id(capture.front)
                     .allowsHitTesting(false)
                 Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged { value in
                     if autoTrack && capture.selectFace(at:value.location,in:geo.size) { return }
@@ -106,6 +110,7 @@ struct MagicScreen: View {
         .onAppear {
             if initialCreature != 0 { creature = initialCreature; creatureChoice = initialCreature }
             if forceCast { touch = true }
+            if let labEffect {effect=labEffect;displayMode=2}
             if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() }
         }
         .onDisappear { if !showAR && !arOpening {capture.stop()}; touch=false }
@@ -131,6 +136,7 @@ struct MagicParticles: View {
     let capture:Capture
     @ObservedObject var stage:CreatureStageHandle
     let effect: Magic; let power: Float; let origin: CGPoint; let mouth: MouthSample?; let front:Bool; let creature:Int; let touch:Bool
+    var labFixture:Bool = false
     @Environment(\.scenePhase) private var phase
     @State private var particles: [Particle] = []
     @State private var last: Date?
@@ -157,8 +163,8 @@ struct MagicParticles: View {
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
         capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:power,touch:touch,ready:size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
         stage.setEffect(Magic.allCases.firstIndex(of:effect) ?? 0)
-        stage.setPower(capture.cameraStatus.isEmpty ? power : 0)
-        guard capture.cameraStatus.isEmpty,power > 0.025, size.width > 0, size.height > 0 else { emissionCarry=0; return }
+        stage.setPower(capture.cameraStatus.isEmpty || labFixture ? power : 0)
+        guard capture.cameraStatus.isEmpty || labFixture,power > 0.025, size.width > 0, size.height > 0 else { emissionCarry=0; return }
         let aim = target(size)
         let aimPoint:CGPoint? = mouth == nil ? nil : aim
         stage.setAim(aimPoint, in: size)
@@ -314,7 +320,7 @@ struct MagicParticles: View {
             let info = ProcessInfo.processInfo
             let highRate = !capture.media.busy && !info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair) && UIScreen.main.maximumFramesPerSecond >= 60
             TimelineView(.animation(minimumInterval:active ? (highRate ? 1.0/60 : 1.0/30) : 0.10,paused:phase != .active)) { timeline in
-                Canvas { ctx,size in draw(ctx,size:size,now:timeline.date,gpuPreview: _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_GPU"] == "1" && highRate && !capture.media.busy) }.onChange(of:timeline.date) { date in
+                Canvas { ctx,size in draw(ctx,size:size,now:timeline.date,gpuPreview: _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_GPU"] == "1" && (highRate || labFixture) && !capture.media.busy) }.onChange(of:timeline.date) { date in
                     step(date,size:geo.size)
                     let now=ProcessInfo.processInfo.systemUptime
                     if phase == .active,capture.cameraStatus.isEmpty,capture.media.wantsFrame(now),let camera=capture.cameraImage(),geo.size.width>0,geo.size.height>0 {
