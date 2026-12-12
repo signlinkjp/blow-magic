@@ -47,7 +47,7 @@ struct WorldMagicCore {
     private var lastKind=0
     private var lastEffect = -1
     mutating func clear(){self=WorldMagicCore()}
-    mutating func step(dt raw:Double,input:Double,kind:Int,effect:Int,bounds:Bounds,tracking:Bool,aimYaw:Double=0){
+    mutating func step(dt raw:Double,input:Double,kind:Int,effect:Int,bounds:Bounds,tracking:Bool,aimYaw:Double=0,mouthOverride:CreatureMesh.V?=nil){
         guard tracking, (1...2).contains(kind), (0...5).contains(effect) else {clear();return}
         if kind != lastKind || effect != lastEffect {particles.removeAll();carry=0;afterglow=0;power=0;lastKind=kind;lastEffect=effect}
         let dt=raw.isFinite ? min(0.08,max(0,raw)) : 0
@@ -61,7 +61,7 @@ struct WorldMagicCore {
         carry += dt*(12+power*44)
         let count=min(96-particles.count,Int(carry))
         carry -= Double(Int(carry))
-        let mouth=bounds.local(CreatureMesh.muzzleLocal(kind:kind,time:time,power:power,afterglow:afterglow))
+        let mouth=mouthOverride ?? bounds.local(CreatureMesh.muzzleLocal(kind:kind,time:time,power:power,afterglow:afterglow))
         for _ in 0..<max(0,count) {
             serial=(serial+1)%1000000
             let n=Double((serial*73)%101)/100-0.5
