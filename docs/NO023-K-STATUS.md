@@ -72,6 +72,29 @@ Evidence written to `downloads/blow-magic-no023k/`: `no023k-ar-six-effects.png`,
   `ca8b309`, whose only icon source is the new artwork, and `AppIcon60x60@2x.png` is present in
   the bundle.
 
+## Release checklist pass (`notes/app-release-checklist.md`, 2026-12-08)
+
+**Lightweight.** Release APK (unsigned, offline, lint task offline-uncached) = **40.6 MB**: native
+libraries 24.5 MB (`arm64-v8a` 14.5 + `armeabi-v7a` 10.0), assets 8.9 MB (creature models 5.3,
+bundled MLKit models 3.7), dex 3.6, res 2.7. The launcher icon set adds < 40 KB. Nothing was made
+smaller this phase because nothing in the artwork pipeline regressed: the iOS icon (1617 KB PNG at
+1024) and the audio (15 WAVs, 1.5 MB) are unchanged from J. **The one real win available is an AAB
+with ABI splits** (or dropping `armeabi-v7a`): a single-ABI download is ~26 MB instead of 40.6 MB.
+That is a Play-console decision, not an iOS one, so K only records it.
+
+**External communication / security.**
+- No shipping source opens a connection (`URLSession`, `HttpURLConnection`, OkHttp, sockets: none);
+  `AndroidManifest.xml` still removes `INTERNET` and `ACCESS_NETWORK_STATE`, so the OS enforces it.
+- No analytics, crash-reporting or ad SDK in the Gradle build.
+- iOS `PrivacyInfo.xcprivacy`: no tracking, no tracking domains, no collected data types; only
+  UserDefaults (CA92.1) and system boot time (C617.1) reasons. Camera/mic/photo-add usage strings
+  are present and user-facing.
+- Imported content stays local and bounded: 15 MB images / 30 MB GLB, 4096 px source and 2048 px
+  decoded limits, one atomic slot in Application Support / noBackupFilesDir, no retained provider
+  URL, no upload. All import UI is debug-only.
+- No contact address is embedded in the app (store listing only), so the `t.maks.ts@gmail.com`
+  rule is unaffected by this branch.
+
 ## Still open (not claimed as done)
 
 - **iOS native build of this branch** is the CI run, not a local result: this machine has no Xcode.
