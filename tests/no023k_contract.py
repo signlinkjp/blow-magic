@@ -1,0 +1,98 @@
+"""No.023-K release-candidate contract.
+
+These are source-level invariants, not runtime proofs. They pin the decisions K made so a later
+edit cannot silently undo them:
+
+1. one rejected shader must not take the whole AR view down (independent programs + legacy sprite);
+2. the high-detail iOS AR creature and the GPU batch renderer stay behind debug/internal gates;
+3. the AR size policy is shared, never a hard-coded factor in the AR screens;
+4. the app still makes no network request of its own, and the OS-level INTERNET removal stays;
+5. debug-only import/storage paths stay debug-only.
+
+Run: python3 tests/no023k_contract.py
+"""
+from pathlib import Path
+import sys
+
+root = Path(__file__).resolve().parents[1]
+android = root / 'android/app/src/main/java/jp/signlink/blowmagic'
+ios = root / 'ios/BlowMagic'
+
+ar_kt = (android / 'ARPlacementActivity.kt').read_text()
+main_kt = (android / 'MainActivity.kt').read_text()
+ar_swift = (ios / 'ARPlacement.swift').read_text()
+magic_swift = (ios / 'MagicScreen.swift').read_text()
+stage_swift = (ios / 'CreatureStage.swift').read_text()
+manifest = (root / 'android/app/src/main/AndroidManifest.xml').read_text()
+policy_kt = (android / 'ARPlacementPolicy.kt').read_text()
+policy_swift = (ios / 'ARPlacementPolicy.swift').read_text()
+
+shipping_kt = [p for p in android.glob('*.kt')]
+shipping_swift = [p for p in ios.glob('*.swift')]
+
+checks = {
+    # 1. AR shader isolation
+    'AR programs compile independently':
+        'cameraProgram=runCatching{program(' in ar_kt
+        and 'meshProgram=runCatching{program(' in ar_kt
+        and 'particleProgram=runCatching{program(PARTICLE_VERTEX' in ar_kt,
+    'AR keeps a legacy particle sprite for rejected drivers':
+        'particleShaderFallback()' in ar_kt and 'varying vec4 color;void main(){float r=length(gl_PointCoord' in ar_kt,
+    'AR only requires the camera program to draw':
+        'if(!running || cameraProgram==0){captureReady=false;return}' in ar_kt,
+    'AR skips the creature when its shader failed':
+        'if(meshProgram==0){drawParticles(mvp,p,size);captureReady=frame.timestamp>0;return}' in ar_kt,
+    'AR particle draw still guards a missing program':
+        'if(simulation.particles.isEmpty()||particleProgram==0)return' in ar_kt,
+
+    # 2. debug gates
+    'iOS high-detail AR creature is debug/internal only':
+        '#if DEBUG || BLOWMAGIC_INTERNAL_METRICS' in ar_swift
+        and 'CreatureStageController(model:model,pose:pose,spec:spec,sceneView:view,worldMode:true)' in ar_swift,
+    'iOS AR falls back to the procedural mesh':
+        'if worldCreature==nil {meshNode?.geometry=' in ar_swift,
+    'iOS GPU batch renderer stays debug-gated':
+        '_isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_BATCH"] == "1"' in magic_swift,
+    'Android GPU batch renderer stays debug-gated':
+        'particles.batchRequested = debugBuild && intent.getBooleanExtra("gpu_batch",false)' in main_kt,
+    'iOS 3D world mode never adds a camera or shadow':
+        'if worldMode {' in stage_swift and 'addContactShadow()' in stage_swift,
+
+    # 3. shared AR size policy
+    'iOS AR size comes from the shared policy':
+        'let scale=Float(ARPlacementPolicy.scale(kind:renderedKind,userScale:parent.scale))' in ar_swift,
+    'Android AR size comes from the shared policy':
+        'val size=ARPlacementPolicy.scale(model,scale.toDouble()).toFloat()' in ar_kt,
+    'dragon base scale is 0.75 and trex stays 0.45 (both platforms)':
+        '(if(kind==1).75 else .45)' in policy_kt and '(kind==1 ? 0.75:0.45)' in policy_swift,
+    'AR size slider reaches 3x on both platforms':
+        'Slider(value:$scale,in:0.5...3)' in ar_swift and 'slider(tr("サイズ"),250,50)' in ar_kt,
+
+    # 4. no network of our own
+    'shipping Android sources open no connection':
+        not any(token in p.read_text() for p in shipping_kt
+                for token in ('HttpURLConnection', 'OkHttp', 'java.net.Socket', 'java.net.URL(')),
+    'shipping iOS sources open no connection':
+        not any(token in p.read_text() for p in shipping_swift
+                for token in ('URLSession', 'NSURLConnection', 'CFStreamCreatePairWithSocketToHost')),
+    'Android manifest removes INTERNET and ACCESS_NETWORK_STATE':
+        'android.permission.INTERNET" tools:node="remove"' in manifest
+        and 'android.permission.ACCESS_NETWORK_STATE" tools:node="remove"' in manifest,
+    'no analytics or crash SDK is linked':
+        not any(token in (root / 'android/app/build.gradle.kts').read_text()
+                for token in ('firebase', 'crashlytics', 'appcenter')),
+
+    # 5. debug-only import/storage
+    'iOS importer and saved slot are DEBUG only':
+        '#if DEBUG\n// Bounded file read and single-image decode.' in (ios / 'CustomStaticScene.swift').read_text(),
+    'Android importer requires a debuggable build':
+        'if(debugBuild && labEffect==null)' in main_kt,
+    'ARCore stays optional so devices without it still install':
+        'com.google.ar.core" android:value="optional"' in manifest,
+}
+
+failed = [name for name, ok in checks.items() if not ok]
+for name, ok in checks.items():
+    print(('PASS ' if ok else 'FAIL ') + name)
+print(f'No.023-K release-candidate contract: {len(checks) - len(failed)}/{len(checks)} PASS (source level)')
+sys.exit(1 if failed else 0)

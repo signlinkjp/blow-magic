@@ -12,7 +12,9 @@ checks={
 'iOS idle timeline': 'highRate ? 1.0/60 : 1.0/30) : 0.10,paused:phase != .active' in s,
 'iOS no cast while camera unavailable': 'guard capture.cameraStatus.isEmpty || labFixture,power > 0.025' in s,
 'iOS timer only after placement': 'guard running,content != nil,timer==nil' in a and 'self.startTimer();self.refresh()' in a,
-'iOS timer stopped on pause and clear': 'c.stopTimer();c.suspend()' in a and 'func clear(){\n            stopTimer()' in a,
+# No.023-J bumps a placement generation before stopping, so a queued floor tap cannot
+    # restart the timer after pause or clear. The timer stop itself must stay.
+    'iOS timer stopped on pause and clear': 'c.stopTimer();c.suspend()' in a and 'func clear(){\n            placementGeneration+=1\n            stopTimer()' in a,
 'iOS particle shared geometry': 'particleShapes[p.effect]=sphere' in a,
 'iOS audio bounded': 'DispatchSemaphore(value:1)' in c and 'audioSlot.wait(timeout:.now())' in c and 'defer{self.audioSlot.signal()}' in c,
 'iOS writer backpressure before rendering': 'input?.isReadyForMoreMediaData ?? true' in c,

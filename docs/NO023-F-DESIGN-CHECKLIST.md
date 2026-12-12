@@ -70,8 +70,8 @@ a physical phone · **OPEN** not implemented.
 | Haptics on cast | OPEN | not implemented |
 | Onboarding / how-to | PART | static text on home (localized) |
 | Accessibility labels for controls | PART | most controls labelled; new fire drawing is decorative only |
-| App icon binary (fire/bubble/ice lens) | OPEN | prepared separately, not committed |
-| Android adaptive icon + iOS mask preview | OPEN | |
+| App icon binary (fire/bubble/ice lens) | DONE (No.023-K) | `assets/icon/blow-magic-icon-source.jpg` → `tools/lab/build_icon.py`; corners filled, no black wedge |
+| Android adaptive icon + iOS mask preview | DONE (No.023-K) | legacy + adaptive layers, `tests/no023k_icon_contract.py` 35/35; preview in `downloads/blow-magic-no023k/icon-android-preview.png`. Device launcher look still DEVICE |
 
 ## What this phase could not finish, and why
 1. **Device truth** — no Xcode, Metal compiler, Android device/emulator or adb here. Every

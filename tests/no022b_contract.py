@@ -29,8 +29,11 @@ checks = {
         'stageAssetsAvailable()' in main and 'particles.setCreature(kind)' in main,
     'Android face tracking feeds the stage':
         'stage?.setAim(x,y,true)' in main and 'stage?.setAim(0f,0f,false)' in main,
+    # No.023-J moved the stage mouth into a local so a 3D mouth is still only used when the
+    # software creature is off; the intent (magic starts at the measured 3D mouth) is unchanged.
     'Android magic starts at the 3D mouth':
-        'if(creature==0) stageMouth?.invoke()?.let { sx=it.x; sy=it.y }' in main,
+        'val projectedMouth=if(creature==0)stageMouth?.invoke() else null' in main
+        and 'projectedMouth?.let { sx=it.x; sy=it.y }' in main,
     'Android photo and video composite the 3D layer':
         'CreatureStageCore.fillRect(view.width.toFloat(),view.height.toFloat(),w.toFloat(),h.toFloat())' in main
         and 'view.snapshotBitmap(pw,ph)' in main,
@@ -51,8 +54,9 @@ checks = {
         'sourceSets { getByName("main") { assets.srcDir("../../assets/creaturelab") } }' in gradle,
 
     # --- iOS
+    # No.023-H/I pass the imported static scene through the same shipping stage view.
     'iOS stage is in the shipping screen':
-        'CreatureStageView(handle:stage,kind:creature)' in live,
+        'CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ)' in live,
     # No.023-B guards the shot with the camera state and the lab fixture, so the exact
     # call changed; the intent (real mic power reaches the 3D stage) is unchanged.
     'iOS real mic power drives the stage':
@@ -61,8 +65,9 @@ checks = {
         'stage.setAim(aimPoint, in: size)' in live,
     'iOS magic starts at the 3D mouth':
         'if stage.ready { start = stage.mouthPoint() ?? start }' in live,
+    # No.023-I: an imported static 3D scene takes the same capture path as the built-in model.
     'iOS photo and video composite the 3D layer':
-        'if creature != 0, let scene=stage.snapshot(size:geo.size)' in live,
+        'if (creature != 0 || custom3D), let scene=stage.snapshot(size:geo.size)' in live,
     'iOS software creature is skipped when the 3D one draws':
         'if creature != 0 && !stage.ready {' in live,
     'iOS mouth is projected by the same camera':

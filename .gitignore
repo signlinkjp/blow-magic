@@ -12,3 +12,7 @@ ios/BlowMagic/models/*.bmc
 # No.023-F local render output and python cache
 downloads/
 tools/lab/__pycache__/
+
+# No.023-K local tooling
+android/.kotlin/
+*.hs_err_pid*.log

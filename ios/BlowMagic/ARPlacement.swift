@@ -264,7 +264,7 @@ private struct WorldScene: UIViewRepresentable {
                     return view.session.raycast(query).first(where:valid)
                 }
                 let radius=min(view.bounds.width,view.bounds.height)*CGFloat(ARPlacementPolicy.neighborFraction)
-                let nearby=[CGPoint(x:point.x-radius,y:point.y),CGPoint(x:point.x+radius,y:point.y),CGPoint(x:point.x,y:point.y-radius),CGPoint(x:point.x,y:point.y+radius)]
+                let nearby=ARPlacementPolicy.neighbors(x:Double(point.x),y:Double(point.y),radius:Double(radius)).map{CGPoint(x:$0.x,y:$0.y)}
                 let exact=ray(point,.existingPlaneGeometry)
                 let extended=exact == nil ? ray(point,.existingPlaneInfinite):nil
                 let neighbor=(exact == nil && extended == nil) ? nearby.lazy.compactMap{ray($0,.existingPlaneGeometry)}.first:nil

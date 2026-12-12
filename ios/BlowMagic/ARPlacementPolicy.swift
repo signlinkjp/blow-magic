@@ -13,4 +13,11 @@ enum ARPlacementPolicy {
         return (kind==1 ? 0.75:0.45)*factor
     }
     static func expired(elapsed:Double)->Bool { !elapsed.isFinite || elapsed>retrySeconds }
+    // No.023-K: one definition of the four adjacent probes, in a fixed order, so both platforms
+    // search the same places in the same sequence. Points outside the view are the caller's
+    // problem to drop (a raycast outside the viewport is undefined).
+    static func neighbors(x:Double,y:Double,radius:Double)->[(x:Double,y:Double)] {
+        guard x.isFinite,y.isFinite,radius.isFinite,radius>0 else{return []}
+        return [(x-radius,y),(x+radius,y),(x,y-radius),(x,y+radius)]
+    }
 }

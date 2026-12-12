@@ -303,20 +303,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
         val ok=IntArray(1);GL.glGetProgramiv(p,GL.GL_LINK_STATUS,ok,0)
         GL.glDeleteShader(v);GL.glDeleteShader(f);check(ok[0]!=0){GL.glGetProgramInfoLog(p)};return p
     }
-    override fun onSurfaceCreated(gl:GL10?,config:EGLConfig?){
-        GL.glClearColor(0f,0f,0f,1f)
-        try{
-            val names=IntArray(1);GL.glGenTextures(1,names,0);texture=names[0]
-            GL.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture)
-            GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_MIN_FILTER,GL.GL_LINEAR)
-            GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_MAG_FILTER,GL.GL_LINEAR)
-            GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_WRAP_S,GL.GL_CLAMP_TO_EDGE)
-            GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_WRAP_T,GL.GL_CLAMP_TO_EDGE)
-            cameraProgram=program("attribute vec2 p; attribute vec2 t; varying vec2 uv; void main(){gl_Position=vec4(p,0.,1.);uv=t;}",
-                "#extension GL_OES_EGL_image_external : require\nprecision mediump float; uniform samplerExternalOES image; varying vec2 uv; void main(){gl_FragColor=texture2D(image,uv);}")
-            meshProgram=program("attribute vec3 p; attribute vec3 c; uniform mat4 mvp; varying vec3 color; void main(){gl_Position=mvp*vec4(p,1.);color=c;}",
-                "precision mediump float; varying vec3 color; uniform float light; void main(){gl_FragColor=vec4(clamp(color*light,0.,1.),1.);}")
-            particleProgram=program("""
+    private val PARTICLE_VERTEX="""
                 attribute vec3 origin; attribute vec3 motion; attribute vec4 dynamics;
                 attribute vec4 c; attribute float radius;
                 uniform mat4 mvp; uniform float pixels;
@@ -345,7 +332,29 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
                     gl_PointSize=clamp(radius*pixels/max(0.05,gl_Position.w),2.0,64.0);
                     color=c;fx=vec3(effect,phase,age*5.0);
                 }
-            """.trimIndent(), """
+            """.trimIndent()
+    // No.023-K: each program is compiled on its own. A driver that rejects the detailed
+    // particle shader degrades to the pre-No.023-J sprite instead of losing the whole AR view.
+    private fun particleShaderFallback():Int{
+        val legacy="precision mediump float;varying vec4 color;void main(){float r=length(gl_PointCoord-vec2(.5))*2.;if(r>1.)discard;gl_FragColor=vec4(color.rgb,color.a*(1.-smoothstep(.65,1.,r)));}"
+        return runCatching{program(PARTICLE_VERTEX,legacy)}.getOrElse{android.util.Log.e("BlowMagicAR","legacy AR particle shader failed",it);0}
+    }
+    override fun onSurfaceCreated(gl:GL10?,config:EGLConfig?){
+        GL.glClearColor(0f,0f,0f,1f)
+        try{
+            val names=IntArray(1);GL.glGenTextures(1,names,0);texture=names[0]
+            GL.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture)
+            GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_MIN_FILTER,GL.GL_LINEAR)
+            GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_MAG_FILTER,GL.GL_LINEAR)
+            GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_WRAP_S,GL.GL_CLAMP_TO_EDGE)
+            GL.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GL.GL_TEXTURE_WRAP_T,GL.GL_CLAMP_TO_EDGE)
+        }catch(e:Exception){tell(tr("AR描画を開始できません。通常カメラへ戻ってください"));return}
+        cameraProgram=runCatching{program("attribute vec2 p; attribute vec2 t; varying vec2 uv; void main(){gl_Position=vec4(p,0.,1.);uv=t;}",
+            "#extension GL_OES_EGL_image_external : require\nprecision mediump float; uniform samplerExternalOES image; varying vec2 uv; void main(){gl_FragColor=texture2D(image,uv);}")}.getOrElse{android.util.Log.e("BlowMagicAR","camera shader failed",it);0}
+        if(cameraProgram==0){tell(tr("AR描画を開始できません。通常カメラへ戻ってください"));return}
+        meshProgram=runCatching{program("attribute vec3 p; attribute vec3 c; uniform mat4 mvp; varying vec3 color; void main(){gl_Position=mvp*vec4(p,1.);color=c;}",
+            "precision mediump float; varying vec3 color; uniform float light; void main(){gl_FragColor=vec4(clamp(color*light,0.,1.),1.);}")}.getOrElse{android.util.Log.w("BlowMagicAR","mesh shader failed; creature hidden",it);0}
+        particleProgram=runCatching{program(PARTICLE_VERTEX,"""
 precision mediump float;
 varying vec4 color;
 varying vec3 fx;
@@ -391,9 +400,9 @@ void main(){
  alpha=clamp(alpha*color.a*(1.0-smoothstep(0.90,1.0,max(abs(p.x),abs(p.y)))),0.0,1.0);
  gl_FragColor=vec4(clamp(rgb,0.0,1.0),alpha);
 }
-""".trimIndent())
-        }catch(e:Exception){cameraProgram=0;meshProgram=0;particleProgram=0;tell(tr("AR描画を開始できません。通常カメラへ戻ってください"))}
+""".trimIndent())}.getOrElse{android.util.Log.w("BlowMagicAR","detailed AR particle shader failed; legacy sprite",it);particleShaderFallback()}
     }
+
     override fun onSurfaceChanged(gl:GL10?,w:Int,h:Int){width=max(1,w);height=max(1,h);GL.glViewport(0,0,width,height)}
     private fun camera(frame:Frame){
         if(frame.timestamp==0L)return
@@ -503,7 +512,9 @@ void main(){
         cameraWaitNanos=0L
         GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
         val s=session ?: return
-        if(!running || cameraProgram==0 || meshProgram==0){captureReady=false;return}
+        // No.023-K: the camera feed must survive a rejected creature shader; only the
+        // creature is hidden (the particle path has its own guard).
+        if(!running || cameraProgram==0){captureReady=false;return}
         try{
             s.setCameraTextureName(texture);s.setDisplayGeometry(rotation(),width,height)
             val cameraWaitStarted=android.os.SystemClock.elapsedRealtimeNanos()
@@ -542,7 +553,7 @@ void main(){
                 }
                 val candidates=hits(p.first,p.second)
                 val radius=min(width,height)*ARPlacementPolicy.neighborFraction
-                val nearby=listOf(Pair(p.first-radius,p.second),Pair(p.first+radius,p.second),Pair(p.first,p.second-radius),Pair(p.first,p.second+radius))
+                val nearby=ARPlacementPolicy.neighbors(p.first.toDouble(),p.second.toDouble(),radius.toDouble()).map{Pair(it.first.toFloat(),it.second.toFloat())}
                 val hit=candidates.firstOrNull{valid(it,true)} ?: candidates.firstOrNull{valid(it,false)}
                     ?:nearby.asSequence().flatMap{hits(it.first,it.second).asSequence()}.firstOrNull{valid(it,true)}
                 if(hit!=null){
@@ -569,6 +580,7 @@ void main(){
             val size=ARPlacementPolicy.scale(model,scale.toDouble()).toFloat();Matrix.scaleM(m,0,size,size,size)
             frame.camera.getViewMatrix(v,0);frame.camera.getProjectionMatrix(p,0,.05f,100f)
             Matrix.multiplyMM(vm,0,v,0,m,0);Matrix.multiplyMM(mvp,0,p,0,vm,0)
+            if(meshProgram==0){drawParticles(mvp,p,size);captureReady=frame.timestamp>0;return}
             GL.glEnable(GL.GL_DEPTH_TEST);GL.glDisable(GL.GL_CULL_FACE);GL.glUseProgram(meshProgram)
             GL.glUniformMatrix4fv(GL.glGetUniformLocation(meshProgram,"mvp"),1,false,mvp,0)
             val light=if(frame.lightEstimate.state==LightEstimate.State.VALID)frame.lightEstimate.pixelIntensity.coerceIn(.45f,1.4f) else 1f

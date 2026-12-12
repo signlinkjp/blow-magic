@@ -11,4 +11,11 @@ internal object ARPlacementPolicy {
         return (if(kind==1).75 else .45)*factor
     }
     fun expired(elapsed:Long)=elapsed>retryMillis
+    // No.023-K: one definition of the four adjacent probes, in a fixed order, so both platforms
+    // search the same places in the same sequence. Points outside the view are the caller's
+    // problem to drop (a hit test outside the viewport is undefined).
+    fun neighbors(x:Double,y:Double,radius:Double):List<Pair<Double,Double>> {
+        if(!x.isFinite() || !y.isFinite() || !radius.isFinite() || radius<=0) return emptyList()
+        return listOf(Pair(x-radius,y),Pair(x+radius,y),Pair(x,y-radius),Pair(x,y+radius))
+    }
 }

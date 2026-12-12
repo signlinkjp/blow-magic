@@ -1,0 +1,24 @@
+{
+  "source": "assets/icon/blow-magic-icon-source.jpg",
+  "source_size": [
+    1254,
+    1254
+  ],
+  "ios": {
+    "path": "ios/BlowMagic/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+    "size": [
+      1024,
+      1024
+    ],
+    "mode": "RGB"
+  },
+  "android_legacy": {
+    "mdpi": 48,
+    "hdpi": 72,
+    "xhdpi": 96,
+    "xxhdpi": 144,
+    "xxxhdpi": 192
+  },
+  "android_adaptive": "mipmap-anydpi-v26/ic_launcher.xml (foreground 72dp of 108dp, blurred full-bleed background)",
+  "store": "assets/icon/play-store-512.png"
+}
