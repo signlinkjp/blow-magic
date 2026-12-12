@@ -17,6 +17,7 @@ final class CreatureStageHandle: ObservableObject {
 
     func mouthPoint() -> CGPoint? { customView?.customMouth() ?? controller?.mouthPoint() }
     func feetPoint() -> CGPoint? { controller?.feetPoint() }
+    func customAnchor(at point:CGPoint)->[Double]? { customView?.customAnchor(at:point) }
     func snapshot(size: CGSize) -> UIImage? { customView?.customSnapshot() ?? controller?.snapshot(size: size) }
     func setPower(_ value: Float) { controller?.setPower(value) }
     func setEffect(_ index: Int) { controller?.setEffect(index) }
@@ -92,6 +93,13 @@ final class CreatureStageUIView: UIView {
         let p=sceneView.projectPoint(mesh.convertPosition(local,to:nil))
         guard p.x.isFinite,p.y.isFinite,p.z.isFinite,p.z>=0,p.z<=1,p.x>=0,p.y>=0,p.x<=Float(bounds.width),p.y<=Float(bounds.height) else{return nil}
         return CGPoint(x:CGFloat(p.x),y:CGFloat(p.y))
+    }
+    func customAnchor(at point:CGPoint)->[Double]? {
+        guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),
+              let hit=sceneView.hitTest(point,options:[.firstFoundOnly:true]).first(where:{$0.node === mesh}) else{return nil}
+        let p=hit.localCoordinates,(lo,hi)=mesh.boundingBox
+        func coord(_ v:Float,_ a:Float,_ b:Float)->Double{b-a>0.000001 ? Double(min(1,max(0,(v-a)/(b-a)))):0.5}
+        return [coord(p.x,lo.x,hi.x),coord(p.y,lo.y,hi.y),coord(p.z,lo.z,hi.z)]
     }
     func customSnapshot()->UIImage? {guard customScene != nil,bounds.width>0,bounds.height>0 else{return nil};return sceneView.snapshot()}
     func setKind(_ value: Int) {
