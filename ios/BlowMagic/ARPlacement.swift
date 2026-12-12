@@ -79,7 +79,7 @@ struct ARPlacementScreen: View {
                     Picker(tr("キャラクター"),selection:$kind){ Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented)
                     HStack { Toggle(tr("人物を狙う"),isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? tr("追跡中"):tr("顔をタップ")) : tr("自由方向")).font(.caption) }
                     if settings {
-                        HStack { Text(tr("サイズ")); Slider(value:$scale,in:0.5...2).accessibilityLabel(tr("サイズ")) }
+                        HStack { Text(tr("サイズ")); Slider(value:$scale,in:0.5...3).accessibilityLabel(tr("サイズ")) }
                         HStack { Text(tr("向き")); Slider(value:$yaw,in:-180...180).accessibilityLabel(tr("向き")).disabled(faceMode) }
                         HStack { Text(tr("感度")); Slider(value:$sensitivity,in:0.5...2).accessibilityLabel(tr("感度")) }
                     }
@@ -159,7 +159,7 @@ private struct WorldScene: UIViewRepresentable {
             c.running=true
             if c.content != nil {c.startTimer()}
         } else if !active && c.running {
-            view.session.pause(); c.running=false;c.stopTimer();c.suspend()
+            view.session.pause(); c.running=false;c.placementGeneration+=1;c.stopTimer();c.suspend()
         }
         if reset != c.lastReset { c.clear(); c.lastReset=reset }
     }
@@ -172,6 +172,7 @@ private struct WorldScene: UIViewRepresentable {
         weak var view:ARSCNView?
         var running=false
         var lastReset=0
+        var placementGeneration=0
         var anchor:ARAnchor?
         var content:SCNNode?
         var renderedKind=0
@@ -226,14 +227,14 @@ private struct WorldScene: UIViewRepresentable {
         }
         func setPlaced(_ value:Bool){if parent.placed != value {parent.placed=value}}
         func clear(){
+            placementGeneration+=1
             stopTimer()
             if let anchor=anchor {view?.session.remove(anchor:anchor)}
             suspend();content?.removeFromParentNode(); content=nil; anchor=nil; renderedKind=0;meshNode=nil
             message(tr("床にカメラを向け、ゆっくり動かしてタップ"))
         }
         @objc func place(_ gesture:UITapGestureRecognizer){
-            guard running, let view=view, let frame=view.session.currentFrame,
-                  case .normal=frame.camera.trackingState else {message(tr("空間を認識中です"));return}
+            guard running, let view=view else {return}
             let point=gesture.location(in:view)
             if parent.media.busy && !parent.faceMode {return}
             if parent.faceMode && content != nil {
@@ -243,18 +244,41 @@ private struct WorldScene: UIViewRepresentable {
                 if target.select(faces,x:Double(point.x/view.bounds.width),y:Double(point.y/view.bounds.height),now:now){message(tr("人物を選択しました")) }else{message(tr("顔の枠を1つタップしてください"))}
                 return
             }
-            // A newly detected horizontal plane can have a tiny polygon. Keep the
-            // precise hit first, then permit an extension of an *existing* plane.
-            let exact=view.raycastQuery(from:point,allowing:.existingPlaneGeometry,alignment:.horizontal)
-                .flatMap { view.session.raycast($0).first }
-            let extended=exact == nil ? view.raycastQuery(from:point,allowing:.existingPlaneInfinite,alignment:.horizontal)
-                .flatMap { view.session.raycast($0).first } : nil
-            guard let hit=exact ?? extended else {message(tr("床を認識できません。ゆっくりカメラを動かしてください"));return}
-            resetTarget();clear()
-            let next=ARAnchor(transform:hit.worldTransform)
-            anchor=next
-            view.session.add(anchor:next)
-            message(tr("配置しました。息を吹くか長押しで魔法を放てます"))
+            placementGeneration+=1
+            tryPlacement(point,token:placementGeneration,attempt:0)
+        }
+        // Keep a tap for up to 2 seconds while the plane map converges.
+        // An estimated plane is allowed only after exact/extended existing planes have failed.
+        private func tryPlacement(_ point:CGPoint,token:Int,attempt:Int){
+            guard running,token==placementGeneration,let view=view,!parent.media.busy,!parent.faceMode else{return}
+            if let frame=view.session.currentFrame,case .normal=frame.camera.trackingState {
+                let camera=frame.camera.transform.columns.3
+                func valid(_ hit:ARRaycastResult)->Bool {
+                    let t=hit.worldTransform.columns.3
+                    let distance=simd_length(SIMD3<Float>(t.x-camera.x,t.y-camera.y,t.z-camera.z))
+                    return distance.isFinite && (0.35...6.0).contains(distance) && camera.y-t.y>=0.18
+                }
+                func ray(_ p:CGPoint,_ mode:ARRaycastQuery.Target)->ARRaycastResult? {
+                    guard view.bounds.contains(p),let query=view.raycastQuery(from:p,allowing:mode,alignment:.horizontal) else{return nil}
+                    return view.session.raycast(query).first(where:valid)
+                }
+                let radius=min(view.bounds.width,view.bounds.height)*0.018
+                let nearby=[CGPoint(x:point.x-radius,y:point.y),CGPoint(x:point.x+radius,y:point.y),CGPoint(x:point.x,y:point.y-radius),CGPoint(x:point.x,y:point.y+radius)]
+                let exact=ray(point,.existingPlaneGeometry)
+                let extended=exact == nil ? ray(point,.existingPlaneInfinite):nil
+                let neighbor=(exact == nil && extended == nil) ? nearby.lazy.compactMap{ray($0,.existingPlaneGeometry)}.first:nil
+                let estimated=(attempt>=3 && exact == nil && extended == nil && neighbor == nil) ? ray(point,.estimatedPlane):nil
+                if let hit=exact ?? extended ?? neighbor ?? estimated {
+                    resetTarget();clear()
+                    let next=ARAnchor(transform:hit.worldTransform)
+                    anchor=next;view.session.add(anchor:next)
+                    message(tr("配置しました。息を吹くか長押しで魔法を放てます"))
+                    return
+                }
+            }
+            guard attempt<10 else{message(tr("床を認識できません。ゆっくりカメラを動かしてください"));return}
+            message(tr("空間を認識中です"))
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.2){[weak self] in self?.tryPlacement(point,token:token,attempt:attempt+1)}
         }
         func renderer(_ renderer:SCNSceneRenderer,didAdd node:SCNNode,for anchor:ARAnchor){
             DispatchQueue.main.async { [weak self, weak node] in
@@ -330,7 +354,7 @@ private struct WorldScene: UIViewRepresentable {
             }else{aimYaw=parent.yaw*Double.pi/180;ready=true}
             simulation.step(dt:dt,input:ready ? parent.input:0,kind:renderedKind,effect:parent.effect,bounds:bounds,tracking:true,aimYaw:aimYaw)
             parent.sound.update(mode:"ar",effect:parent.effect,kind:renderedKind,power:Float(simulation.power),touch:parent.touch,ready:ready)
-            let scale=Float(parent.scale)*0.45
+            let scale=Float(parent.scale)*(renderedKind == 1 ? 0.75 : 0.45)
             content.scale=SCNVector3(scale,scale,scale)
             content.eulerAngles.y=Float(aimYaw)
             meshNode?.geometry=Self.model(renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow,bounds:bounds).geometry
