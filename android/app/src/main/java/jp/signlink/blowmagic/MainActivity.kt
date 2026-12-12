@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
         stage=CreatureStageView(this).apply { visibility=View.GONE }
         root.addView(stage,FrameLayout.LayoutParams(-1,-1))
         particles=MagicView(this)
+        particles.gpuPreviewRequested = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 && intent.getBooleanExtra("gpu_magic",false)
         particles.stageMouth={ stage?.mouthPoint() }
         particles.stageShadow={ stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.feetPoint() }
         particles.onCastFrame={effect,kind,power->stage?.setEffect(effect);sfx.update(effect,kind,power,touch,visible && preview.previewStreamState.value==PreviewView.StreamState.STREAMING)}
@@ -277,6 +278,9 @@ private class MagicView(context:android.content.Context):View(context){
     private val powerManager=context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
     private var emissionCarry=0.0
     private val effectPath=Path()
+    var gpuPreviewRequested=false
+    private var gpuParticles:MagicGpuParticles?=null
+    private var gpuAttempted=false
     var effect=1; var power=0f
         set(value){val wake=field<=.025f && value>.025f;field=value;if(wake&&running)invalidate()}
     var autoTrack=true; var onManualOrigin:(()->Unit)?=null; var onFaceSelected:(()->Unit)?=null
@@ -323,7 +327,16 @@ private class MagicView(context:android.content.Context):View(context){
             repeat(budget.count){val flight=if(front)null else .34f; val vx=flight?.let{MagicMath.flightVelocity(sx,tx+rand(-12f,12f)*d,it)} ?: rand(-spread,spread)*power*d;val vy=flight?.let{MagicMath.flightVelocity(sy,ty+rand(-12f,12f)*d,it)} ?: -(speed+rand(0f,100f))*max(.35f,power)*d;val rr=if(effect==2)rand(7f,15f)*(.6f+power) else if(effect==1)rand(7f,19f)*(.7f+power) else rand(6f,17f)*(.65f+power)
                 val ttl=if(effect==2)rand(.48f,.78f) else if(effect==1)rand(1.1f,2.1f) else rand(.55f,1.15f)
                 items.add(Particle(effect,sx,sy,vx,vy,rr*d,0f,ttl,rand(0f,360f),flight,rand(0f,100f)))} }
+        if(advance && gpuPreviewRequested && c.isHardwareAccelerated && android.os.Build.VERSION.SDK_INT>=33 && !gpuAttempted){gpuAttempted=true;gpuParticles=MagicGpuParticles.create()}
         for(p in items){val f=p.age/p.ttl; val a=((1-f)*255).toInt().coerceIn(0,255); val x=p.x; val y=p.y; paint.shader=null; paint.style=Paint.Style.FILL; paint.alpha=255
+            if(advance && gpuPreviewRequested && c.isHardwareAccelerated && allowHighRate?.invoke()==true && android.os.Build.VERSION.SDK_INT>=33){
+                val gpu=gpuParticles
+                if(gpu!=null){
+                    val extent=max(2f,p.radius*(if(p.kind==2)1+f*1.6f else .7f+f*.7f)*1.55f)
+                    val ok=runCatching{gpu.draw(c,x,y,extent,p.kind,p.spin*(Math.PI/180).toFloat()+p.age*5,a/255f)}.isSuccess
+                    if(ok)continue else gpuParticles=null
+                }
+            }
             when(p.kind){
                 1->{ // 泡: 縁・ハイライト・揺れ・はじけ
                     val wob=sin(p.age*7+p.seed)*p.radius*.12f; val bob=sin(p.age*4.3f+p.seed*2)*p.radius*.08f; val bx=x+wob; val by=y+bob; val r=p.radius*(.75f+f*.65f)
