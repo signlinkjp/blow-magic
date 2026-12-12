@@ -89,7 +89,7 @@ class ARPlacementActivity : ComponentActivity() {
             (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)
         surface.setRenderer(renderer)
         surface.renderMode=GLSurfaceView.RENDERMODE_WHEN_DIRTY
-        surface.setOnTouchListener { _,e-> if(e.actionMasked==MotionEvent.ACTION_UP){renderer.tap.set(Pair(e.x,e.y));surface.performClick()};true }
+        surface.setOnTouchListener { _,e-> if(e.actionMasked==MotionEvent.ACTION_UP){if(!media.busy||renderer.faceMode)renderer.tap.set(Pair(e.x,e.y));surface.performClick()};true }
         root.addView(surface,FrameLayout.LayoutParams(-1,-1))
         faceOverlay=FaceOverlay(this);root.addView(faceOverlay,FrameLayout.LayoutParams(-1,-1))
         fun button(label:String,action:()->Unit)=Button(this).apply{text=label;isAllCaps=false;minHeight=(48*resources.displayMetrics.density).toInt();setSingleLine(false);setOnClickListener{action()}}
@@ -113,7 +113,7 @@ class ARPlacementActivity : ComponentActivity() {
                 override fun onStopTrackingTouch(s:SeekBar?){}
             })})
         }
-        slider(tr("サイズ"),150,50){renderer.scale=.5f+it/100f}
+        slider(tr("サイズ"),250,50){renderer.scale=.5f+it/100f}
         slider(tr("向き"),360,180){renderer.yaw=it-180f}
         slider(tr("感度"),150,((audio.sensitivity-.5f)*100).toInt()){audio.sensitivity=.5f+it/100f;MagicPreferences.saveSensitivity(this,audio.sensitivity)}
         val micRow=LinearLayout(this);micStatus=TextView(this).apply{text=tr("息検知 準備中");setTextColor(Color.WHITE)}
@@ -278,6 +278,9 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
     private var lastScale=1f;private var lastYaw=0f
     val tap=AtomicReference<Pair<Float,Float>?>(null)
     private var anchor:Anchor?=null
+    private var pendingFloor:Pair<Float,Float>?=null
+    private var pendingFloorUntil=0L
+    private var nextFloorProbe=0L
     private var width=1;private var height=1
     private var texture=0;private var cameraProgram=0;private var meshProgram=0;private var particleProgram=0
     private var modelKind=0;private var vertices:FloatBuffer?=null;private var count=0
@@ -467,9 +470,12 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
                 }
                 lastCameraTimestamp=frame.timestamp
             }
-            if(resetTargetRequested){resetTargetRequested=false;resetTarget()}
-            if(clearRequested){anchor?.detach();anchor=null;clearRequested=false;resetTarget();clearSimulation();tell(tr("床をタップして配置"))}
+            if(resetTargetRequested){resetTargetRequested=false;pendingFloor=null;tap.set(null);resetTarget()}
+            if(clearRequested){anchor?.detach();anchor=null;clearRequested=false;pendingFloor=null;tap.set(null);resetTarget();clearSimulation();tell(tr("床をタップして配置"))}
             val point=tap.getAndSet(null)
+            val placementNow=android.os.SystemClock.elapsedRealtime()
+            if(point!=null && (!faceMode||anchor==null)){pendingFloor=point;pendingFloorUntil=placementNow+2000;nextFloorProbe=0}
+            if(pendingFloor!=null && placementNow>pendingFloorUntil){pendingFloor=null;tell(tr("床を認識できません。ゆっくりカメラを動かしてください"))}
             if(frame.camera.trackingState!=TrackingState.TRACKING){if(target.selected!=null||faces.isNotEmpty())resetTarget();clearSimulation();tell(tr("空間を認識中です"));return}
             val faceNow=android.os.SystemClock.elapsedRealtime()/1000.0
             if(faceMode&&anchor!=null){
@@ -478,11 +484,25 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
                 if(faceNow-lastFaces>.5){faces=emptyList();target.clear()}
                 if(point!=null){simulation.cancelEmission();target.select(faces,point.first.toDouble()/width,point.second.toDouble()/height,faceNow)}
                 displayFaces=faces;displaySelected=target.selected
-            }else if(point!=null){
-                val candidates=frame.hitTest(point.first,point.second)
-                val hit=candidates.firstOrNull{val p=it.trackable;p is Plane && p.type==Plane.Type.HORIZONTAL_UPWARD_FACING && p.isPoseInPolygon(it.hitPose)}
-                    ?:candidates.firstOrNull{val p=it.trackable;p is Plane && p.type==Plane.Type.HORIZONTAL_UPWARD_FACING && p.isPoseInExtents(it.hitPose)}
-                if(hit!=null){anchor?.detach();anchor=hit.createAnchor();resetTarget();clearSimulation();tell(tr("配置しました。息を吹くか長押しで魔法を放てます"))}else tell(tr("床を認識できません。ゆっくりカメラを動かしてください"))
+            }else if(pendingFloor!=null && placementNow>=nextFloorProbe){
+                val p=pendingFloor!!;nextFloorProbe=placementNow+180
+                fun hits(x:Float,y:Float)=if(x in 0f..width.toFloat() && y in 0f..height.toFloat())frame.hitTest(x,y) else emptyList()
+                fun valid(hit:com.google.ar.core.HitResult,polygon:Boolean):Boolean{
+                    val plane=hit.trackable as? Plane ?: return false
+                    return plane.trackingState==TrackingState.TRACKING && plane.type==Plane.Type.HORIZONTAL_UPWARD_FACING &&
+                        hit.distance in .35f..6f && frame.camera.pose.ty()-hit.hitPose.ty()>=.18f &&
+                        (if(polygon)plane.isPoseInPolygon(hit.hitPose) else plane.isPoseInExtents(hit.hitPose))
+                }
+                val candidates=hits(p.first,p.second)
+                val radius=min(width,height)*.018f
+                val nearby=listOf(Pair(p.first-radius,p.second),Pair(p.first+radius,p.second),Pair(p.first,p.second-radius),Pair(p.first,p.second+radius))
+                val hit=candidates.firstOrNull{valid(it,true)} ?: candidates.firstOrNull{valid(it,false)}
+                    ?:nearby.asSequence().flatMap{hits(it.first,it.second).asSequence()}.firstOrNull{valid(it,true)}
+                if(hit!=null){
+                    val next=hit.createAnchor()
+                    anchor?.detach();anchor=next;pendingFloor=null;resetTarget();clearSimulation()
+                    tell(tr("配置しました。息を吹くか長押しで魔法を放てます"))
+                }else tell(tr("空間を認識中です"))
             }
             val a=anchor ?: run{clearSimulation();return}
             if(a.trackingState!=TrackingState.TRACKING){resetTarget();clearSimulation();return}
@@ -499,7 +519,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
             val b=vertices ?: run{captureReady=false;return};if(count==0){captureReady=false;return}
             val m=modelMatrix;val v=viewMatrix;val p=projectionMatrix;val vm=viewModelMatrix;val mvp=mvpMatrix
             a.pose.toMatrix(m,0);Matrix.rotateM(m,0,(aimYaw*180/PI).toFloat(),0f,1f,0f)
-            val size=.45f*scale;Matrix.scaleM(m,0,size,size,size)
+            val size=(if(model==1).75f else .45f)*scale;Matrix.scaleM(m,0,size,size,size)
             frame.camera.getViewMatrix(v,0);frame.camera.getProjectionMatrix(p,0,.05f,100f)
             Matrix.multiplyMM(vm,0,v,0,m,0);Matrix.multiplyMM(mvp,0,p,0,vm,0)
             GL.glEnable(GL.GL_DEPTH_TEST);GL.glDisable(GL.GL_CULL_FACE);GL.glUseProgram(meshProgram)
