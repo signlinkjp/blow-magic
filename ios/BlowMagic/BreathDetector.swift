@@ -37,6 +37,15 @@ enum MagicMath {
         guard power.isFinite, power > 0.025 else { return 0 }
         return min(max(0,160-live),max(1,Int(min(1,power)*4)))
     }
+    // Fractional emission budget: independent of 30/60 Hz, bounded after pauses.
+    static func timedSpawn(power: Float, live: Int, dt: Double, carry: inout Double) -> Int {
+        guard power.isFinite, power > 0.025, dt.isFinite else { carry = 0; return 0 }
+        let base = Double(max(1,Int(min(1,power)*4)))
+        let total = min(8,max(0,carry)) + base * 30 * min(0.05,max(0,dt))
+        let whole = Int(total)
+        carry = total - Double(whole)
+        return min(max(0,160-live),min(6,whole))
+    }
     static func aspectFill(x: Double, y: Double, iw: Double, ih: Double, w: Double, h: Double) -> (Double, Double)? {
         guard iw > 0, ih > 0, w > 0, h > 0 else { return nil }
         let scale=max(w/iw,h/ih), dw=iw*scale, dh=ih*scale
