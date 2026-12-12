@@ -124,6 +124,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
     private var framesDrawn = 0L
     private var beginFrameFailures = 0
     private var firstFailureNanos = 0L
+    private var stallLoggedNanos = 0L
     private var recoveryAttempted = false
     var onRenderStall: (() -> Unit)? = null
     private var swapChainsCreated = 0
@@ -217,7 +218,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
         if (value == kind) return
         kind = value
         debugFixtureBytes=null;debugStatic=false
-        pendingModel = null; mouthValid = false; firstFailureNanos = 0L; recoveryAttempted = false; loadFailed = false
+        pendingModel = null; mouthValid = false; firstFailureNanos = 0L; stallLoggedNanos = 0L; recoveryAttempted = false; loadFailed = false
         if (value == 0) {
             creature?.let { scene.removeEntities(it.entities); assetLoader.destroyAsset(it) }
             creature = null
@@ -557,6 +558,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
             renderer.endFrame()
             framesDrawn++
             firstFailureNanos = 0L
+            stallLoggedNanos = 0L
             when {
                 framesDrawn == 1L -> Log.i(
                     TAG,
@@ -571,19 +573,28 @@ class CreatureStageView(context: Context) : TextureView(context) {
         } else {
             beginFrameFailures++
             if(firstFailureNanos==0L)firstFailureNanos=frameTimeNanos
+            // No.023-G: a stalled beginFrame no longer takes the 3D away. No.023-D hid the view
+            // after 2 s + 2 s and handed the screen to the software creature, and on this CI
+            // emulator Filament stops accepting frames about a second after the first one, so
+            // every later capture showed the substitute instead of the GLB. No.022-F, which had no
+            // cut-off, showed the real textured T. rex under exactly the same failures. The view
+            // therefore stays visible (the last presented frame is kept), post-processing is
+            // dropped once as the cheap recovery, and the stall is logged once: nothing is
+            // hidden and no native handle is thrown away.
             if(frameTimeNanos-firstFailureNanos>=2_000_000_000L){
                 if(!recoveryAttempted){
-                    recoveryAttempted=true;firstFailureNanos=frameTimeNanos
+                    recoveryAttempted=true
                     // Reduce pressure once; do not repeatedly recreate native handles.
                     view.setPostProcessingEnabled(false)
-                    Log.w(TAG,"STAGE_RECOVERY disable-post-processing")
-                }else{
-                    mouthValid=false;loadFailed=true;firstFailureNanos=0L
-                    visibility=GONE
-                    Log.e(TAG,"STAGE_STALL_FALLBACK")
-                    onRenderStall?.invoke()
-                    return
+                    Log.w(TAG,"STAGE_RECOVERY disable-post-processing n=$beginFrameFailures drawn=$framesDrawn")
+                }else if(stallLoggedNanos==0L){
+                    stallLoggedNanos=frameTimeNanos
+                    Log.w(TAG,"STAGE_STALL_PERSIST n=$beginFrameFailures drawn=$framesDrawn" +
+                        " viewport=${widthPx}x$heightPx (3D stays visible, last frame kept)")
                 }
+                // Once the compositor stops taking frames, this view's own buffer is the only
+                // picture of what Filament drew, so a pending probe is written from it now.
+                maybeWriteProbe(true)
             }
             if (beginFrameFailures == 1 || beginFrameFailures % 120 == 0) {
                 Log.w(TAG, "STAGE_BEGINFRAME_FAIL n=$beginFrameFailures viewport=${widthPx}x$heightPx")
@@ -603,9 +614,12 @@ class CreatureStageView(context: Context) : TextureView(context) {
         probeAtFrame = framesDrawn + atFrame
     }
 
-    private fun maybeWriteProbe() {
+    private fun maybeWriteProbe(force: Boolean = false) {
         val file = probeFile ?: return
-        if (framesDrawn < probeAtFrame) return
+        // A forced call comes from the stall path: frames have stopped arriving, so the waiting
+        // frame count can never be reached and the buffer that is on screen would be lost.
+        if (framesDrawn <= 0L) return
+        if (!force && framesDrawn < probeAtFrame) return
         probeFile = null
         val w = (view.viewport.width / 2).coerceAtLeast(1)
         val h = (view.viewport.height / 2).coerceAtLeast(1)

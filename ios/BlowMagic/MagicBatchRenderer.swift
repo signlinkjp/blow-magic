@@ -56,7 +56,9 @@ final class MagicBatchRenderer {
             }
             guard let buffer=instanceBuffer else{enc.endEncoding();return nil}
             instances.withUnsafeBytes { raw in
-                if let ptr=raw.baseAddress,let dst=buffer.contents() { memcpy(dst,ptr,needed) }
+                // No.023-G: MTLBuffer.contents() is a non-Optional UnsafeMutableRawPointer, so it
+                // cannot be bound with `if let`. That one line stopped the iOS CI build (exit 65).
+                if let ptr=raw.baseAddress { memcpy(buffer.contents(),ptr,needed) }
             }
             enc.setVertexBuffer(buffer,offset:0,index:0)
             enc.drawPrimitives(type:.triangleStrip,vertexStart:0,vertexCount:4,instanceCount:instances.count)

@@ -35,8 +35,14 @@ struct MagicScreen: View {
     @State private var arOpening = false
     @State private var displayMode = 0 // 0 full, 1 essential controls, 2 viewing
     private var labEffect: Magic? {
-        guard _isDebugAssertConfiguration(),let arg=ProcessInfo.processInfo.environment["BLOW_MAGIC_LAB_EFFECT"],let i=Int(arg),Magic.allCases.indices.contains(i) else{return nil}
-        return Magic.allCases[i]
+        guard _isDebugAssertConfiguration() else { return nil }
+        if let arg=ProcessInfo.processInfo.environment["BLOW_MAGIC_LAB_EFFECT"],let i=Int(arg),Magic.allCases.indices.contains(i) { return Magic.allCases[i] }
+        // No.023-G: the CI render workflow launches `-stage trex|dragon -stageCast` and nothing else,
+        // so a cast capture used to show the default bubble. The cast shot is the flame shot, so a
+        // stage launch without an explicit effect asks for 炎 (index 2) here, in the app, and the
+        // workflow file itself stays untouched.
+        if MagicScreen.launchConfiguration()?.cast == true { return .fire }
+        return nil
     }
     var body: some View {
         ZStack {

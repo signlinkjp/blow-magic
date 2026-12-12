@@ -128,13 +128,13 @@ dump_app_log() {
 
 # The app writes what the 3D view itself drew into files/probe (debug build, so run-as reads it).
 pull_probe() {
-  local name=$1
-  timeout 60 adb exec-out run-as "$PACKAGE" cat "files/probe/$name" > "$OUT/app-probe-$name" 2>/dev/null || true
-  if [ "$(head -c 1 "$OUT/app-probe-$name" 2>/dev/null | od -An -tx1 | tr -d ' \n')" != "89" ]; then
-    rm -f "$OUT/app-probe-$name"
-    say "no app probe $name"
+  local name=$1 prefix=${2:-}
+  timeout 60 adb exec-out run-as "$PACKAGE" cat "files/probe/$name" > "$OUT/app-probe-$prefix$name" 2>/dev/null || true
+  if [ "$(head -c 1 "$OUT/app-probe-$prefix$name" 2>/dev/null | od -An -tx1 | tr -d ' \n')" != "89" ]; then
+    rm -f "$OUT/app-probe-$prefix$name"
+    say "no app probe $prefix$name"
   else
-    say "app probe $name $(wc -c < "$OUT/app-probe-$name") bytes"
+    say "app probe $prefix$name $(wc -c < "$OUT/app-probe-$prefix$name") bytes"
   fi
 }
 
@@ -225,23 +225,29 @@ dump_app_log trex
 dump_log trex
 
 # 2) a cast: jaw open, magic leaving the 3D mouth
+#    No.023-G: the cast shot is the flame shot. `magic_lab_effect 2` is the debug-only effect
+#    switch the app already reads (0..5, 2 = 炎), and `stageprobe` asks for the view's own bitmap
+#    so the real GLB still leaves evidence even when the emulator's compositor stops taking
+#    frames. Both are read only by a debuggable build; the workflow file is unchanged.
 adbs shell am force-stop "$PACKAGE" || true
-launch --ez fromHome true --es stage trex --ez stagecast true || say "trex cast launch failed"
+launch --ez fromHome true --es stage trex --ez stagecast true --ei magic_lab_effect 2 --ez stageprobe true || say "trex cast launch failed"
 sleep 8
 capture 02-stage-trex-cast.png
 sleep 4
 capture 02b-stage-trex-cast.png
+for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_probe "$probe" cast-; done
 dump_app_log trex-cast
 dump_log trex-cast
 
 # 3) the other creature
 adbs shell am force-stop "$PACKAGE" || true
 launcher_down
-launch --ez fromHome true --es stage dragon --ez stagecast true || say "dragon launch failed"
+launch --ez fromHome true --es stage dragon --ez stagecast true --ei magic_lab_effect 2 --ez stageprobe true || say "dragon launch failed"
 sleep 10
 capture 03-stage-dragon-cast.png
 sleep 6
 capture 03b-stage-dragon-cast.png
+for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_probe "$probe" dragon-; done
 dump_app_log dragon
 dump_log dragon
 
