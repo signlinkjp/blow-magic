@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private var totalStage = 0
     /** Creature chosen by the launch intent (`-es stage trex|dragon`); 0 = let the UI decide. */
     private var stageIntent = 0
+    private var labEffect:Int?=null
     private lateinit var particles: MagicView
     private lateinit var status: TextView
     private lateinit var cameraStatus: TextView
@@ -78,7 +79,10 @@ class MainActivity : ComponentActivity() {
         stage=CreatureStageView(this).apply { visibility=View.GONE }
         root.addView(stage,FrameLayout.LayoutParams(-1,-1))
         particles=MagicView(this)
-        particles.gpuPreviewRequested = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 && intent.getBooleanExtra("gpu_magic",false)
+        val debugBuild=(applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0
+        particles.gpuPreviewRequested = debugBuild && intent.getBooleanExtra("gpu_magic",false)
+        labEffect=if(debugBuild)intent.getIntExtra("magic_lab_effect",-1).takeIf{it in 0..5}else null
+        labEffect?.let{particles.effect=it;particles.setFront(true)}
         stage?.onRenderStall={ if(stageKind!=0){ particles.setCreature(stageKind); Log.w("CreatureStage","STAGE_FALLBACK render-stall kind=$stageKind") } }
         particles.stageMouth={ stage?.mouthPoint() }
         particles.stageShadow={ stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.feetPoint() }
@@ -166,11 +170,12 @@ class MainActivity : ComponentActivity() {
             i
         }
         setContentView(root)
+        if(labEffect!=null){top.visibility=View.GONE;controls.visibility=View.GONE;quick.visibility=View.GONE;modeButton.visibility=View.GONE}
         intent.getStringExtra("stage")?.let { want-> if(stageAssetsAvailable()){ totalStage=if(want=="trex")2 else 1; stageIntent=totalStage; modelToggle.isChecked=true; modelChoice.visibility=View.VISIBLE; if(modelChoice.adapter.count>totalStage-1)modelChoice.setSelection(totalStage-1,false); setStageCreature(totalStage); if(intent.getBooleanExtra("stagecast",false)){ touch=true; refreshPower() } ; if(intent.getStringExtra("stageprobe")!=null) scheduleProbes() } }
         val missing=(if(micEnabled&&!intent.getBooleanExtra("fromHome",false))listOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO)else listOf(Manifest.permission.CAMERA)).filterNot(::allowed)
         if(missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
     }
-    override fun onStart(){ super.onStart(); micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this);micSwitch.isChecked=micEnabled;sensitivitySlider.progress=((sensitivity-.5f)*100).roundToInt();visible=true;sfx.start(micEnabled); media.resume(); particles.resume(); stage?.resume(); startCamera(); startMic() }
+    override fun onStart(){ super.onStart(); micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this);micSwitch.isChecked=micEnabled;sensitivitySlider.progress=((sensitivity-.5f)*100).roundToInt();visible=true;sfx.start(micEnabled); media.resume(); particles.resume(); stage?.resume(); startCamera(); startMic(); refreshPower() }
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus&&::particles.isInitialized){touch=false;micPower=0f;refreshPower();sfx.cancelCast()}}
     override fun onStop(){ media.pause();sfx.pause(); visible=false; touch=false; stopMic(); particles.pause(); cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); clearAim(); stage?.pause(); super.onStop() }
     override fun onDestroy(){ media.close();sfx.release();stage?.release();stage=null; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); if(faceDetectorInitialized) faceDetector.close(); super.onDestroy() }
@@ -215,7 +220,7 @@ class MainActivity : ComponentActivity() {
             preview.controller=ctrl; ctrl.bindToLifecycle(this); cameraStatus.text=""
         } catch(e:Exception){ cameraStatus.text=tr("カメラ利用不可"); controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); clearAim() }
     }
-    private fun refreshPower(){ val p=max(if(touch)0.75f else 0f,if(sfx.blocksMic())0f else micPower); particles.power=p; stage?.setPower(p); meter.progress=(p*100).toInt() }
+    private fun refreshPower(){ val p=if(labEffect!=null && visible) .8f else max(if(touch)0.75f else 0f,if(sfx.blocksMic())0f else micPower); particles.power=p; stage?.setPower(p); meter.progress=(p*100).toInt() }
     /** The real 3D stage replaces the software creature; the software one stays as a fallback. */
     private fun setStageCreature(kind:Int){
         val view=stage
