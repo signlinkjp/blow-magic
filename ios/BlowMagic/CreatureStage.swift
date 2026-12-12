@@ -18,6 +18,7 @@ final class CreatureStageHandle: ObservableObject {
     func feetPoint() -> CGPoint? { controller?.feetPoint() }
     func snapshot(size: CGSize) -> UIImage? { controller?.snapshot(size: size) }
     func setPower(_ value: Float) { controller?.setPower(value) }
+    func setEffect(_ index: Int) { controller?.setEffect(index) }
     func setAim(_ point: CGPoint?, in size: CGSize) { controller?.setAim(point, in: size) }
     func clear() { controller?.clear() }
 }
@@ -141,6 +142,14 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     private var lastTime: TimeInterval = 0
     private var state = CreatureStageCore.State()
     private var rawPower: Double = 0
+    private var effectIndex = 1
+    private let magicLight = SCNNode()
+    private var magicIntensity: Double = 0
+    private static let magicColors: [UIColor] = [
+        UIColor(red:0.72,green:0.92,blue:1,alpha:1), UIColor(red:0.65,green:0.9,blue:1,alpha:1),
+        UIColor(red:1,green:0.43,blue:0.09,alpha:1), UIColor(red:0.35,green:0.75,blue:1,alpha:1),
+        UIColor(red:0.24,green:0.65,blue:1,alpha:1), UIColor(red:1,green:0.48,blue:0.7,alpha:1)
+    ]
     private var aimScreen: CGPoint?
     private var mouthWorld = Vec3()
     private let lock = NSLock()
@@ -162,18 +171,19 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     }
 
     func stop() {
-        rawPower = 0
+        setPower(0)
         aimScreen = nil
         sceneView.delegate = nil
     }
 
     func clear() {
-        rawPower = 0
+        setPower(0)
         aimScreen = nil
         state = CreatureStageCore.State()
     }
 
-    func setPower(_ value: Float) { rawPower = Double(min(1, max(0, value))) }
+    func setPower(_ value: Float) { lock.lock(); rawPower = value.isFinite ? Double(min(1, max(0, value))) : 0; lock.unlock() }
+    func setEffect(_ index: Int) { lock.lock(); effectIndex = min(5,max(0,index)); lock.unlock() }
 
     func setAim(_ point: CGPoint?, in size: CGSize) {
         stageSize = size
@@ -412,6 +422,10 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         ambientLight.intensity = 180
         ambient.light = ambientLight
         scene.rootNode.addChildNode(ambient)
+        let lamp = SCNLight(); lamp.type = .omni; lamp.intensity = 0
+        lamp.attenuationStartDistance = 0.05; lamp.attenuationEndDistance = 1.8
+        lamp.castsShadow = false; magicLight.light = lamp
+        scene.rootNode.addChildNode(magicLight)
     }
 
     /// A soft contact shadow so the creature sits on the real floor without a visible plane.
@@ -467,7 +481,8 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let anchor = CreatureStageCore.project(anchorWorld, vp, width: width, height: height)
 
         let aim = aimScreen
-        var input = CreatureStageCore.Input(rawPower: rawPower, seconds: seconds, dt: dt)
+        lock.lock(); let breath = rawPower; let activeEffect = effectIndex; lock.unlock()
+        var input = CreatureStageCore.Input(rawPower: breath, seconds: seconds, dt: dt)
         input.width = width
         input.height = height
         input.anchorX = anchor.x
@@ -494,6 +509,15 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
             node.simdTransform = CreatureStageLighting.simd(pose.localMatrices[index])
         }
 
+        // A bounded, smoothly decaying light illuminates the actual model materials.
+        let targetIntensity = 650 * state.power * state.power
+        let blend = 1 - exp(-min(0.05,max(0,dt))*10)
+        magicIntensity += (targetIntensity-magicIntensity)*blend
+        if magicIntensity < 0.5 { magicIntensity = 0 }
+        magicLight.light?.intensity = CGFloat(magicIntensity)
+        magicLight.light?.color = Self.magicColors[activeEffect]
+        let socket = pose.mouthWorld
+        magicLight.position = SCNVector3(Float(socket.x),Float(socket.y)+0.06,Float(socket.z)+0.12)
         lock.lock()
         mouthWorld = pose.mouthWorld
         lock.unlock()
