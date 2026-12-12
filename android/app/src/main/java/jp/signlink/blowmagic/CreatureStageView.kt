@@ -64,6 +64,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
     private val assetLoader = AssetLoader(engine, materialProvider, EntityManager.get())
     private val resourceLoader = ResourceLoader(engine)
     private var indirectLight: IndirectLight? = null
+    private val stageLightEntities = mutableListOf<Int>()
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var swapChain: SwapChain? = null
     private val transforms get() = engine.transformManager
@@ -268,6 +269,12 @@ class CreatureStageView(context: Context) : TextureView(context) {
         engine.flushAndWait()
         engine.destroyRenderer(renderer)
         engine.destroyView(view)
+        scene.removeEntities(stageLightEntities.toIntArray())
+        stageLightEntities.forEach { entity ->
+            engine.lightManager.destroy(entity)
+            engine.entityManager.destroy(entity)
+        }
+        stageLightEntities.clear()
         engine.destroyScene(scene)
         engine.destroyCameraComponent(cameraEntity)
         engine.entityManager.destroy(cameraEntity)
@@ -311,6 +318,8 @@ class CreatureStageView(context: Context) : TextureView(context) {
             .direction(-0.38f, -0.82f, -0.42f)
             .castShadows(false)
             .build(engine, key)
+        scene.addEntities(intArrayOf(key))
+        stageLightEntities.add(key)
         val rim = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(0.55f, 0.70f, 1.0f)
@@ -318,6 +327,8 @@ class CreatureStageView(context: Context) : TextureView(context) {
             .direction(0.55f, -0.25f, 0.75f)
             .castShadows(false)
             .build(engine, rim)
+        scene.addEntities(intArrayOf(rim))
+        stageLightEntities.add(rim)
     }
 
     private fun addAmbient() {
