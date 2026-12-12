@@ -178,7 +178,8 @@ if(kind<0.5){
  float taper=1.0-smoothstep(0.55,1.0,abs(p.x));
  float haze=exp(-1.5*p.x*p.x)*exp(-3.2*p.y*p.y)*0.10;
  float fil=pow(max(0.0,sin(p.x*24.0+p.y*11.0+phase*3.0)),10.0)*exp(-2.4*p.y*p.y)*0.30;
- alpha=(s1*0.72+s2*0.42+s3*0.30+haze+fil*0.55)*taper;
+ float flutter=0.78+0.22*sin(p.x*9.0-phase*2.0);
+ alpha=(s1*0.72+s2*0.42+s3*0.30+haze+fil*0.55)*taper*flutter;
  rgb=mix(vec3(0.45,0.85,1.0),vec3(0.92,0.99,1.0),clamp(s1*0.95+s3*0.5,0.0,1.0));
 }else if(kind<1.5){
  // BUBBLE: thin film, iridescent rim, twin highlights, faint transmission of the camera.
@@ -191,7 +192,9 @@ if(kind<0.5){
  vec3 film=0.5+0.5*cos(vec3(0.0,2.1,4.2)+angle*2.0+phase*0.6+r*5.0);
  rgb=mix(film,vec3(1.0),clamp(hi*3.0+hi2*1.6+arc*0.9,0.0,1.0));
  rgb=mix(rgb,vec3(0.78,0.94,1.0),body*0.22);
- alpha=rim*0.78+fres*0.55+body*0.06+hi+hi2*0.62+arc*0.36;
+ float burst=smoothstep(0.82,0.96,age);
+ float pop=exp(-230.0*pow(abs(r-(0.82+0.14*burst)),2.0))*burst;
+ alpha=(rim*0.78+fres*0.55+body*0.06+hi+hi2*0.62+arc*0.36)*(1.0-burst*0.8)+pop*0.65;
 }else if(kind<2.5){
  // FIRE: a tapered turbulent flame body with a hot base and a torn tip.
  // NOTE: p.y points DOWN (screen space in all three dialects), so up=1 is the tip.
@@ -205,9 +208,14 @@ if(kind<0.5){
  float tear=smoothstep(0.08,0.60,0.86*n1+0.30*(1.0-abs(dx))+0.10*n2);
  float tipTop=0.58+0.36*(n1-0.5);
  float tip=1.0-smoothstep(tipTop-0.10,tipTop+0.16,up);
- float density=body*tear*tip*smoothstep(-0.03,0.09,up);
+ // Two offset noise samples approximate layered optical depth, not true volume raymarching.
+ float back=mnoise(vec2(dx*2.1+0.62,up*4.2-phase*2.1));
+ float frontLayer=body*tear*tip*smoothstep(-0.03,0.09,up);
+ float backLayer=body*tip*smoothstep(0.15,0.72,back)*smoothstep(0.02,0.14,up)*0.50;
+ float density=1.0-(1.0-frontLayer)*(1.0-backLayer);
  float heat=clamp(density*(1.15-0.80*up)*(0.50+0.80*n2),0.0,1.0);
  float soot=density*smoothstep(0.40,0.86,up)*0.60;
+ float smoke=exp(-3.5*pow(abs(dx),2.0))*smoothstep(0.48,0.72,up)*(1.0-smoothstep(0.83,0.99,up))*back*age*0.22;
  vec3 cSmoke=vec3(0.20,0.18,0.18);
  vec3 cSoot=vec3(0.46,0.08,0.02);
  vec3 cOrange=vec3(1.0,0.36,0.05);
@@ -220,7 +228,8 @@ if(kind<0.5){
  rgb=mix(rgb,vec3(0.30,0.20,0.14),soot*0.32);
  float ember=pow(max(0.0,mnoise(vec2(p.x*7.0,p.y*7.0-phase*9.0))),16.0)*(1.0-smoothstep(0.0,0.72,up))*1.7;
  rgb=mix(rgb,vec3(1.0,0.88,0.52),clamp(ember,0.0,1.0));
- alpha=clamp(density*0.66+ember*0.34+soot*0.10,0.0,1.0);
+ rgb=mix(rgb,cSmoke,clamp(smoke*1.8,0.0,0.5));
+ alpha=clamp(density*0.72+ember*0.34+soot*0.10+smoke,0.0,1.0);
 }else if(kind<3.5){
  // ICE: faceted hex crystal, bright six-ray core, branch sparkle, deep blue body.
  float sector=angle-1.0471976*floor(angle/1.0471976+0.5);
@@ -233,7 +242,8 @@ if(kind<0.5){
  float frost=exp(-9.0*r*r)*0.10;
  float spark=exp(-70.0*abs(r-0.80))*pow(abs(cos(angle*3.0)),90.0)*(0.55+0.45*sin(phase*2.0));
  float facetBody=1.0-smoothstep(0.34,0.56,length(vec2(hp.x*1.0,hp.y*1.12)));
- float shade=clamp(ray*0.95+facet*0.45+hex*((1.0-r)*1.1)+spark,0.0,1.0);
+ float glint=exp(-100.0*abs(r-0.45))*pow(max(0.0,cos(angle*6.0-phase)),20.0);
+ float shade=clamp(ray*0.95+facet*0.45+hex*((1.0-r)*1.1)+spark+glint*0.45,0.0,1.0);
  rgb=mix(vec3(0.05,0.38,0.88),vec3(0.92,1.0,1.0),shade);
  rgb=mix(rgb,vec3(0.72,0.95,1.0),hex*0.25*(1.0-r));
  float edge=1.0-smoothstep(0.86,0.97,r);
@@ -250,7 +260,9 @@ if(kind<0.5){
  alpha=body*0.55+rim*0.65+hi*1.05;
  float tail=exp(-80.0*pow(abs(p.x),2.0))*smoothstep(0.45,1.0,p.y)*0.34;
  rgb=mix(rgb,vec3(0.88,1.0,1.0),clamp(tail*2.0,0.0,1.0));
- alpha+=tail;
+ float glint=exp(-60.0*length(p-vec2(0.12,-0.24)));
+ rgb=mix(rgb,vec3(0.96,1.0,1.0),clamp(glint*2.0,0.0,1.0));
+ alpha+=tail+glint*0.40;
 }else{
  // PETALS: veined, curled petal; brighter face, darker curled edge, soft silhouette.
  float ca=cos(phase), sa=sin(phase);
@@ -263,7 +275,8 @@ if(kind<0.5){
  float curl=smoothstep(0.62,1.0,abs(q.x)/max(w,0.05));
  rgb=mix(vec3(1.0,0.30,0.55),vec3(1.0,0.94,0.97),clamp(shade+vein*0.36,0.0,1.0));
  rgb=mix(rgb,vec3(0.66,0.08,0.28),curl*0.55);
- rgb=mix(rgb,vec3(1.0,0.72,0.82),vein*0.18);
+ float sideVein=exp(-45.0*abs(abs(q.x)-0.17*(1.0-abs(q.y))))*body;
+ rgb=mix(rgb,vec3(1.0,0.72,0.82),clamp(vein*0.18+sideVein*0.16,0.0,0.5));
  alpha=body*0.94;
 }
 alpha=clamp(alpha*opacity*(1.0-smoothstep(0.92,1.0,max(abs(p.x),abs(p.y)))),0.0,1.0);
