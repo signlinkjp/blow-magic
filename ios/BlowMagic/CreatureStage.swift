@@ -13,10 +13,11 @@ import simd
 final class CreatureStageHandle: ObservableObject {
     fileprivate weak var controller: CreatureStageController?
     @Published var ready = false
+    fileprivate weak var customView:CreatureStageUIView?
 
-    func mouthPoint() -> CGPoint? { controller?.mouthPoint() }
+    func mouthPoint() -> CGPoint? { customView?.customMouth() ?? controller?.mouthPoint() }
     func feetPoint() -> CGPoint? { controller?.feetPoint() }
-    func snapshot(size: CGSize) -> UIImage? { controller?.snapshot(size: size) }
+    func snapshot(size: CGSize) -> UIImage? { customView?.customSnapshot() ?? controller?.snapshot(size: size) }
     func setPower(_ value: Float) { controller?.setPower(value) }
     func setEffect(_ index: Int) { controller?.setEffect(index) }
     func setAim(_ point: CGPoint?, in size: CGSize) { controller?.setAim(point, in: size) }
@@ -26,15 +27,17 @@ final class CreatureStageHandle: ObservableObject {
 struct CreatureStageView: UIViewRepresentable {
     let handle: CreatureStageHandle
     let kind: Int
+    var customScene:SCNScene?=nil
+    var customAnchor:[Double]=[0.5,0.65,0.5]
 
     func makeUIView(context: Context) -> CreatureStageUIView {
         let view = CreatureStageUIView(handle: handle)
-        view.setKind(kind)
+        view.configure(kind:kind,custom:customScene,anchor:customAnchor)
         return view
     }
 
     func updateUIView(_ view: CreatureStageUIView, context: Context) {
-        view.setKind(kind)
+        view.configure(kind:kind,custom:customScene,anchor:customAnchor)
     }
 }
 
@@ -43,6 +46,8 @@ final class CreatureStageUIView: UIView {
     private let handle: CreatureStageHandle
     private var controller: CreatureStageController?
     private var kind = 0
+    private var customScene:SCNScene?
+    private var anchor=[0.5,0.65,0.5]
 
     init(handle: CreatureStageHandle) {
         self.handle = handle
@@ -63,6 +68,32 @@ final class CreatureStageUIView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    func configure(kind:Int,custom:SCNScene?,anchor:[Double]){
+        self.anchor=anchor
+        if let custom {
+            if customScene !== custom {
+                controller?.stop();controller=nil;handle.controller=nil
+                sceneView.delegate=nil;self.kind=0;customScene=custom
+                custom.background.contents=UIColor.clear
+                sceneView.scene=custom
+                sceneView.pointOfView=custom.rootNode.childNodes.first(where:{$0.camera != nil})
+                handle.customView=self
+            }
+        }else{
+            if customScene != nil {customScene=nil;handle.customView=nil;sceneView.scene=nil}
+            setKind(kind)
+        }
+    }
+    func customMouth()->CGPoint? {
+        guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),
+              anchor.count==3,anchor.allSatisfy({$0.isFinite && (0...1).contains($0)}),bounds.width>0,bounds.height>0 else{return nil}
+        let (lo,hi)=mesh.boundingBox
+        let local=SCNVector3(lo.x+(hi.x-lo.x)*Float(anchor[0]),lo.y+(hi.y-lo.y)*Float(anchor[1]),lo.z+(hi.z-lo.z)*Float(anchor[2]))
+        let p=sceneView.projectPoint(mesh.convertPosition(local,to:nil))
+        guard p.x.isFinite,p.y.isFinite,p.z.isFinite,p.z>=0,p.z<=1,p.x>=0,p.y>=0,p.x<=Float(bounds.width),p.y<=Float(bounds.height) else{return nil}
+        return CGPoint(x:CGFloat(p.x),y:CGFloat(p.y))
+    }
+    func customSnapshot()->UIImage? {guard customScene != nil,bounds.width>0,bounds.height>0 else{return nil};return sceneView.snapshot()}
     func setKind(_ value: Int) {
         guard value != kind else { return }
         kind = value
