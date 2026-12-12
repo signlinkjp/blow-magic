@@ -263,10 +263,12 @@ say "pid: $(adbs shell pidof "$PACKAGE" | tr -d '\r')"
 sleep 25
 launcher_down
 capture 04-stage-custom.png
-sleep 15
+sleep 20
 capture 04b-stage-custom.png
-sleep 15
+sleep 20
 capture 04c-stage-custom.png
+sleep 20
+capture 04d-stage-custom.png
 for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_probe "$probe" custom-; done
 dump_app_log custom
 dump_log custom
