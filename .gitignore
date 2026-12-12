@@ -8,3 +8,7 @@ android/build/
 android/local.properties
 # No.022 lab: converted models are generated from assets/creaturelab by tools/lab/convert_model.py
 ios/BlowMagic/models/*.bmc
+
+# No.023-F local render output and python cache
+downloads/
+tools/lab/__pycache__/

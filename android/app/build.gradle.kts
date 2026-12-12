@@ -7,6 +7,14 @@ android {
     defaultConfig { applicationId = "jp.signlink.blowmagic.prototype"; minSdk = 26; targetSdk = 35; versionCode = 4; versionName = "0.5.0" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    // No.023-F weight check: the release APK carried x86 and x86_64 (emulator-only) native
+    // libraries for Filament, gltfio and MLKit, about 34 MB of the 74 MB unsigned APK.
+    // Real phones are arm64-v8a or armeabi-v7a. Debug keeps every ABI for the emulator labs.
+    buildTypes {
+        getByName("release") {
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        }
+    }
 }
 dependencies {
     implementation("com.google.android.filament:filament-utils-android:1.74.0")

@@ -238,29 +238,45 @@ struct MagicParticles: View {
                         let circle=Path(ellipseIn:rect)
                         switch p.kind {
                         case .fire:
-                            // layered flame: white core, yellow body, orange edge, ember, smoke tail
-                            let flare=CGFloat(1+f*1.5)
+                            // No.023-F: volumetric flame. A deep-orange shell, an amber body and a
+                            // white-hot base overlap with drifting side lobes, so a cluster of puffs
+                            // reads as one turbulent mass instead of flat tongues.
+                            let flare=CGFloat(1+f*1.75)
                             let r=p.radius*flare
-                            let sway=CGFloat(sin(p.age*11+p.seed))*r*0.22
-                            let rect=CGRect(x:x-r+sway,y:y-r*1.35,width:r*2,height:r*2.7)
-                            ctx.fill(Path(ellipseIn:rect),with:.radialGradient(Gradient(colors:[.white.opacity(a*0.95),.yellow.opacity(a*0.9),.orange.opacity(a*0.62),.red.opacity(0)]),center:CGPoint(x:x+sway,y:y),startRadius:0,endRadius:r*1.45))
-                            let core=CGRect(x:x-r*0.42+sway*0.5,y:y-r*0.55,width:r*0.84,height:r*1.25)
-                            ctx.fill(Path(ellipseIn:core),with:.radialGradient(Gradient(colors:[.white.opacity(a*0.95),.yellow.opacity(a*0.45),.clear]),center:CGPoint(x:x,y:y),startRadius:0,endRadius:r*0.8))
-                            // No.023: directional flame tongues; keep the existing core and lifetime.
-                            let drift = CGFloat(sin(p.age*15+p.seed))*r*0.28
-                            var tongue=Path()
-                            tongue.move(to:CGPoint(x:x-r*0.45,y:y+r*0.55))
-                            tongue.addQuadCurve(to:CGPoint(x:x+drift,y:y-r*1.75),control:CGPoint(x:x-r*0.9,y:y-r*0.5))
-                            tongue.addQuadCurve(to:CGPoint(x:x+r*0.4,y:y+r*0.55),control:CGPoint(x:x+r*0.8,y:y-r*0.6))
-                            tongue.closeSubpath()
-                            ctx.fill(tongue,with:.linearGradient(Gradient(colors:[.orange.opacity(a*0.12),.yellow.opacity(a*0.72),.white.opacity(a*0.65)]),startPoint:CGPoint(x:x,y:y-r*1.7),endPoint:CGPoint(x:x,y:y+r*0.55)))
-                            if p.seed.truncatingRemainder(dividingBy:1) > 0.55 {
-                                let er=p.radius*0.16+0.8
-                                ctx.fill(Path(ellipseIn:CGRect(x:x-r*0.6+sway,y:y-r*1.1,width:er*2,height:er*2)),with:.color(.white.opacity(a*(0.6+0.4*sin(p.age*40+p.seed)))))
+                            let rise=r*CGFloat(max(0,f-0.35))*0.9
+                            let sway=CGFloat(sin(p.age*9+p.seed))*r*0.26
+                            let outer=CGRect(x:x-r*1.05+sway*0.6,y:y-r*1.30-rise,width:r*2.1,height:r*2.55+rise)
+                            ctx.fill(Path(ellipseIn:outer),with:.radialGradient(Gradient(colors:[.orange.opacity(a*0.18),.orange.opacity(a*0.34),.red.opacity(a*0.14),.clear]),center:CGPoint(x:x+sway*0.5,y:y-r*0.15),startRadius:r*0.10,endRadius:r*1.30))
+                            let bodyRect=CGRect(x:x-r*0.78+sway*0.8,y:y-r*1.05-rise*0.5,width:r*1.56,height:r*2.05+rise*0.5)
+                            ctx.fill(Path(ellipseIn:bodyRect),with:.radialGradient(Gradient(colors:[.yellow.opacity(a*0.90),.orange.opacity(a*0.70),.red.opacity(a*0.18),.clear]),center:CGPoint(x:x+sway,y:y-r*0.05),startRadius:0,endRadius:r*1.05))
+                            let core=CGRect(x:x-r*0.34+sway*0.4,y:y-r*0.50,width:r*0.68,height:r*0.98)
+                            ctx.fill(Path(ellipseIn:core),with:.radialGradient(Gradient(colors:[.white.opacity(a*0.97),.yellow.opacity(a*0.72),.clear]),center:CGPoint(x:x+sway*0.4,y:y-r*0.05),startRadius:0,endRadius:r*0.62))
+                            let lobes:[(Double,Double,Double)] = [(-0.62,0.55,0.50),(0.58,0.48,0.40)]
+                            for lobe in lobes {
+                                let lr=r*CGFloat(lobe.1)*(0.9+0.2*abs(sin(p.age*7+p.seed+lobe.0*3)))
+                                let lx=x+CGFloat(lobe.0)*r+sway*0.5
+                                ctx.fill(Path(ellipseIn:CGRect(x:lx-lr,y:y-lr*1.20-rise*0.4,width:lr*2,height:lr*2.15)),with:.radialGradient(Gradient(colors:[.orange.opacity(a*lobe.2*0.85),.red.opacity(a*lobe.2*0.25),.clear]),center:CGPoint(x:lx,y:y-lr*0.25),startRadius:0,endRadius:lr))
                             }
-                            if f > 0.45 {
-                                let smokeR=p.radius*CGFloat(1.6+f*1.2), sa=(f-0.45)/0.55*(1-f)*0.5
-                                ctx.fill(Path(ellipseIn:CGRect(x:x-smokeR+sway*2,y:y-smokeR*1.6,width:smokeR*2,height:smokeR*2)),with:.color(Color(white:0.55).opacity(sa)))
+                            for k in 0..<2 {
+                                let kd=CGFloat(k)
+                                let tipX=x+sway*(1.2+kd*0.5)+CGFloat(sin(p.age*13+p.seed+Double(kd)*2))*r*0.30
+                                let tipY=y-r*(1.55+kd*0.35)-rise*0.6
+                                var tongue=Path()
+                                tongue.move(to:CGPoint(x:x-r*0.40+kd*r*0.14,y:y+r*0.45))
+                                tongue.addQuadCurve(to:CGPoint(x:tipX,y:tipY),control:CGPoint(x:x-r*(0.75-kd*0.2)+sway,y:y-r*0.55))
+                                tongue.addQuadCurve(to:CGPoint(x:x+r*0.34-kd*r*0.10,y:y+r*0.45),control:CGPoint(x:x+r*(0.70-kd*0.1)+sway,y:y-r*0.60))
+                                tongue.closeSubpath()
+                                ctx.fill(tongue,with:.linearGradient(Gradient(colors:[.red.opacity(a*0.08),.orange.opacity(a*0.40),.yellow.opacity(a*(0.76-kd*0.20)),.white.opacity(a*(0.52-kd*0.15))]),startPoint:CGPoint(x:x,y:y-r*(1.6+kd*0.3)),endPoint:CGPoint(x:x,y:y+r*0.4)))
+                            }
+                            if p.seed.truncatingRemainder(dividingBy:1) > 0.45 {
+                                let er=p.radius*0.10+0.6
+                                let ex=x+CGFloat(sin(p.age*17+p.seed))*r*0.7
+                                let ey=y-r*(0.9+CGFloat(cos(p.age*11+p.seed))*0.7)-rise
+                                ctx.fill(Path(ellipseIn:CGRect(x:ex-er,y:ey-er,width:er*2,height:er*2)),with:.color(Color(red:1,green:0.92,blue:0.62).opacity(a*(0.55+0.45*sin(p.age*40+p.seed)))))
+                            }
+                            if f > 0.40 {
+                                let smokeR=p.radius*CGFloat(1.5+f*1.6), sa=(f-0.40)/0.60*(1-f)*0.55
+                                ctx.fill(Path(ellipseIn:CGRect(x:x-smokeR+sway*1.6,y:y-smokeR*1.35-rise,width:smokeR*2,height:smokeR*2)),with:.radialGradient(Gradient(colors:[Color(white:0.42).opacity(sa),.clear]),center:CGPoint(x:x,y:y-smokeR*0.35),startRadius:0,endRadius:smokeR))
                             }
                         case .bubble:
                             let wobble=CGFloat(sin(p.age*7+p.seed))*p.radius*0.12

@@ -27,65 +27,125 @@ uniform float radius;
 uniform float kind;
 uniform float phase;
 uniform float opacity;
+// >>> MAGIC-HELPERS
+// No.023-F shared helpers. Value noise + fBm give every effect a broken,
+// volumetric silhouette instead of a flat sprite.
+float mhash(float2 q){ return fract(sin(dot(q,float2(127.1,311.7)))*43758.5453123); }
+float mnoise(float2 q){
+ float2 i=floor(q); float2 f=fract(q); float2 u=f*f*(3.0-2.0*f);
+ float a=mhash(i), b=mhash(i+float2(1.0,0.0)), c=mhash(i+float2(0.0,1.0)), d=mhash(i+float2(1.0,1.0));
+ return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
+}
+float mfbm(float2 q){
+ return 0.56*mnoise(q)+0.28*mnoise(q*2.03+float2(5.1,1.7))+0.16*mnoise(q*4.11+float2(2.3,9.2));
+}
+// <<< MAGIC-HELPERS
 half4 main(float2 pos) {
-float2 p=(pos-center)/max(radius,1.0);
-float r=length(p); float angle=atan(p.y,p.x);
+// >>> MAGIC-BODY
+// kind: 0 wind, 1 bubble, 2 fire, 3 ice, 4 water, 5 petals.
+float r=length(p);
+float angle=atan(p.y,p.x);
+float age=clamp(1.0-opacity,0.0,1.0);
 float alpha=0.0; float3 rgb=float3(1.0);
 if(kind<0.5){
- float wave=0.24*sin(p.x*4.0+phase)+0.12*p.x;
- float stripe=exp(-38.0*abs(p.y-wave))*exp(-1.8*p.x*p.x);
- float stripe2=exp(-55.0*abs(p.y-wave-0.27))*exp(-2.5*p.x*p.x);
- alpha=0.85*stripe+0.45*stripe2; rgb=float3(0.72,0.95,1.0);
+ // WIND: three tapered strands plus a thin haze so the ribbon reads as moving air.
+ float wav=0.26*sin(p.x*4.6-phase*1.7)+0.10*sin(p.x*10.0+phase*2.4);
+ float s1=exp(-70.0*pow(abs(p.y-wav),2.0));
+ float s2=exp(-95.0*pow(abs(p.y-wav-0.30),2.0))*0.62;
+ float s3=exp(-130.0*pow(abs(p.y-wav+0.27),2.0))*0.40;
+ float taper=1.0-smoothstep(0.55,1.0,abs(p.x));
+ float haze=exp(-1.5*p.x*p.x)*exp(-3.2*p.y*p.y)*0.10;
+ float fil=pow(max(0.0,sin(p.x*24.0+p.y*11.0+phase*3.0)),10.0)*exp(-2.4*p.y*p.y)*0.30;
+ alpha=(s1*0.72+s2*0.42+s3*0.30+haze+fil*0.55)*taper;
+ rgb=mix(float3(0.45,0.85,1.0),float3(0.92,0.99,1.0),clamp(s1*0.95+s3*0.5,0.0,1.0));
 }else if(kind<1.5){
- float rim=exp(-260.0*pow(abs(r-0.83),2.0));
- float fresnel=pow(clamp(r/0.85,0.0,1.0),6.0)*(1.0-smoothstep(0.81,0.88,r));
- float hi=exp(-20.0*length((p-float2(-0.33,-0.39))*float2(0.75,2.4)));
- float hi2=exp(-38.0*length(p-float2(0.43,0.37)));
- float arc=exp(-190.0*pow(abs(r-0.73),2.0))*pow(max(0.0,cos(angle+1.8)),12.0);
- rgb=0.56+0.44*cos(float3(0.0,2.1,4.2)+angle*2.0+5.0*r+phase);
- rgb=mix(rgb,float3(1.0),clamp(hi*4.0+hi2*2.0+arc*0.7,0.0,1.0));
- alpha=rim*0.69+fresnel*0.24+hi+hi2*0.5+arc*0.38+0.018*(1.0-smoothstep(0.65,0.83,r));
+ // BUBBLE: thin film, iridescent rim, twin highlights, faint transmission of the camera.
+ float rim=exp(-150.0*pow(abs(r-0.86),2.0));
+ float fres=pow(clamp(r/0.90,0.0,1.0),5.0)*(1.0-smoothstep(0.84,0.92,r));
+ float hi=exp(-26.0*length((p-float2(-0.32,-0.38))*float2(0.85,2.2)));
+ float hi2=exp(-42.0*length(p-float2(0.44,0.36)));
+ float arc=exp(-160.0*pow(abs(r-0.74),2.0))*pow(max(0.0,cos(angle+1.9)),10.0);
+ float body=1.0-smoothstep(0.72,0.90,r);
+ float3 film=0.5+0.5*cos(float3(0.0,2.1,4.2)+angle*2.0+phase*0.6+r*5.0);
+ rgb=mix(film,float3(1.0),clamp(hi*3.0+hi2*1.6+arc*0.9,0.0,1.0));
+ rgb=mix(rgb,float3(0.78,0.94,1.0),body*0.22);
+ alpha=rim*0.78+fres*0.55+body*0.06+hi+hi2*0.62+arc*0.36;
 }else if(kind<2.5){
- float y=clamp((p.y+1.0)*0.5,0.0,1.0);
- float warp=0.17*sin(p.y*8.0+phase)+0.075*sin(p.y*17.0-phase)+0.035*sin(p.y*31.0+phase*2.0);
- float q=p.x+warp*(1.0-y*0.55);
- float taper=0.10+0.50*pow(y,0.7);
- float shell=1.0-smoothstep(0.36,1.0,length(float2(q/taper,(p.y+0.09)*1.12)));
- float eddy=0.50+0.25*sin(q*18.0+p.y*13.0-phase*2.0)+0.25*sin(q*31.0-p.y*22.0+phase);
- float tongue=shell*clamp(0.38+eddy*0.88,0.0,1.0);
- float core=exp(-8.0*pow(abs(q)/(taper+0.07),2.0)-6.0*pow(abs(p.y-0.20),2.0));
- float smoke=(1.0-smoothstep(0.35,0.96,length(float2((q+0.10*sin(phase))*1.5,p.y+0.28))))*(1.0-y)*0.24;
- float ember=exp(-95.0*length(p-float2(0.56*sin(phase*1.3),-0.62+0.12*cos(phase))))*0.9;
- rgb=mix(float3(0.20,0.14,0.12),float3(1.0,0.24,0.025),clamp(tongue*2.4+core,0.0,1.0));
- rgb=mix(rgb,float3(1.0,0.93,0.62),clamp(core*0.96+pow(tongue,3.0)*0.58+ember,0.0,1.0));
- alpha=clamp(tongue*0.92+core*0.64+smoke+ember,0.0,1.0);
+ // FIRE: a tapered turbulent flame body with a hot base and a torn tip.
+ // NOTE: p.y points DOWN (screen space in all three dialects), so up=1 is the tip.
+ float up=clamp((0.95-p.y)/1.90,0.0,1.0);
+ float lean=0.22*sin(phase*1.1+up*3.0);
+ float wprof=(0.58*pow(1.0-up,0.50)+0.14)*(0.82+0.18*smoothstep(0.0,0.28,up));
+ float dx=(p.x-lean*(0.22+0.78*up))/wprof;
+ float n1=mfbm(float2(dx*1.25+phase*0.5,up*2.5-phase*1.9));
+ float n2=mnoise(float2(dx*3.2-phase*0.8,up*6.0-phase*3.3));
+ float body=1.0-smoothstep(0.30,1.02,abs(dx));
+ float tear=smoothstep(0.08,0.60,0.86*n1+0.30*(1.0-abs(dx))+0.10*n2);
+ float tipTop=0.58+0.36*(n1-0.5);
+ float tip=1.0-smoothstep(tipTop-0.10,tipTop+0.16,up);
+ float density=body*tear*tip*smoothstep(-0.03,0.09,up);
+ float heat=clamp(density*(1.15-0.80*up)*(0.50+0.80*n2),0.0,1.0);
+ float soot=density*smoothstep(0.40,0.86,up)*0.60;
+ float3 cSmoke=float3(0.20,0.18,0.18);
+ float3 cSoot=float3(0.46,0.08,0.02);
+ float3 cOrange=float3(1.0,0.36,0.05);
+ float3 cAmber=float3(1.0,0.78,0.26);
+ float3 cCore=float3(1.0,0.97,0.88);
+ rgb=mix(cSmoke,cSoot,smoothstep(0.02,0.14,heat));
+ rgb=mix(rgb,cOrange,smoothstep(0.12,0.36,heat));
+ rgb=mix(rgb,cAmber,smoothstep(0.34,0.60,heat));
+ rgb=mix(rgb,cCore,smoothstep(0.74,1.06,heat));
+ rgb=mix(rgb,float3(0.30,0.20,0.14),soot*0.32);
+ float ember=pow(max(0.0,mnoise(float2(p.x*7.0,p.y*7.0-phase*9.0))),16.0)*(1.0-smoothstep(0.0,0.72,up))*1.7;
+ rgb=mix(rgb,float3(1.0,0.88,0.52),clamp(ember,0.0,1.0));
+ alpha=clamp(density*0.66+ember*0.34+soot*0.10,0.0,1.0);
 }else if(kind<3.5){
- float theta=angle+phase*0.12;
- float ray=pow(abs(cos(theta*3.0)),75.0);
- float sector=theta+0.5235988-1.0471976*floor((theta+0.5235988)/1.0471976)-0.5235988;
- float2 iceP=float2(r*cos(sector),r*sin(sector));
- float branch=exp(-90.0*abs(abs(iceP.y)-(0.60-iceP.x)*0.68))*smoothstep(0.30,0.39,iceP.x)*(1.0-smoothstep(0.60,0.66,iceP.x));
- float branch2=exp(-100.0*abs(abs(iceP.y)-(0.83-iceP.x)*0.70))*smoothstep(0.56,0.64,iceP.x)*(1.0-smoothstep(0.83,0.88,iceP.x));
- float facet=exp(-80.0*abs(r-0.23))*pow(abs(cos(theta*6.0)),5.0);
- float frost=exp(-10.0*r*r)*0.12;
- float spark=exp(-85.0*abs(r-0.82))*pow(abs(cos(theta*3.0)),100.0)*(0.6+0.4*sin(phase*2.0));
- alpha=(ray*0.80+branch*0.66+branch2*0.60+facet*0.6+frost+spark)*(1.0-smoothstep(0.85,0.97,r));
- rgb=mix(float3(0.08,0.46,0.90),float3(0.96,1.0,1.0),clamp(ray+branch*0.8+branch2*0.65+spark+facet,0.0,1.0));
+ // ICE: faceted hex crystal, bright six-ray core, branch sparkle, deep blue body.
+ float sector=angle-1.0471976*floor(angle/1.0471976+0.5);
+ float ray=pow(abs(cos(angle*3.0)),55.0);
+ float facet=exp(-60.0*abs(r-0.26))*pow(abs(cos(angle*6.0)),4.0);
+ float2 hp=float2(r*cos(sector),r*sin(sector));
+ float hex=1.0-smoothstep(0.34,0.50,length(float2(hp.x*1.0,hp.y*1.15)));
+ float branch=exp(-80.0*abs(abs(hp.y)-(0.58-hp.x)*0.66))*smoothstep(0.26,0.36,hp.x)*(1.0-smoothstep(0.56,0.64,hp.x));
+ float branch2=exp(-90.0*abs(abs(hp.y)-(0.80-hp.x)*0.68))*smoothstep(0.54,0.62,hp.x)*(1.0-smoothstep(0.80,0.86,hp.x));
+ float frost=exp(-9.0*r*r)*0.10;
+ float spark=exp(-70.0*abs(r-0.80))*pow(abs(cos(angle*3.0)),90.0)*(0.55+0.45*sin(phase*2.0));
+ float facetBody=1.0-smoothstep(0.34,0.56,length(float2(hp.x*1.0,hp.y*1.12)));
+ float shade=clamp(ray*0.95+facet*0.45+hex*((1.0-r)*1.1)+spark,0.0,1.0);
+ rgb=mix(float3(0.05,0.38,0.88),float3(0.92,1.0,1.0),shade);
+ rgb=mix(rgb,float3(0.72,0.95,1.0),hex*0.25*(1.0-r));
+ float edge=1.0-smoothstep(0.86,0.97,r);
+ alpha=(ray*0.60+hex*0.50+facet*0.45+branch*0.50+branch2*0.40+facetBody*0.28+frost+spark*0.65)*edge;
 }else if(kind<4.5){
- float w=max(0.12,0.58*(p.y+0.95));
- float d=length(float2(p.x/w,(p.y-0.06)*1.12));
- float edge=exp(-40.0*pow(abs(d-0.84),2.0));
- float hi=exp(-22.0*length(p-float2(-0.18,0.13)));
- rgb=mix(float3(0.02,0.49,0.93),float3(0.86,1.0,1.0),clamp(edge+hi*3.0,0.0,1.0));
- alpha=(0.26+0.55*edge+hi)*(1.0-smoothstep(0.85,1.0,d));
+ // WATER: teardrop with refracted body, hard specular, rim light and a thin tail.
+ float w=max(0.16,0.40*(0.95+0.10*p.y));
+ float d=length(float2(p.x/w,(p.y+0.05)*1.02));
+ float body=1.0-smoothstep(0.58,0.96,d);
+ float rim=exp(-30.0*pow(abs(d-0.88),2.0));
+ float hi=exp(-28.0*length(p-float2(-0.14,0.18)));
+ float refr=exp(-3.4*length(float2(p.x+0.09,p.y-0.04)));
+ rgb=mix(float3(0.02,0.42,0.95),float3(0.70,0.97,1.0),clamp(0.30+hi*2.2+rim*0.9+refr*0.55,0.0,1.0));
+ alpha=body*0.55+rim*0.65+hi*1.05;
+ float tail=exp(-80.0*pow(abs(p.x),2.0))*smoothstep(0.45,1.0,p.y)*0.34;
+ rgb=mix(rgb,float3(0.88,1.0,1.0),clamp(tail*2.0,0.0,1.0));
+ alpha+=tail;
 }else{
- float x=p.x*cos(phase)-p.y*sin(phase); float y=p.x*sin(phase)+p.y*cos(phase);
- float w=0.32+0.15*abs(cos(phase*0.6));
- float d=length(float2(x/w,y/0.84)); float vein=exp(-45.0*abs(x+0.05*y*y));
- rgb=mix(float3(1.0,0.26,0.52),float3(1.0,0.93,0.96),clamp(0.45-0.35*y+vein*0.35,0.0,1.0));
- alpha=0.95*(1.0-smoothstep(0.83,1.0,d));
+ // PETALS: veined, curled petal; brighter face, darker curled edge, soft silhouette.
+ float ca=cos(phase), sa=sin(phase);
+ float2 q=float2(p.x*ca-p.y*sa,p.x*sa+p.y*ca);
+ float w=0.34+0.12*abs(cos(phase*0.6));
+ float d=length(float2(q.x/w,q.y*0.88));
+ float body=1.0-smoothstep(0.72,1.00,d);
+ float vein=exp(-55.0*abs(q.x+0.06*q.y*q.y*2.0));
+ float shade=0.50-0.34*q.y;
+ float curl=smoothstep(0.62,1.0,abs(q.x)/max(w,0.05));
+ rgb=mix(float3(1.0,0.30,0.55),float3(1.0,0.94,0.97),clamp(shade+vein*0.36,0.0,1.0));
+ rgb=mix(rgb,float3(0.66,0.08,0.28),curl*0.55);
+ rgb=mix(rgb,float3(1.0,0.72,0.82),vein*0.18);
+ alpha=body*0.94;
 }
 alpha=clamp(alpha*opacity*(1.0-smoothstep(0.92,1.0,max(abs(p.x),abs(p.y)))),0.0,1.0);
+// <<< MAGIC-BODY
 return half4(half3(clamp(rgb,0.0,1.0))*half(alpha),half(alpha));
 }
 """
