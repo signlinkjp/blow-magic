@@ -609,7 +609,10 @@ class CreatureStageView(context: Context) : TextureView(context) {
                     // leaving an empty area where the model should be.
                     if(!stallFallbackDelivered && framesDrawn<=2L && visibility==View.VISIBLE && isAvailable && drawnCoveragePercent()<3){
                         stallFallbackDelivered=true
-                        Log.w(TAG,"STAGE_STALL_FALLBACK drawn=$framesDrawn empty=true")
+                        // Hide this (empty) view first: it is opaque and would sit over the
+                        // software creature that onRenderStall asks for.
+                        visibility=View.GONE
+                        Log.w(TAG,"STAGE_STALL_FALLBACK drawn=$framesDrawn empty=true hidden=true")
                         onRenderStall?.invoke()
                     }
                 }
