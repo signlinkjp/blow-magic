@@ -89,6 +89,7 @@ enum CustomImportLab {
         let (lo,hi)=node.boundingBox
         let extent=max(hi.x-lo.x,max(hi.y-lo.y,hi.z-lo.z))
         guard extent.isFinite,extent>0.0001 else{return nil}
+        node.name="custom-mesh"
         let parent=SCNNode();let scale=1.6/extent
         node.scale=SCNVector3(scale,scale,scale)
         node.position=SCNVector3(-(lo.x+hi.x)*0.5*scale,-(lo.y+hi.y)*0.5*scale,-(lo.z+hi.z)*0.5*scale)
@@ -99,5 +100,28 @@ enum CustomImportLab {
         let fill=SCNNode();fill.light=SCNLight();fill.light?.type = .ambient;fill.light?.intensity=450;scene.rootNode.addChildNode(fill)
         return scene
     }
+}
+// One explicitly saved local slot; atomic replacement, no retained provider URL.
+struct CustomSavedAsset:Codable {
+    let bytes:Data;let glb:Bool;let anchor:[Double];let scale:Double
+    var valid:Bool {bytes.count>0 && bytes.count<=(glb ? 30:15)*1024*1024 &&
+        anchor.count==3 && anchor.allSatisfy{$0.isFinite && (0...1).contains($0)} &&
+        scale.isFinite && (0.2...0.85).contains(scale)}
+    static func url() throws -> URL {
+        let dir=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+        return dir.appendingPathComponent("custom-character-v1.plist")
+    }
+    func save() throws {
+        guard valid else{throw CocoaError(.fileWriteUnknown)}
+        let encoder=PropertyListEncoder();encoder.outputFormat = .binary
+        let u=try Self.url();try encoder.encode(self).write(to:u,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
+        var target=u;var values=URLResourceValues();values.isExcludedFromBackup=true;try? target.setResourceValues(values)
+    }
+    static func load() throws -> CustomSavedAsset {
+        let data=try CustomImportLab.read(url(),limit:31*1024*1024)
+        let item=try PropertyListDecoder().decode(Self.self,from:data)
+        guard item.valid else{throw CocoaError(.fileReadCorruptFile)};return item
+    }
+    static func delete() throws {let u=try url();if FileManager.default.fileExists(atPath:u.path){try FileManager.default.removeItem(at:u)}}
 }
 #endif
