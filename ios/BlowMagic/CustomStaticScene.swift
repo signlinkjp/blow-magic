@@ -16,7 +16,7 @@ enum CustomStaticScene {
         let normalVectors=normals.map { n -> SCNVector3 in let l=simd_length(n);let u=l>0.000001 ? n/l : SIMD3<Float>(0,1,0);return SCNVector3(u.x,u.y,u.z) }
         let indexData=mesh.indices.withUnsafeBufferPointer { Data(buffer:$0) }
         let geometry=SCNGeometry(sources:[SCNGeometrySource(vertices:vertices),SCNGeometrySource(normals:normalVectors)],elements:[SCNGeometryElement(data:indexData,primitiveType:.triangles,primitiveCount:mesh.indices.count/3,bytesPerIndex:4)])
-        let material=SCNMaterial();material.lightingModel = .physicallyBased;material.diffuse.contents=UIColor.systemTeal;material.roughness.contents=0.58;material.metalness.contents=0.08
+        let material=SCNMaterial();material.lightingModel = .physicallyBased;material.diffuse.contents=UIColor(cgColor: CGColor(colorSpace:CGColorSpace(name:CGColorSpace.linearSRGB)!,components:mesh.baseColor.map{CGFloat($0)}) ?? UIColor.systemTeal.cgColor);material.roughness.contents=mesh.roughness;material.metalness.contents=mesh.metallic
         geometry.materials=[material]
         return SCNNode(geometry:geometry)
     }
