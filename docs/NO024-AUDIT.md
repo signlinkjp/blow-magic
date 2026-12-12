@@ -48,7 +48,15 @@ release look is the CPU canvas. That canvas is where the "チープ" impression 
    shows.
 8. **HUD.** Flat `Color.black.opacity(0.78)` rectangles, one teal "selected" colour for six
    different magics, no press feedback. Functional, but not the finish level the user asks for.
-9. Non-issues confirmed: no shipping source opens a connection (`URLSession`/`HttpURLConnection`/
+9. **iOS mouth projection used model space.** `CreatureStageController.mouthPoint()` projected
+   `pose.mouthWorld` directly, but that value is in the creature's model space: the stage places
+   the model through `creatureRoot` (normalise + framing) and `feetPoint()` already applies that
+   transform. Projecting the bare value put the socket where the creature would stand at the
+   origin at scale 1 — for the dragon it fell off screen (so the release fell back to the aim
+   point and drew the plume floating above the head), for the T-Rex it landed below and left of
+   the jaw. No.024 applies `creatureRoot.simdWorldTransform` before projecting and rejects a
+   point outside the depth range.
+10. Non-issues confirmed: no shipping source opens a connection (`URLSession`/`HttpURLConnection`/
    sockets absent, manifest still removes INTERNET), no analytics SDK, imported files stay bounded
    and local, the 3 D model cache is a single parse per spec. The GLB→`.bmc` pipeline and the
    shared numeric layer are sound.
@@ -71,7 +79,8 @@ release look is the CPU canvas. That canvas is where the "チープ" impression 
    bloom, a warm bounce fill, an effect-coloured rim that rises with the cast, MSAA 4×, and a cast
    light that responds from the first breath (`power^1.5`).
 7. **HUD**: glass panels with a hairline stroke, per-effect accent colours, press feedback on the
-   cast button.
+   cast button; Android gets the same six effect accents on its magic buttons.
+8. **The mouth fix** above, so the guaranteed starting point of every cast is the measured socket.
 
 Verified locally (no Xcode / no Android SDK on this machine): the shared shader body through
 `tools/lab/render_lab.py` (Mesa) and `tools/lab/es3_lab.py`, the three-copy sync check, and every

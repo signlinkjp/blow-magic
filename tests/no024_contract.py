@@ -85,7 +85,7 @@ checks = {
     'iOS creature environment is a full equirect with a sun':
         'width: 256, height: 128' in stage_swift and 'Sun: a hot disc' in stage_swift,
     'iOS cast light responds from the first breath':
-        '760 * pow(state.power, 1.5)' in stage_swift,
+        '430 * pow(state.power, 1.5)' in stage_swift,
     'iOS rim light takes the effect colour':
         'rim.color = UIColor(red: CGFloat(base.0+(tint.0-base.0)*mix)' in stage_swift,
     'iOS stage antialiases at 4x':

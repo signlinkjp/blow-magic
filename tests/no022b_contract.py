@@ -70,8 +70,11 @@ checks = {
         'if (creature != 0 || custom3D), let scene=stage.snapshot(size:geo.size)' in live,
     'iOS software creature is skipped when the 3D one draws':
         'if creature != 0 && !stage.ready {' in live,
+    # No.024: the mouth is model space, so it is placed by creatureRoot before the same camera
+    # projects it (the bare model-space projection put the socket off the creature).
     'iOS mouth is projected by the same camera':
-        'sceneView.projectPoint(SCNVector3(Float(world.x)' in ios_stage,
+        'creatureRoot.simdWorldTransform * SIMD4<Float>(Float(world.x)' in ios_stage
+        and 'sceneView.projectPoint(SCNVector3(placed.x' in ios_stage,
     'iOS jaw and gaze come from the shared cue':
         'pose.update(time: seconds, breathPower: state.power, stage: cue)' in ios_stage,
     'iOS stage renders over the camera':

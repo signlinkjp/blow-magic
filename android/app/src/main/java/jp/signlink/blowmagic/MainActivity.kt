@@ -201,7 +201,12 @@ class MainActivity : ComponentActivity() {
         }
         val buttons=mutableListOf<Button>()
         val names=listOf(tr("🌪️ 風"),tr("🫧 泡"),tr("🔥 炎"),tr("🧊 氷"),tr("💧 水"),tr("🌸 花"))
-        for(group in 0..1){ val row=LinearLayout(this); for(i in group*3 until group*3+3){ val b=button(names[i]); buttons.add(b); b.setOnClickListener { sfx.ui("ui_tap");particles.effect=i;stage?.setEffect(i); buttons.forEachIndexed { j,v->v.alpha=if(i==j)1f else 0.65f } }; b.alpha=if(i==1)1f else 0.65f; row.addView(b,LinearLayout.LayoutParams(0,-2,1f)) }; bottom.addView(row) }
+        // No.024: the selected magic keeps its own colour, so the control matches the cast
+        // (and the iOS tiles use the same six accents).
+        val accents=intArrayOf(0xFF3BC8E7.toInt(),0xFF4FE0C0.toInt(),0xFFFF8A2B.toInt(),0xFF3F8BFF.toInt(),0xFF2FB6C9.toInt(),0xFFFF6FA8.toInt())
+        fun paintSelection(selected:Int){ buttons.forEachIndexed { k,v -> v.alpha=if(k==selected)1f else 0.68f; v.backgroundTintList=android.content.res.ColorStateList.valueOf(if(k==selected) accents[k] else 0xFF2A3442.toInt()) } }
+        for(group in 0..1){ val row=LinearLayout(this); for(i in group*3 until group*3+3){ val b=button(names[i]); buttons.add(b); b.setOnClickListener { sfx.ui("ui_tap");particles.effect=i;stage?.setEffect(i); paintSelection(i) }; b.alpha=if(i==1)1f else 0.68f; row.addView(b,LinearLayout.LayoutParams(0,-2,1f)) }; bottom.addView(row) }
+        paintSelection(1)
         bottom.addView(button(tr("魔法を放つ（長押し）")).apply { setOnTouchListener { v,e -> when(e.actionMasked){ MotionEvent.ACTION_DOWN->{if(!visible||preview.previewStreamState.value!=PreviewView.StreamState.STREAMING)return@setOnTouchListener true;v.parent.requestDisallowInterceptTouchEvent(true);touch=true; refreshPower(); true}; MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{v.parent.requestDisallowInterceptTouchEvent(false);touch=false; refreshPower(); if(e.actionMasked==MotionEvent.ACTION_UP)v.performClick(); true}; else->true } } })
         val captureRow=LinearLayout(this)
         val photoButton=button(tr("📷 写真")); val videoButton=button(if(MagicEditionAccess.video(this))tr("● 動画") else tr("● 動画")+" PRO").apply{isEnabled=MagicEditionAccess.video(this@MainActivity)}; val mediaStatus=text("",12f)

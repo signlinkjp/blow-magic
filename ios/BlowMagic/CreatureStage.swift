@@ -506,7 +506,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         ambient.light = ambientLight
         scene.rootNode.addChildNode(ambient)
         let lamp = SCNLight(); lamp.type = .omni; lamp.intensity = 0
-        lamp.attenuationStartDistance = 0.02; lamp.attenuationEndDistance = 2.2
+        lamp.attenuationStartDistance = 0.02; lamp.attenuationEndDistance = 1.15
         lamp.castsShadow = false; magicLight.light = lamp
         scene.rootNode.addChildNode(magicLight)
     }
@@ -536,9 +536,9 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         camera.fieldOfView = CGFloat(cam.fovDegrees)
         camera.projectionDirection = .vertical
         camera.wantsHDR = true
-        camera.bloomIntensity = 0.55
-        camera.bloomThreshold = 0.72
-        camera.bloomBlurRadius = 12
+        camera.bloomIntensity = 0.42
+        camera.bloomThreshold = 0.80
+        camera.bloomBlurRadius = 10
         camera.wantsExposureAdaptation = false
         camera.screenSpaceAmbientOcclusionIntensity = 0.6
         camera.zNear = cam.near
@@ -593,8 +593,9 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         }
 
         // A bounded, smoothly decaying light illuminates the actual model materials. No.024 raises
-        // the cast response from power^2 to power^1.5, so a half breath already lights the mouth.
-        let targetIntensity = 760 * pow(state.power, 1.5)
+        // the cast response from power^2 to power^1.5 and shortens the falloff, so a half breath
+        // lights the mouth without turning the whole creature into an orange statue.
+        let targetIntensity = 430 * pow(state.power, 1.5)
         let blend = 1 - exp(-min(0.05,max(0,dt))*10)
         magicIntensity += (targetIntensity-magicIntensity)*blend
         if magicIntensity < 0.5 { magicIntensity = 0 }
@@ -604,11 +605,11 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         // the creature is reflected in its own magic instead of only being lit from the front.
         if let rim = rimNode.light {
             let base=(0.55,0.70,1.0), tint=Self.magicRGB[activeEffect]
-            let mix=min(0.60, 0.60*state.power)
+            let mix=min(0.35, 0.35*state.power)
             rim.color = UIColor(red: CGFloat(base.0+(tint.0-base.0)*mix),
                                 green: CGFloat(base.1+(tint.1-base.1)*mix),
                                 blue: CGFloat(base.2+(tint.2-base.2)*mix), alpha: 1)
-            rim.intensity = CGFloat(700+900*state.power)
+            rim.intensity = CGFloat(700+320*state.power)
         }
         let socket = pose.mouthWorld
         magicLight.position = SCNVector3(Float(socket.x),Float(socket.y)+0.06,Float(socket.z)+0.12)
@@ -624,8 +625,14 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         lock.lock()
         let world = mouthWorld
         lock.unlock()
-        let point = sceneView.projectPoint(SCNVector3(Float(world.x), Float(world.y), Float(world.z)))
-        guard point.x.isFinite, point.y.isFinite else { return nil }
+        // No.024: `pose.mouthWorld` is in the creature's model space. The stage places the model
+        // through `creatureRoot` (normalise + framing), and `feetPoint()` already applies that
+        // transform before projecting. Projecting the bare model-space mouth put the socket where
+        // the creature would be at the origin at scale 1 — off screen for the dragon, and below
+        // the jaw for the T-Rex — so the flame never actually started at the mouth.
+        let placed = creatureRoot.simdWorldTransform * SIMD4<Float>(Float(world.x), Float(world.y), Float(world.z), 1)
+        let point = sceneView.projectPoint(SCNVector3(placed.x, placed.y, placed.z))
+        guard point.x.isFinite, point.y.isFinite, point.z >= 0, point.z <= 1 else { return nil }
         let bounds = sceneView.bounds
         guard point.x >= -40, point.y >= -40, point.x <= Float(bounds.width) + 40, point.y <= Float(bounds.height) + 40 else { return nil }
         return CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
