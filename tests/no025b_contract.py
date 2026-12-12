@@ -96,6 +96,22 @@ checks['the generated 30 MB case is recorded in the manifest'] = \
 checks['fixtures decode: four files inside the profile'] = \
     sum(1 for entry in manifest.values() if entry.get('issue') is None) >= 4
 
+# No.026-A: source guards against stale completions and redundant bitmap allocations.
+checks.update({
+    'iOS: worker results are bound to the current request':
+        'guard token == self.importGeneration else{return}' in magic
+        and all('token:token' in line for line in magic.splitlines() if 'onMain(.' in line),
+    'iOS: removing or switching invalidates pending imports':
+        'removeCustom(){invalidateImport()' in magic
+        and 'if value != 0 {invalidateImport()' in magic
+        and '.onDisappear { invalidateImport()' in magic,
+    'Android: exactly one bitmap decode per import worker':
+        main_kt.split('fun prepare(load:', 1)[1].split('if(labEffect==null)', 1)[0].count('CustomImportFile.image(') == 1,
+    'Android: switching models and stale failure callbacks respect import generation':
+        'onBuiltinSelected={removeCurrent();' in main_kt
+        and 'appliedGeneration==importGeneration && stageKind==99' in main_kt
+        and 'token!=importGeneration' in main_kt,
+})
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(('PASS ' if ok else 'FAIL ') + name)
