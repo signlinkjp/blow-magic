@@ -2,96 +2,230 @@ package jp.signlink.blowmagic
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.charset.CodingErrorAction
-import org.json.JSONObject
-import org.json.JSONArray
-import org.json.JSONTokener
 import kotlin.math.abs
 
-// Restricted single primitive, optional embedded PNG base color; no rigs/transforms/URIs/extensions.
+/**
+ * No.023-C/D, widened in No.025-B for real exports.
+ *
+ * One static triangle mesh, optionally with one embedded PNG base-colour texture. What a
+ * Blender / Tripo / Sketchfab "download as GLB" actually contains is accepted — a NORMAL
+ * attribute, accessors in any order, 8/16/32-bit indices, one node transform and a sampler —
+ * and everything else is refused with a [CustomCreatureIssue].
+ *
+ * The reader copies positions, UVs and the PNG into this small value; the foreign JSON is never
+ * handed to Filament (see [canonicalGLB], which rebuilds a GLB from the numbers only).
+ */
 internal data class CustomStaticMesh(val positions:FloatArray,val indices:IntArray,val baseColor:DoubleArray,val metallic:Double,val roughness:Double,val uv:FloatArray?,val png:ByteArray?) {
     companion object {
-        fun decode(bytes:ByteArray):CustomStaticMesh?=runCatching {
-            require(CustomCreaturePreflight.checkGLB(bytes))
-            val b=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-            val jsonLength=b.getInt(12)
-            val start=20+jsonLength+8
-            require(start<=bytes.size && b.getInt(20+jsonLength+4)==0x004e4942)
-            val text=Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes,20,jsonLength)).toString()
-            val tok=JSONTokener(text);val root=tok.nextValue() as JSONObject;require(tok.nextClean()=='\u0000')
-            fun keys(d:JSONObject,vararg allowed:String){val set=allowed.toSet();val it=d.keys();while(it.hasNext())require(it.next() in set)}
-            fun int(x:Any?):Int {require(x is Number);val v=x.toDouble();require(v.isFinite() && v>=0 && v<=30*1024*1024 && v==kotlin.math.floor(v));return v.toInt()}
-            fun opt(d:JSONObject,k:String,v:Int=0)=if(d.has(k))int(d.get(k)) else v
-            fun one(d:JSONObject,k:String):JSONObject {val a=d.getJSONArray(k);require(a.length()==1);return a.getJSONObject(0)}
-            keys(root,"asset","scene","scenes","nodes","meshes","buffers","bufferViews","accessors","materials","textures","images")
-            val asset=root.getJSONObject("asset");keys(asset,"version","generator");require(asset.get("version")=="2.0")
-            require(int(root.get("scene"))==0)
-            val scene=one(root,"scenes");keys(scene,"nodes");val nodes=scene.getJSONArray("nodes");require(nodes.length()==1 && int(nodes.get(0))==0)
-            val node=one(root,"nodes");keys(node,"mesh","name");require(int(node.get("mesh"))==0)
-            val mesh=one(root,"meshes");keys(mesh,"primitives","name")
-            val prim=one(mesh,"primitives");keys(prim,"attributes","indices","mode","material")
-            val attrs=prim.getJSONObject("attributes");keys(attrs,"POSITION","TEXCOORD_0")
-            require(int(attrs.get("POSITION"))==0 && int(prim.get("indices"))==1 && opt(prim,"mode",4)==4)
-            var baseColor=doubleArrayOf(.04,.62,.58,1.0);var metallic=.08;var roughness=.58;var textured=false
-            fun unit(x:Any?):Double {require(x is Number);val v=x.toDouble();require(v.isFinite() && v in 0.0..1.0);return v}
-            if(prim.has("material")){
-                require(int(prim.get("material"))==0)
-                val mat=one(root,"materials");keys(mat,"name","pbrMetallicRoughness","alphaMode")
-                require(!mat.has("alphaMode") || mat.get("alphaMode")=="OPAQUE")
-                val pbr=if(mat.has("pbrMetallicRoughness"))mat.getJSONObject("pbrMetallicRoughness")else JSONObject()
-                keys(pbr,"baseColorFactor","metallicFactor","roughnessFactor","baseColorTexture")
-                if(pbr.has("baseColorFactor")){val a=pbr.getJSONArray("baseColorFactor");require(a.length()==4);baseColor=DoubleArray(4){unit(a.get(it))}}else baseColor=doubleArrayOf(1.0,1.0,1.0,1.0)
-                baseColor[3]=1.0
-                metallic=unit(if(pbr.has("metallicFactor"))pbr.get("metallicFactor")else 1.0)
-                roughness=unit(if(pbr.has("roughnessFactor"))pbr.get("roughnessFactor")else 1.0)
-                if(pbr.has("baseColorTexture")){
-                    val t=pbr.getJSONObject("baseColorTexture");keys(t,"index","texCoord")
-                    require(int(t.get("index"))==0 && opt(t,"texCoord")==0 && baseColor.all{it==1.0})
-                    textured=true
+        fun decode(bytes:ByteArray):CustomStaticMesh?=runCatching{decodeOrThrow(bytes)}.getOrNull()
+
+        fun decodeOrThrow(bytes:ByteArray):CustomStaticMesh {
+            require(CustomCreaturePreflight.checkGLB(bytes)){CustomCreatureIssue.corruptContainer.code}
+            fun fail(issue:CustomCreatureIssue):Nothing=throw CustomImportException(issue)
+            fun u32(i:Int):Int=(bytes[i].toInt() and 255) or ((bytes[i+1].toInt() and 255) shl 8) or ((bytes[i+2].toInt() and 255) shl 16) or ((bytes[i+3].toInt() and 255) shl 24)
+            val jsonLength=u32(12)
+            if(jsonLength<=0 || 20+jsonLength>bytes.size) fail(CustomCreatureIssue.corruptContainer)
+            val root=CustomJson.parseObject(String(bytes,20,jsonLength,Charsets.UTF_8)) ?: fail(CustomCreatureIssue.badJSON)
+            if((root["asset"] as? Map<*,*>)?.get("version") as? String != "2.0") fail(CustomCreatureIssue.versionUnsupported)
+            for(key in listOf("extensionsRequired","extensionsUsed")) if((root[key] as? List<*>)?.isNotEmpty()==true) fail(CustomCreatureIssue.compressed)
+
+            val buffers=root["buffers"] as? List<*> ?: fail(CustomCreatureIssue.malformed)
+            if(buffers.size!=1) fail(CustomCreatureIssue.malformed)
+            val buffer=buffers[0] as? Map<*,*> ?: fail(CustomCreatureIssue.malformed)
+            if(buffer["uri"]!=null) fail(CustomCreatureIssue.externalResource)
+            val bufferLength=(buffer["byteLength"] as? Double)?.toInt() ?: fail(CustomCreatureIssue.malformed)
+            val binStart=20+jsonLength+8
+            if(binStart>bytes.size || bufferLength>bytes.size-binStart || bytes.size-binStart-bufferLength>3) fail(CustomCreatureIssue.corruptContainer)
+            val binEnd=binStart+bufferLength
+            val views=root["bufferViews"] as? List<*> ?: fail(CustomCreatureIssue.malformed)
+            val accessors=root["accessors"] as? List<*> ?: fail(CustomCreatureIssue.malformed)
+
+            class Span(val start:Int,val count:Int,val stride:Int,val component:Int)
+            fun int(value:Any?):Int {
+                val d=value as? Double ?: fail(CustomCreatureIssue.malformed)
+                if(!d.isFinite() || d<0 || d>30*1024*1024 || d!=kotlin.math.floor(d)) fail(CustomCreatureIssue.malformed)
+                return d.toInt()
+            }
+            fun optInt(map:Map<*,*>,key:String,fallback:Int):Int = if(map[key]!=null) int(map[key]) else fallback
+            fun span(index:Any?,type:String,components:Int,allowed:List<Int>):Span {
+                val i=int(index)
+                if(i>=accessors.size) fail(CustomCreatureIssue.malformed)
+                val accessor=accessors[i] as? Map<*,*> ?: fail(CustomCreatureIssue.malformed)
+                val component=int(accessor["componentType"])
+                if(component !in allowed) fail(CustomCreatureIssue.malformed)
+                if(accessor["type"] as? String != type) fail(CustomCreatureIssue.malformed)
+                if(accessor["normalized"] as? Boolean == true) fail(CustomCreatureIssue.malformed)
+                val count=int(accessor["count"])
+                if(count<=0) fail(CustomCreatureIssue.malformed)
+                val viewIndex=int(accessor["bufferView"])
+                if(viewIndex>=views.size) fail(CustomCreatureIssue.malformed)
+                val view=views[viewIndex] as? Map<*,*> ?: fail(CustomCreatureIssue.malformed)
+                if(int(view["buffer"])!=0) fail(CustomCreatureIssue.malformed)
+                val viewOffset=optInt(view,"byteOffset",0)
+                val viewLength=int(view["byteLength"])
+                if(viewOffset%4!=0 || viewLength<=0 || viewOffset+viewLength>bufferLength) fail(CustomCreatureIssue.malformed)
+                val componentSize=when(component){5121->1;5123->2;else->4}
+                val element=componentSize*components
+                val stride=optInt(view,"byteStride",element)
+                if(stride<element || stride%componentSize!=0) fail(CustomCreatureIssue.malformed)
+                val offset=optInt(accessor,"byteOffset",0)
+                if(offset%componentSize!=0 || offset+element>viewLength) fail(CustomCreatureIssue.malformed)
+                val start=binStart+viewOffset+offset
+                if(start+(count-1)*stride+element>binEnd) fail(CustomCreatureIssue.malformed)
+                return Span(start,count,stride,component)
+            }
+            fun float(offset:Int)=Float.fromBits(u32(offset))
+
+            if(root["scene"]!=null && int(root["scene"])!=0) fail(CustomCreatureIssue.malformed)
+            val scenes=root["scenes"] as? List<*> ?: fail(CustomCreatureIssue.multipleNodes)
+            if(scenes.size!=1) fail(CustomCreatureIssue.multipleNodes)
+            val sceneNodes=(scenes[0] as? Map<*,*>)?.get("nodes") as? List<*> ?: fail(CustomCreatureIssue.multipleNodes)
+            if(sceneNodes.size!=1 || int(sceneNodes[0])!=0) fail(CustomCreatureIssue.multipleNodes)
+            val nodes=root["nodes"] as? List<*> ?: fail(CustomCreatureIssue.multipleNodes)
+            if(nodes.size!=1) fail(CustomCreatureIssue.multipleNodes)
+            val node=nodes[0] as? Map<*,*> ?: fail(CustomCreatureIssue.malformed)
+            if(node["children"]!=null || node["matrix"]!=null || node["skin"]!=null) fail(CustomCreatureIssue.malformed)
+            if(int(node["mesh"])!=0) fail(CustomCreatureIssue.malformed)
+
+            val meshes=root["meshes"] as? List<*> ?: fail(CustomCreatureIssue.malformed)
+            if(meshes.size!=1) fail(CustomCreatureIssue.multipleMeshes)
+            val primitives=(meshes[0] as? Map<*,*>)?.get("primitives") as? List<*> ?: fail(CustomCreatureIssue.malformed)
+            if(primitives.size!=1) fail(CustomCreatureIssue.multiplePrimitives)
+            val prim=primitives[0] as? Map<*,*> ?: fail(CustomCreatureIssue.malformed)
+            if(optInt(prim,"mode",4)!=4) fail(CustomCreatureIssue.malformed)
+            val attrs=prim["attributes"] as? Map<*,*> ?: fail(CustomCreatureIssue.malformed)
+            if(attrs["JOINTS_0"]!=null || attrs["WEIGHTS_0"]!=null) fail(CustomCreatureIssue.rigged)
+            if(attrs["POSITION"]==null) fail(CustomCreatureIssue.malformed)
+
+            val positionsSpan=span(attrs["POSITION"],"VEC3",3,listOf(5126))
+            if(positionsSpan.count>CustomCreaturePreflight.MAX_VERTICES) fail(CustomCreatureIssue.modelTooComplex)
+            val positions=FloatArray(positionsSpan.count*3)
+            for(i in 0 until positionsSpan.count) for(k in 0..2) {
+                val v=float(positionsSpan.start+i*positionsSpan.stride+k*4)
+                if(!v.isFinite() || abs(v)>10000) fail(CustomCreatureIssue.malformed)
+                positions[i*3+k]=v
+            }
+            // p' = T + R * (S * p), as glTF composes the node transform
+            fun numbers(key:String,size:Int):DoubleArray? {
+                val raw=node[key] as? List<*> ?: return null
+                if(raw.size!=size) fail(CustomCreatureIssue.malformed)
+                return DoubleArray(size){ j->(raw[j] as? Double)?.takeIf{it.isFinite() && abs(it)<=1000} ?: fail(CustomCreatureIssue.malformed) }
+            }
+            val translation=numbers("translation",3)
+            val scale=numbers("scale",3)
+            if(scale!=null && scale.any{abs(it)<=0.000001}) fail(CustomCreatureIssue.malformed)
+            val q=numbers("rotation",4)
+            var rotation=floatArrayOf(1f,0f,0f, 0f,1f,0f, 0f,0f,1f)
+            if(q!=null){
+                val length=kotlin.math.sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3])
+                if(!length.isFinite() || length<=0.000001) fail(CustomCreatureIssue.malformed)
+                val x=q[0]/length;val y=q[1]/length;val z=q[2]/length;val w=q[3]/length
+                rotation=floatArrayOf((1-2*(y*y+z*z)).toFloat(),(2*(x*y-z*w)).toFloat(),(2*(x*z+y*w)).toFloat(),
+                    (2*(x*y+z*w)).toFloat(),(1-2*(x*x+z*z)).toFloat(),(2*(y*z-x*w)).toFloat(),
+                    (2*(x*z-y*w)).toFloat(),(2*(y*z+x*w)).toFloat(),(1-2*(x*x+y*y)).toFloat())
+            }
+            if(translation!=null || scale!=null || q!=null){
+                for(i in 0 until positionsSpan.count){
+                    val px=positions[i*3]*(scale?.get(0)?.toFloat() ?: 1f)
+                    val py=positions[i*3+1]*(scale?.get(1)?.toFloat() ?: 1f)
+                    val pz=positions[i*3+2]*(scale?.get(2)?.toFloat() ?: 1f)
+                    positions[i*3]=rotation[0]*px+rotation[1]*py+rotation[2]*pz+(translation?.get(0)?.toFloat() ?: 0f)
+                    positions[i*3+1]=rotation[3]*px+rotation[4]*py+rotation[5]*pz+(translation?.get(1)?.toFloat() ?: 0f)
+                    positions[i*3+2]=rotation[6]*px+rotation[7]*py+rotation[8]*pz+(translation?.get(2)?.toFloat() ?: 0f)
                 }
-            }else require(!root.has("materials"))
-            val buf=one(root,"buffers");keys(buf,"byteLength");val length=int(buf.get("byteLength"))
-            require(length<=bytes.size-start && bytes.size-start-length<=3)
-            if(textured){
-                require(int(attrs.get("TEXCOORD_0"))==2)
-                val tex=one(root,"textures");keys(tex,"source");require(int(tex.get("source"))==0)
-                val image=one(root,"images");keys(image,"bufferView","mimeType");require(int(image.get("bufferView"))==3 && image.get("mimeType")=="image/png")
-            }else require(!attrs.has("TEXCOORD_0") && !root.has("textures") && !root.has("images"))
-            val views=root.getJSONArray("bufferViews");val acs=root.getJSONArray("accessors")
-            require(views.length()==(if(textured)4 else 2) && acs.length()==(if(textured)3 else 2))
-            fun range(i:Int,component:Int,type:String,stride:Int,maxCount:Int):Pair<Int,Int>{
-                val a=acs.getJSONObject(i);keys(a,"bufferView","byteOffset","componentType","count","type","min","max")
-                require(int(a.get("bufferView"))==i && int(a.get("componentType"))==component && a.get("type")==type && opt(a,"byteOffset")==0)
-                val count=int(a.get("count"));require(count in 1..maxCount)
-                val v=views.getJSONObject(i);keys(v,"buffer","byteOffset","byteLength","target")
-                val off=opt(v,"byteOffset");val len=int(v.get("byteLength"))
-                require(int(v.get("buffer"))==0 && off%4==0 && len==count*stride && off<=length && len<=length-off)
-                return Pair(start+off,count)
             }
-            val (po,pc)=range(0,5126,"VEC3",12,100000)
-            val (io,ic)=range(1,5125,"SCALAR",4,300000)
-            require(ic%3==0 && (po+pc*12<=io || io+ic*4<=po))
-            val p=FloatArray(pc*3){i->b.getFloat(po+i*4).also{require(it.isFinite() && abs(it)<=10000)}}
-            val indices=IntArray(ic){i->b.getInt(io+i*4).also{require(it in 0 until pc)}}
+
+            val indices:IntArray
+            if(prim["indices"]!=null){
+                val indexSpan=span(prim["indices"],"SCALAR",1,listOf(5121,5123,5125))
+                if(indexSpan.count%3!=0 || indexSpan.count>CustomCreaturePreflight.MAX_INDICES) fail(CustomCreatureIssue.modelTooComplex)
+                indices=IntArray(indexSpan.count)
+                for(i in 0 until indexSpan.count){
+                    val at=indexSpan.start+i*indexSpan.stride
+                    val value=when(indexSpan.component){
+                        5121->bytes[at].toInt() and 255
+                        5123->(bytes[at].toInt() and 255) or ((bytes[at+1].toInt() and 255) shl 8)
+                        else->u32(at)
+                    }
+                    if(value>=positionsSpan.count) fail(CustomCreatureIssue.malformed)
+                    indices[i]=value
+                }
+            }else{
+                if(positionsSpan.count%3!=0) fail(CustomCreatureIssue.malformed)
+                indices=IntArray(positionsSpan.count){it}
+            }
+
+            var baseColor=doubleArrayOf(.04,.62,.58,1.0);var metallic=.08;var roughness=.58
             var uv:FloatArray?=null;var png:ByteArray?=null
-            if(textured){
-                val (uo,uc)=range(2,5126,"VEC2",8,100000);require(uc==pc)
-                val v=views.getJSONObject(3);keys(v,"buffer","byteOffset","byteLength")
-                val off=int(v.get("byteOffset"));val len=int(v.get("byteLength"))
-                require(int(v.get("buffer"))==0 && off%4==0 && off<=length && len<=length-off && len in 33..8*1024*1024)
-                val spans=listOf(po to po+pc*12,io to io+ic*4,uo to uo+uc*8,start+off to start+off+len).sortedBy{it.first}
-                require(spans.zipWithNext().all{(a,b)->a.second<=b.first})
-                val image=bytes.copyOfRange(start+off,start+off+len)
-                val header=ByteBuffer.wrap(image).order(ByteOrder.BIG_ENDIAN)
-                require(image.take(8).map{it.toInt() and 255}==listOf(137,80,78,71,13,10,26,10) && header.getInt(8)==13 && header.getInt(12)==0x49484452)
-                require(header.getInt(16) in 1..2048 && header.getInt(20) in 1..2048 && image[24].toInt()==8 && image[25].toInt() in listOf(2,6) && image[26].toInt()==0 && image[27].toInt()==0 && image[28].toInt()==0)
-                uv=FloatArray(uc*2){i->b.getFloat(uo+i*4).also{require(it.isFinite() && it in 0f..1f)}}
-                png=image
+            if(prim["material"]!=null){
+                val index=int(prim["material"])
+                val materials=root["materials"] as? List<*> ?: fail(CustomCreatureIssue.malformed)
+                if(index>=materials.size) fail(CustomCreatureIssue.malformed)
+                val material=materials[index] as? Map<*,*> ?: fail(CustomCreatureIssue.malformed)
+                (material["alphaMode"] as? String)?.let{ if(it!="OPAQUE" && it!="MASK") fail(CustomCreatureIssue.textureUnsupported) }
+                val pbr=material["pbrMetallicRoughness"] as? Map<*,*>
+                if(pbr!=null){
+                    fun unit(value:Any?):Double {
+                        val d=value as? Double ?: fail(CustomCreatureIssue.malformed)
+                        if(!d.isFinite() || d !in 0.0..1.0) fail(CustomCreatureIssue.malformed)
+                        return d
+                    }
+                    (pbr["baseColorFactor"] as? List<*>)?.let{raw->
+                        if(raw.size!=4) fail(CustomCreatureIssue.malformed)
+                        baseColor=DoubleArray(4){unit(raw[it])};baseColor[3]=1.0
+                    }
+                    pbr["metallicFactor"]?.let{metallic=unit(it)}
+                    pbr["roughnessFactor"]?.let{roughness=unit(it)}
+                    val texture=pbr["baseColorTexture"] as? Map<*,*>
+                    if(texture!=null){
+                        texture["texCoord"]?.let{ if(int(it)!=0) fail(CustomCreatureIssue.textureUnsupported) }
+                        val textureIndex=int(texture["index"])
+                        val textures=root["textures"] as? List<*> ?: fail(CustomCreatureIssue.textureUnsupported)
+                        if(textureIndex>=textures.size) fail(CustomCreatureIssue.textureUnsupported)
+                        val textureItem=textures[textureIndex] as? Map<*,*> ?: fail(CustomCreatureIssue.textureUnsupported)
+                        val source=int(textureItem["source"])
+                        val images=root["images"] as? List<*> ?: fail(CustomCreatureIssue.textureUnsupported)
+                        if(source>=images.size) fail(CustomCreatureIssue.textureUnsupported)
+                        val image=images[source] as? Map<*,*> ?: fail(CustomCreatureIssue.textureUnsupported)
+                        if(image["uri"]!=null) fail(CustomCreatureIssue.externalResource)
+                        if(image["mimeType"] as? String!="image/png") fail(CustomCreatureIssue.textureUnsupported)
+                        val viewIndex=int(image["bufferView"])
+                        if(viewIndex>=views.size) fail(CustomCreatureIssue.textureUnsupported)
+                        val view=views[viewIndex] as? Map<*,*> ?: fail(CustomCreatureIssue.textureUnsupported)
+                        if(view["byteStride"]!=null || int(view["buffer"])!=0) fail(CustomCreatureIssue.textureUnsupported)
+                        val viewOffset=optInt(view,"byteOffset",0)
+                        val viewLength=int(view["byteLength"])
+                        if(viewOffset%4!=0 || viewOffset+viewLength>bufferLength || viewLength<33 || viewLength>CustomCreaturePreflight.MAX_IMAGE_BYTES) {
+                            fail(CustomCreatureIssue.textureTooLarge)
+                        }
+                        val imageBytes=bytes.copyOfRange(binStart+viewOffset,binStart+viewOffset+viewLength)
+                        val size=CustomCreaturePreflight.pngSize(imageBytes) ?: fail(CustomCreatureIssue.textureUnsupported)
+                        if(size.first !in 1..2048 || size.second !in 1..2048) fail(CustomCreatureIssue.textureTooLarge)
+                        val colorType=imageBytes[25].toInt() and 255
+                        if((imageBytes[24].toInt() and 255)!=8 || (colorType!=2 && colorType!=6) ||
+                            imageBytes[26].toInt()!=0 || imageBytes[27].toInt()!=0 || imageBytes[28].toInt()!=0) {
+                            fail(CustomCreatureIssue.textureUnsupported)
+                        }
+                        png=imageBytes
+                    }
+                }
             }
-            CustomStaticMesh(p,indices,baseColor,metallic,roughness,uv,png)
-        }.getOrNull()
+            if(png!=null){
+                val uvAccessor=attrs["TEXCOORD_0"] ?: fail(CustomCreatureIssue.textureUnsupported)
+                val uvSpan=span(uvAccessor,"VEC2",2,listOf(5126))
+                if(uvSpan.count!=positionsSpan.count) fail(CustomCreatureIssue.malformed)
+                val coords=FloatArray(uvSpan.count*2)
+                for(i in 0 until uvSpan.count) for(k in 0..1){
+                    val value=float(uvSpan.start+i*uvSpan.stride+k*4)
+                    if(!value.isFinite() || value !in 0f..1f) fail(CustomCreatureIssue.malformed)
+                    coords[i*2+k]=value
+                }
+                uv=coords
+            }
+            return CustomStaticMesh(positions,indices,baseColor,metallic,roughness,uv,png)
+        }
     }
-    // Rebuild a canonical local GLB. The foreign JSON and buffer are never sent to Filament.
+
     fun canonicalGLB(sanitizedPNG:ByteArray?=null):ByteBuffer {
         require((uv==null)==(sanitizedPNG==null) && (png==null)==(sanitizedPNG==null))
         require(sanitizedPNG==null || sanitizedPNG.size in 33..20*1024*1024)
@@ -113,18 +247,9 @@ internal data class CustomStaticMesh(val positions:FloatArray,val indices:IntArr
         val rawTotal=coreBytes+uvBytes+texBytes;val total=(rawTotal+3)/4*4
         var json="""{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":2},"indices":1,"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorFactor":[${baseColor.joinToString(",")}],"metallicFactor":$metallic,"roughnessFactor":$roughness}}],"buffers":[{"byteLength":$total}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":$pBytes,"target":34962},{"buffer":0,"byteOffset":$pBytes,"byteLength":$iBytes,"target":34963},{"buffer":0,"byteOffset":${pBytes+iBytes},"byteLength":$nBytes,"target":34962}],"accessors":[{"bufferView":0,"componentType":5126,"count":$count,"type":"VEC3","min":[${lo.joinToString(",")}],"max":[${hi.joinToString(",")}]},{"bufferView":1,"componentType":5125,"count":${indices.size},"type":"SCALAR"},{"bufferView":2,"componentType":5126,"count":$count,"type":"VEC3"}]}"""
         if(sanitizedPNG!=null){
-            // Build all additions from bounded numeric fields, never foreign JSON.
-            val root=JSONObject(json)
-            root.getJSONArray("meshes").getJSONObject(0).getJSONArray("primitives").getJSONObject(0).getJSONObject("attributes").put("TEXCOORD_0",3)
-            root.getJSONArray("materials").getJSONObject(0).getJSONObject("pbrMetallicRoughness").put("baseColorTexture",JSONObject().put("index",0))
-            root.getJSONArray("buffers").getJSONObject(0).put("byteLength",rawTotal)
-            root.getJSONArray("bufferViews").put(JSONObject().put("buffer",0).put("byteOffset",coreBytes).put("byteLength",uvBytes).put("target",34962))
-                .put(JSONObject().put("buffer",0).put("byteOffset",coreBytes+uvBytes).put("byteLength",texBytes))
-            root.getJSONArray("accessors").put(JSONObject().put("bufferView",3).put("componentType",5126).put("count",count).put("type","VEC2"))
-            root.put("images",JSONArray().put(JSONObject().put("bufferView",4).put("mimeType","image/png")))
-            root.put("samplers",JSONArray().put(JSONObject().put("wrapS",33071).put("wrapT",33071)))
-            root.put("textures",JSONArray().put(JSONObject().put("source",0).put("sampler",0)))
-            json=root.toString()
+            // Built from bounded numeric fields as a plain string, so no foreign JSON is trusted
+            // and the class stays runnable on a plain JVM (tests/custom_import/main.kt).
+            json="""{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":2,"TEXCOORD_0":3},"indices":1,"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorFactor":[${baseColor.joinToString(",")}],"metallicFactor":$metallic,"roughnessFactor":$roughness,"baseColorTexture":{"index":0,"texCoord":0}}}],"buffers":[{"byteLength":$rawTotal}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":$pBytes,"target":34962},{"buffer":0,"byteOffset":$pBytes,"byteLength":$iBytes,"target":34963},{"buffer":0,"byteOffset":${pBytes+iBytes},"byteLength":$nBytes,"target":34962},{"buffer":0,"byteOffset":$coreBytes,"byteLength":$uvBytes,"target":34962},{"buffer":0,"byteOffset":${coreBytes+uvBytes},"byteLength":$texBytes}],"accessors":[{"bufferView":0,"componentType":5126,"count":$count,"type":"VEC3","min":[${lo.joinToString(",")}],"max":[${hi.joinToString(",")}]},{"bufferView":1,"componentType":5125,"count":${indices.size},"type":"SCALAR"},{"bufferView":2,"componentType":5126,"count":$count,"type":"VEC3"},{"bufferView":3,"componentType":5126,"count":$count,"type":"VEC2"}],"images":[{"bufferView":4,"mimeType":"image/png"}],"samplers":[{"wrapS":33071,"wrapT":33071}],"textures":[{"source":0,"sampler":0}]}"""
         }
         val j=json.toByteArray(Charsets.UTF_8);val padded=(j.size+3)/4*4
         val out=ByteBuffer.allocateDirect(28+padded+total).order(ByteOrder.LITTLE_ENDIAN)

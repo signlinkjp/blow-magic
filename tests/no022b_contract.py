@@ -131,3 +131,10 @@ for name, ok in checks.items():
     print(('PASS ' if ok else 'FAIL ') + name)
 assert all(checks.values()), [n for n, v in checks.items() if not v]
 print(f'No.022-B stage source contracts: {len(checks)} PASS')
+
+# No.025-B: the shipped "MY MAGIC CREATURE" importer has its own contract, and it is part of the
+# same shared step so the render workflow fails on a regression without editing the workflow.
+import subprocess, sys
+result = subprocess.run([sys.executable, str(root / 'tests/no025b_contract.py')])
+if result.returncode != 0:
+    raise SystemExit('No.025-B importer contract failed')

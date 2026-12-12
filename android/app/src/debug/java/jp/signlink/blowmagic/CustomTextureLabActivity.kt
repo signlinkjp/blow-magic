@@ -16,7 +16,7 @@ class CustomTextureLabActivity:Activity() {
         val view=CreatureStageView(this)
         stage=view;root.addView(view,FrameLayout.LayoutParams(-1,-1));setContentView(root)
         val bytes=Base64.decode(FIXTURE,Base64.DEFAULT)
-        view.setDebugTextureFixture(bytes)
+        view.setCustomStatic(bytes)
         Log.i("CreatureStage","CUSTOM_TEXTURE_LAB_REQUEST bytes=${bytes.size}")
     }
     override fun onStart(){super.onStart();stage?.resume()}

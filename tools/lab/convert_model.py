@@ -286,5 +286,30 @@ def main(src, dst):
         len(prepared), len(skin['joints']) if skin else 0))
 
 
+def stage_custom_fixture(dst: str) -> None:
+    """Copy the import fixture next to the converted models.
+
+    No.025-B needs the same small .glb on both sides of the `no022-lab` run: the iOS app finds
+    `models/custom-lab.glb` and the Android app finds `assets/custom-lab.glb`, so the CI can ask
+    the shipping importer to read a real file without the workflow file gaining a new step.
+    """
+    import os
+    import shutil
+    source = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..',
+                          'tests', 'fixtures', 'custom', 'static-normals-typical.glb')
+    source = os.path.normpath(source)
+    if not os.path.isfile(source):
+        return
+    root = os.path.dirname(os.path.abspath(__file__))
+    for part in (('..', '..', 'ios', 'BlowMagic', 'models', 'custom-lab.glb'),
+                 ('..', '..', 'assets', 'creaturelab', 'custom-lab.glb')):
+        target = os.path.normpath(os.path.join(root, *part))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if not os.path.isfile(target) or os.path.getmtime(target) < os.path.getmtime(source):
+            shutil.copyfile(source, target)
+            print('custom import fixture -> %s' % target)
+
+
 if __name__ == '__main__':
     main(sys.argv[1], sys.argv[2])
+    stage_custom_fixture(sys.argv[2])

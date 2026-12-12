@@ -113,8 +113,8 @@ class CreatureStageView(context: Context) : TextureView(context) {
     private val feetScreen = PointF()
     private var mouthValid = false
     private var pendingModel: String? = null
-    private var debugFixtureBytes:ByteArray?=null
-    private var debugStatic=false
+    private var customBytes:ByteArray?=null
+    private var customStatic=false
     private var customAnchor=floatArrayOf(.5f,.65f,.5f)
     internal fun setCustomAnchor(x:Float,y:Float,z:Float){if(floatArrayOf(x,y,z).all{it.isFinite() && it in 0f..1f})customAnchor=floatArrayOf(x,y,z)}
     val ready: Boolean get() = creature != null
@@ -213,15 +213,14 @@ class CreatureStageView(context: Context) : TextureView(context) {
     // ------------------------------------------------------------------ public API
 
     /** 0 = hidden, [DRAGON] / [TREX] = that creature. */
-    internal fun setDebugTextureFixture(bytes:ByteArray) {
-        if((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)==0)return
-        debugFixtureBytes=bytes.copyOf();kind=99;mouthValid=false;loadFailed=false;firstFailureNanos=0L;stallLoggedNanos=0L;recoveryAttempted=false;stallFallbackDelivered=false
+    internal fun setCustomStatic(bytes:ByteArray) {
+        customBytes=bytes.copyOf();kind=99;mouthValid=false;loadFailed=false;firstFailureNanos=0L;stallLoggedNanos=0L;recoveryAttempted=false;stallFallbackDelivered=false
         if(isAvailable)load("texture-fixture") else pendingModel="texture-fixture"
     }
     fun setCreature(value: Int) {
         if (value == kind) return
         kind = value
-        debugFixtureBytes=null;debugStatic=false
+        customBytes=null;customStatic=false
         pendingModel = null; mouthValid = false; firstFailureNanos = 0L; stallLoggedNanos = 0L; recoveryAttempted = false; loadFailed = false; stallFallbackDelivered = false
         if (value == 0) {
             creature?.let { scene.removeEntities(it.entities); assetLoader.destroyAsset(it) }
@@ -380,12 +379,12 @@ class CreatureStageView(context: Context) : TextureView(context) {
         }
         creature = null; animator = null; animIndex = -1; mouthValid = false
         bones.clear(); boneAxes.clear(); preModify.clear(); lastSet.clear(); eyes = emptyList(); nameOfEntity.clear()
-        debugStatic=key=="texture-fixture"
-        spec = CreatureLabRig.spec(if(debugStatic)"trex" else key)
+        customStatic=key=="texture-fixture"
+        spec = CreatureLabRig.spec(if(customStatic)"trex" else key)
         loadFailed = false
         val started = System.nanoTime()
         val asset = try {
-            if(debugStatic) CustomStaticRenderer.load(debugFixtureBytes ?: error("fixture missing"),assetLoader,resourceLoader,scene) else {
+            if(customStatic) CustomStaticRenderer.load(customBytes ?: error("fixture missing"),assetLoader,resourceLoader,scene) else {
             val bytes = context.assets.open(spec.assetName).use { it.readBytes() }
             val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
             buffer.put(bytes); buffer.flip()
@@ -401,17 +400,17 @@ class CreatureStageView(context: Context) : TextureView(context) {
             Log.e(TAG, "STAGE_MODEL_MISSING ${spec.assetName}")
             return
         }
-        if(!debugStatic){resourceLoader.loadResources(asset);scene.addEntities(asset.entities)}
+        if(!customStatic){resourceLoader.loadResources(asset);scene.addEntities(asset.entities)}
         creature = asset
-        if(debugStatic)Log.i(TAG,"CUSTOM_TEXTURE_LAB_LOADED entities=${asset.entities.size}")
+        if(customStatic)Log.i(TAG,"CUSTOM_TEXTURE_LAB_LOADED entities=${asset.entities.size}")
         for (entity in asset.entities) {
             val name = asset.getName(entity) ?: continue
             bones[name] = entity
             nameOfEntity[entity] = name
         }
-        jawEntity = if(debugStatic)0 else asset.getFirstEntityByName(spec.jawBone)
-        headEntity = if(debugStatic)0 else asset.getFirstEntityByName(spec.headBone)
-        eyes = if(debugStatic)emptyList() else spec.eyeBones.mapNotNull { bones[it] }
+        jawEntity = if(customStatic)0 else asset.getFirstEntityByName(spec.jawBone)
+        headEntity = if(customStatic)0 else asset.getFirstEntityByName(spec.headBone)
+        eyes = if(customStatic)emptyList() else spec.eyeBones.mapNotNull { bones[it] }
 
         // normalise to about 1 unit tall with the feet on y = 0, then place it with the stage frame
         val box = asset.boundingBox
@@ -489,7 +488,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
         val heightPx = view.viewport.height
         if (widthPx <= 0 || heightPx <= 0) return
 
-        if(debugStatic){
+        if(customStatic){
             updateCamera(widthPx,heightPx,framingFor(widthPx.toFloat(),heightPx.toFloat()))
             stageBounds?.let{b->
                 val local=floatArrayOf(b.minX+(b.maxX-b.minX)*customAnchor[0],b.minY+(b.maxY-b.minY)*customAnchor[1],b.minZ+(b.maxZ-b.minZ)*customAnchor[2])

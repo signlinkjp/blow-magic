@@ -57,20 +57,9 @@ struct CustomTextureLab:View {
 }
 #endif
 
-#if DEBUG
-// Bounded file read and single-image decode. No cloud upload or broad Photos permission.
-enum CustomImportLab {
-    static func read(_ url:URL,limit:Int) throws -> Data {
-        let access=url.startAccessingSecurityScopedResource()
-        defer {if access{url.stopAccessingSecurityScopedResource()}}
-        let handle=try FileHandle(forReadingFrom:url);defer{try? handle.close()}
-        var result=Data()
-        while let chunk=try handle.read(upToCount:65536),!chunk.isEmpty {
-            guard chunk.count<=limit-result.count else{throw CocoaError(.fileReadTooLarge)}
-            result.append(chunk)
-        }
-        return result
-    }
+// No.025-B: the shipped half of the importer. Bounded single-image decode and the SceneKit
+// scene built only from the numbers the decoder produced. No cloud upload, no Photos library.
+enum CustomImportRender {
     static func image(_ bytes:Data)->UIImage? {
         guard bytes.count<=15*1024*1024,let source=CGImageSourceCreateWithData(bytes as CFData,nil),
               CGImageSourceGetCount(source)==1,
@@ -101,27 +90,3 @@ enum CustomImportLab {
         return scene
     }
 }
-// One explicitly saved local slot; atomic replacement, no retained provider URL.
-struct CustomSavedAsset:Codable {
-    let bytes:Data;let glb:Bool;let anchor:[Double];let scale:Double
-    var valid:Bool {bytes.count>0 && bytes.count<=(glb ? 30:15)*1024*1024 &&
-        anchor.count==3 && anchor.allSatisfy{$0.isFinite && (0...1).contains($0)} &&
-        scale.isFinite && (0.2...0.85).contains(scale)}
-    static func url() throws -> URL {
-        let dir=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
-        return dir.appendingPathComponent("custom-character-v1.plist")
-    }
-    func save() throws {
-        guard valid else{throw CocoaError(.fileWriteUnknown)}
-        let encoder=PropertyListEncoder();encoder.outputFormat = .binary
-        let u=try Self.url();try encoder.encode(self).write(to:u,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
-        var target=u;var values=URLResourceValues();values.isExcludedFromBackup=true;try? target.setResourceValues(values)
-    }
-    static func load() throws -> CustomSavedAsset {
-        let data=try CustomImportLab.read(url(),limit:31*1024*1024)
-        let item=try PropertyListDecoder().decode(Self.self,from:data)
-        guard item.valid else{throw CocoaError(.fileReadCorruptFile)};return item
-    }
-    static func delete() throws {let u=try url();if FileManager.default.fileExists(atPath:u.path){try FileManager.default.removeItem(at:u)}}
-}
-#endif

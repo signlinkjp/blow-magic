@@ -251,7 +251,21 @@ for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_prob
 dump_app_log dragon
 dump_log dragon
 
-# 4) A/B: the debug-only render lab draws the same GLBs through the same Filament path on an
+# 4) the shipped importer: the bundled fixture is read through the same import path a user's file
+#    takes (bounded read -> preflight reasons -> strict decode -> canonical GLB -> Filament), and
+#    the screenshot shows the imported character in the LIVE MAGIC screen. No.025-B.
+adbs shell am force-stop "$PACKAGE" || true
+launcher_down
+launch --ez fromHome true --ez customlab true --ez stagecast true --ei magic_lab_effect 2 --ez stageprobe true || say "custom import launch failed"
+sleep 14
+capture 04-stage-custom.png
+sleep 8
+capture 04b-stage-custom.png
+for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_probe "$probe" custom-; done
+dump_app_log custom
+dump_log custom
+
+# 5) A/B: the debug-only render lab draws the same GLBs through the same Filament path on an
 #    opaque surface, in a window of its own. Its own PNGs say whether the creature renders at all
 #    on this emulator, which tells a renderer problem apart from a compositing one. Best effort:
 #    the captures above are already on disk and the gate does not depend on this.

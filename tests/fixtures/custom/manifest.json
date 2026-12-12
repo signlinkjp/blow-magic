@@ -1,0 +1,131 @@
+{
+  "static-uv-texture.glb": {
+    "bytes": 1212,
+    "issue": null,
+    "vertices": 3,
+    "triangles": 1,
+    "bounds": [
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0
+    ],
+    "textured": true
+  },
+  "static-normals-typical.glb": {
+    "bytes": 1396,
+    "issue": null,
+    "vertices": 3,
+    "triangles": 1,
+    "bounds": [
+      0.0,
+      0.0,
+      0.0,
+      2.0,
+      2.0,
+      0.0
+    ],
+    "textured": true
+  },
+  "static-node-transform.glb": {
+    "bytes": 680,
+    "issue": null,
+    "vertices": 3,
+    "triangles": 1,
+    "bounds": [
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.5,
+      0.0
+    ],
+    "textured": false
+  },
+  "static-quad-colour.glb": {
+    "bytes": 800,
+    "issue": null,
+    "vertices": 4,
+    "triangles": 2,
+    "bounds": [
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0
+    ],
+    "textured": false
+  },
+  "reject-rigged.glb": {
+    "bytes": 1196,
+    "issue": "rigged"
+  },
+  "reject-animated.glb": {
+    "bytes": 1008,
+    "issue": "animated"
+  },
+  "reject-multi-primitive.glb": {
+    "bytes": 660,
+    "issue": "multiplePrimitives"
+  },
+  "reject-multi-mesh.glb": {
+    "bytes": 728,
+    "issue": "multipleMeshes"
+  },
+  "reject-too-many-vertices.glb": {
+    "bytes": 648,
+    "issue": "modelTooComplex"
+  },
+  "reject-multi-node.glb": {
+    "bytes": 668,
+    "issue": "multipleNodes"
+  },
+  "reject-draco.glb": {
+    "bytes": 744,
+    "issue": "compressed"
+  },
+  "reject-texture-large.glb": {
+    "bytes": 59736,
+    "issue": "textureTooLarge"
+  },
+  "reject-texture-jpeg.glb": {
+    "bytes": 1108,
+    "issue": "textureUnsupported"
+  },
+  "reject-external-uri.glb": {
+    "bytes": 676,
+    "issue": "externalResource"
+  },
+  "reject-truncated.glb": {
+    "bytes": 639,
+    "issue": "corruptContainer"
+  },
+  "reject-not-glb.glb": {
+    "bytes": 27,
+    "issue": "notGLB"
+  },
+  "reject-bad-json.glb": {
+    "bytes": 28,
+    "issue": "badJSON"
+  },
+  "reject-no-mesh.glb": {
+    "bytes": 48,
+    "issue": "malformed"
+  },
+  "reject-version.glb": {
+    "bytes": 48,
+    "issue": "versionUnsupported"
+  },
+  "reject-empty.glb": {
+    "bytes": 0,
+    "issue": "emptyFile"
+  },
+  "generated-oversize-30mb.glb": {
+    "bytes": 31457281,
+    "issue": "tooLarge",
+    "generated": true
+  }
+}

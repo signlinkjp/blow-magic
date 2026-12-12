@@ -14,8 +14,9 @@ What this pins (source level — the device behaviour is the `no022-lab` capture
 3. **Capture no longer blocks the main thread.** The frame composite, Core Image render and
    `AVAssetWriter` append run on one encode queue, and `stop()` queues the finish behind them.
 4. **Audio comes back after an interruption** instead of staying muted for the rest of the screen.
-5. **The bring-your-own-creature lab is still debug-gated** (so nobody ships it by accident
-   without its own review).
+5. **The bring-your-own-creature importer ships** (No.025-B): the iOS screen no longer hides it
+   behind `#if DEBUG`, the Android panel is not behind the debuggable flag, and the reason table
+   and its single-slot store are release code. See tests/no025b_contract.py for the details.
 
 Run: python3 tests/no025_contract.py
 """
@@ -147,10 +148,11 @@ checks = {
         'if type == .ended { self.interrupted=false }' in audio
         and 'if self.isActive, self.micEnabled, !self.engine.isRunning { self.requestMic() }' in capture,
 
-    # 5. the user-imported creature stays a lab until it is reviewed on its own
-    'the custom-creature importer is still debug-only':
-        custom.count('#if DEBUG') >= 2 and '#if DEBUG' in magic
-        and 'MY MAGIC CREATURE' in magic and '#endif' in custom,
+    # 5. No.025-B: the user-imported creature is a shipped feature with its own reason table
+    'the custom-creature importer is part of the shipping screen':
+        '#if DEBUG' not in magic and 'MY MAGIC CREATURE' in magic
+        and 'CustomImportFile.read' in magic and 'CustomCreatureIssue' in magic
+        and 'CustomImportRender' in custom,
 }
 
 # the five flame sizes the shipping screens will show, printed so a reviewer can see the range

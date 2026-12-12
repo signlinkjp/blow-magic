@@ -45,6 +45,7 @@ struct MagicScreen: View {
     @State private var customRevision=UUID()
     @State private var customPicker=false
     @State private var customMessage=""
+    @State private var customIssue:CustomCreatureIssue?
     @State private var customScene:SCNScene?
     @State private var customBytes:Data?
     @State private var customXYZ=[0.5,0.65,0.5]
@@ -138,34 +139,29 @@ struct MagicScreen: View {
                     Toggle(capture.front ? tr("口元自動追跡") : tr("相手の顔を自動追跡"), isOn:$autoTrack).font(.caption)
                     }.font(.caption)
                     HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{creature = $0 ? MagicEditionAccess.creature(creatureChoice) : 0})).font(.caption); if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=MagicEditionAccess.creature($0)} } }
-                    #if DEBUG
-                    DisclosureGroup("MY MAGIC CREATURE • Preview") {
-                        Button("PNG / JPEG / GLB") {touch=false;customPicker=true}.disabled(capture.media.busy)
+                    DisclosureGroup(tr("MY MAGIC CREATURE（持ち込み3D）")) {
+                        Text(tr("端末内のGLB・PNG・JPEGを読み込みます。外部に送信しません。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
+                        Text(tr("対応：静的・単一メッシュGLB（30MBまで）、PNGテクスチャ1枚（2048pxまで）。リグ・アニメーション・複数メッシュは未対応です。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
+                        Button(tr("ファイルを選ぶ（GLB / PNG / JPEG）")){touch=false;customPicker=true}.disabled(capture.media.busy)
                         if customImage != nil {
-                            Text("Tap the mouth on your image").font(.caption)
-                            Slider(value:$customScale,in:0.2...0.85).disabled(capture.media.busy).accessibilityLabel("Image scale")
-                            Text("Anchor: \(Int(customAnchor.x*100))%, \(Int(customAnchor.y*100))%").font(.caption)
-                            Button("Remove image"){customImage=nil;customBytes=nil;customRevision=UUID();customMessage=""}.disabled(capture.media.busy)
+                            Text(tr("画像の口の位置をタップしてください")).font(.caption2)
+                            HStack{Text(tr("大きさ")).font(.caption2);Slider(value:$customScale,in:0.2...0.85).disabled(capture.media.busy).accessibilityLabel(tr("大きさ"))}
+                            Text("\(Int(customAnchor.x*100))%, \(Int(customAnchor.y*100))%").font(.caption2)
+                            Button(tr("このキャラクターを取り除く")){removeCustom()}.disabled(capture.media.busy)
                         }
                         if customScene != nil {
-                            Text("Tap model surface or adjust X / Y / Z").font(.caption)
-                            ForEach(0..<3,id:\.self){i in
-                                HStack{Text(["X","Y","Z"][i]);Slider(value:Binding(get:{customXYZ[i]},set:{customXYZ[i]=$0}),in:0...1).disabled(capture.media.busy)}
-                            }
-                            Button("Remove 3D"){customScene=nil;customBytes=nil;customRevision=UUID()}.disabled(capture.media.busy)
+                            Text(tr("表面をタップするか X / Y / Z で口の位置を調整")).font(.caption2)
+                            ForEach(0..<3,id:\.self){i in HStack{Text(["X","Y","Z"][i]).font(.caption2);Slider(value:Binding(get:{customXYZ[i]},set:{customXYZ[i]=$0}),in:0...1).disabled(capture.media.busy)}}
+                            Button(tr("このキャラクターを取り除く")){removeCustom()}.disabled(capture.media.busy)
                         }
                         HStack{
-                            Button("Save"){guard let bytes=customBytes else{return};do{
-                                let is3D=customScene != nil
-                                try CustomSavedAsset(bytes:bytes,glb:is3D,anchor:is3D ? customXYZ:[Double(customAnchor.x),Double(customAnchor.y),0],scale:customScale).save()
-                                customMessage="Saved locally"
-                            }catch{customMessage="Save failed"}}.disabled(capture.media.busy || customBytes==nil || (customScene==nil && customImage==nil))
-                            Button("Load"){do{let saved=try CustomSavedAsset.load();applyCustom(saved)}catch{customMessage="No valid saved character"}}.disabled(capture.media.busy)
-                            Button("Delete saved"){do{try CustomSavedAsset.delete();customMessage="Saved character deleted"}catch{customMessage="Delete failed"}}.disabled(capture.media.busy)
-                        }
-                        if !customMessage.isEmpty{Text(customMessage).font(.caption)}
+                            Button(tr("端末に保存")){saveCustom()}.disabled(capture.media.busy || customBytes==nil || (customScene==nil && customImage==nil))
+                            Button(tr("呼び出す")){loadCustom()}.disabled(capture.media.busy)
+                            Button(tr("保存を削除")){deleteCustom()}.disabled(capture.media.busy)
+                        }.font(.caption)
+                        if let issue=customIssue{Text(tr(issue.message)).font(.caption2).foregroundColor(.orange).fixedSize(horizontal:false,vertical:true)}
+                        if !customMessage.isEmpty{Text(customMessage).font(.caption2).fixedSize(horizontal:false,vertical:true)}
                     }.font(.caption)
-                    #endif
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Magic.allCases,id:\.self) { m in
                         let chosen = effect == m
                         Button { capture.sfx.ui("ui_tap");effect=m } label: { Text(tr(m.rawValue)).font(.subheadline.weight(chosen ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(chosen ? AnyShapeStyle(m.accent.opacity(0.85)) : AnyShapeStyle(Color.white.opacity(0.10)),in:RoundedRectangle(cornerRadius:12,style:.continuous)).overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(chosen ? Color.white.opacity(0.55) : Color.white.opacity(0.12),lineWidth:1)).shadow(color:chosen ? m.accent.opacity(0.55) : .clear,radius:8) }
@@ -179,17 +175,13 @@ struct MagicScreen: View {
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
         .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.start() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }
-        #if DEBUG
         .fileImporter(isPresented:$customPicker,allowedContentTypes:[.png,.jpeg,UTType(filenameExtension:"glb") ?? .data]) { result in
             guard !capture.media.busy else{return}
             do {
                 let url=try result.get()
-                let isGLB=url.pathExtension.lowercased()=="glb"
-                let bytes=try CustomImportLab.read(url,limit:(isGLB ? 30:15)*1024*1024)
-                applyCustom(CustomSavedAsset(bytes:bytes,glb:isGLB,anchor:isGLB ? [0.5,0.65,0.5]:[0.5,0.35,0],scale:0.65))
-            }catch{customMessage="File not imported"}
+                importURL(url,glb:url.pathExtension.lowercased()=="glb")
+            }catch {customIssue = .corruptContainer;customMessage=""}
         }
-        #endif
         .onChange(of:creature){value in if value != 0 {customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID()}}
         .onAppear {
             if initialCreature != 0 { creature = initialCreature; creatureChoice = initialCreature }
@@ -197,26 +189,93 @@ struct MagicScreen: View {
             // No.025: the render lab keeps the compact cast panel, so the capture shows the flame
             // size control next to the cast button (it used to hide every control).
             if let labEffect {effect=labEffect;displayMode=1}
+            runImportSmokeTest()
+            if let path=CustomCreatureLab.path {importLabFile(path)}
             if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() }
         }
         .onDisappear { if !showAR && !arOpening {capture.stop()}; touch=false }
         .onChange(of:phase) { p in guard !showAR && !arOpening else {return}; if p == .active { capture.start() } else { capture.stop(); touch=false } }
     }
-    #if DEBUG
+    // No.025-B: the importer is part of the shipping screen. Reading, validating and building the
+    // SceneKit scene all happen off the main thread (a 30 MB file would otherwise stall the live
+    // camera), and the answer lands as either a reason from CustomCreatureIssue or a ready scene.
+    private func importURL(_ url:URL, glb:Bool) {
+        guard !capture.media.busy else{return}
+        customIssue=nil;customMessage=tr("読み込み中…")
+        DispatchQueue.global(qos:.userInitiated).async {
+            let bytes:Data
+            do { bytes=try CustomImportFile.read(url,limit:(glb ? 30:15)*1024*1024) }
+            catch CustomImportFile.Failure.tooLarge { self.onMain(.failure(.tooLarge));return }
+            catch { self.onMain(.failure(.corruptContainer));return }
+            self.importBytes(bytes,glb:glb,anchor:glb ? [0.5,0.65,0.5]:[0.5,0.35,0],scale:0.65)
+        }
+    }
     private func applyCustom(_ saved:CustomSavedAsset) {
         guard saved.valid,!capture.media.busy else{return}
-        if saved.glb {
-            guard let scene=CustomImportLab.scene(saved.bytes) else{customMessage="Unsupported GLB profile";return}
-            touch=false;creature=0;customImage=nil;customScene=scene;customXYZ=saved.anchor
-            customMessage="Static 3D ready • tap surface"
-        }else{
-            guard let image=CustomImportLab.image(saved.bytes) else{customMessage="Unsupported image";return}
-            touch=false;creature=0;customScene=nil;customImage=image;customAnchor=CGPoint(x:saved.anchor[0],y:saved.anchor[1])
-            customMessage="Image ready • tap mouth"
+        customIssue=nil;customMessage=tr("読み込み中…")
+        DispatchQueue.global(qos:.userInitiated).async {
+            self.importBytes(saved.bytes,glb:saved.glb,anchor:saved.anchor,scale:saved.scale)
         }
-        customBytes=saved.bytes;customScale=saved.scale;customRevision=UUID()
     }
-    #endif
+    private func importBytes(_ bytes:Data, glb:Bool, anchor:[Double], scale:Double) {
+        if glb {
+            if let issue=CustomCreaturePreflight.diagnose(bytes) {onMain(.failure(issue));return}
+            guard let scene=CustomImportRender.scene(bytes) else{onMain(.failure(.malformed));return}
+            onMain(.success((scene,nil,bytes,anchor,scale)))
+        }else{
+            guard let image=CustomImportRender.image(bytes) else{onMain(.failure(.imageUnsupported));return}
+            onMain(.success((nil,image,bytes,anchor,scale)))
+        }
+    }
+    private func onMain(_ result:Result<(SCNScene?,UIImage?,Data,[Double],Double),CustomCreatureIssue>) {
+        DispatchQueue.main.async {
+            guard !self.capture.media.busy else{return}
+            switch result {
+            case .failure(let issue): self.customIssue=issue;self.customMessage=""
+            case .success(let value):
+                let (scene,image,bytes,anchor,scale)=value
+                self.touch=false;self.creature=0
+                if let scene { self.customImage=nil;self.customScene=scene;self.customXYZ=anchor;self.customMessage=tr("3Dを読み込みました。口の位置を表面タップで指定できます") }
+                else if let image { self.customScene=nil;self.customImage=image;self.customAnchor=CGPoint(x:anchor[0],y:anchor[1]);self.customMessage=tr("画像を読み込みました。口の位置をタップしてください") }
+                self.customIssue=nil;self.customBytes=bytes;self.customScale=scale;self.customRevision=UUID()
+            }
+        }
+    }
+    /// No.025-B: every `-stage` launch (the CI render) also pushes the bundled import fixture
+    /// through the shipped importer and logs the result, so the simulator log proves the release
+    /// decode + SceneKit scene build on iOS even though the capture itself shows the built-in
+    /// creature. It never changes what is on screen.
+    private func runImportSmokeTest() {
+        guard CommandLine.arguments.contains("-stage") else{return}
+        let bundle=Bundle.main
+        guard let url=bundle.url(forResource:"custom-lab",withExtension:"glb",subdirectory:"models")
+                ?? bundle.url(forResource:"custom-lab",withExtension:"glb"),
+              let bytes=try? CustomImportFile.read(url,limit:30*1024*1024) else{NSLog("CUSTOM_IMPORT missing");return}
+        if let issue=CustomCreaturePreflight.diagnose(bytes){NSLog("CUSTOM_IMPORT rejected %@",issue.rawValue);return}
+        guard let mesh=try? CustomStaticMesh.decode(bytes) else{NSLog("CUSTOM_IMPORT decode failed");return}
+        let scene=CustomImportRender.scene(bytes)
+        NSLog("CUSTOM_IMPORT ok bytes=%d vertices=%d triangles=%d scene=%d",bytes.count,mesh.positions.count/3,mesh.indices.count/3,scene != nil ? 1:0)
+    }
+    private func removeCustom(){customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID();customIssue=nil;customMessage=tr("取り除きました")}
+    private func saveCustom(){
+        guard let bytes=customBytes else{return}
+        do{let is3D=customScene != nil
+            try CustomSavedAsset(bytes:bytes,glb:is3D,anchor:is3D ? customXYZ:[Double(customAnchor.x),Double(customAnchor.y),0],scale:customScale).save()
+            customIssue=nil;customMessage=tr("保存しました")
+        }catch{customIssue=nil;customMessage=tr("保存に失敗しました")}
+    }
+    private func loadCustom(){do{applyCustom(try CustomSavedAsset.load())}catch{customIssue=nil;customMessage=tr("保存されたキャラクターはありません")}}
+    private func deleteCustom(){do{try CustomSavedAsset.delete();customIssue=nil;customMessage=tr("保存を削除しました")}catch{customIssue=nil;customMessage=tr("削除に失敗しました")}}
+    /// CI capture only: a file placed in this app's own container, read through the same bounded
+    /// importer and rendered by the same release path. Paths outside the container are ignored.
+    private func importLabFile(_ path:String) {
+        let url=URL(fileURLWithPath:path).standardizedFileURL
+        guard url.path.hasPrefix(URL(fileURLWithPath:NSHomeDirectory()).standardizedFileURL.path) else{return}
+        guard let bytes=try? CustomImportFile.read(url,limit:30*1024*1024) else{return}
+        if let issue=CustomCreaturePreflight.diagnose(bytes){customIssue=issue;return}
+        applyCustom(CustomSavedAsset(bytes:bytes,glb:true,anchor:[0.5,0.65,0.5],scale:0.65))
+        touch=true
+    }
 }
 
 struct MediaControls: View {
