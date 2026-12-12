@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
         root.addView(stage,FrameLayout.LayoutParams(-1,-1))
         particles=MagicView(this)
         particles.gpuPreviewRequested = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 && intent.getBooleanExtra("gpu_magic",false)
+        stage?.onRenderStall={ if(stageKind!=0){ particles.setCreature(stageKind); Log.w("CreatureStage","STAGE_FALLBACK render-stall kind=$stageKind") } }
         particles.stageMouth={ stage?.mouthPoint() }
         particles.stageShadow={ stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.feetPoint() }
         particles.onCastFrame={effect,kind,power->stage?.setEffect(effect);sfx.update(effect,kind,power,touch,visible && preview.previewStreamState.value==PreviewView.StreamState.STREAMING)}
@@ -233,9 +234,9 @@ class MainActivity : ComponentActivity() {
     private fun watchStageLoad(kind:Int,tries:Int){
         val view=stage?:return
         if(stageKind!=kind) return
-        if(view.ready){ if(tries>0) Log.i("CreatureStage","STAGE_READY kind=$kind after=${tries*500}ms"); return }
         if(view.failed){ Log.w("CreatureStage","STAGE_FALLBACK kind=$kind reason=load-failed"); view.visibility=View.GONE; particles.setCreature(kind); return }
-        if(tries>=60){ Log.w("CreatureStage","STAGE_FALLBACK kind=$kind reason=timeout after=${tries*500}ms"); return }
+        if(view.ready){ if(tries>0) Log.i("CreatureStage","STAGE_READY kind=$kind after=${tries*500}ms"); return }
+        if(tries>=60){ Log.w("CreatureStage","STAGE_FALLBACK kind=$kind reason=timeout after=${tries*500}ms"); view.visibility=View.GONE; particles.setCreature(kind); return }
         view.postDelayed({ watchStageLoad(kind,tries+1) },500)
     }
     private fun stageAssetsAvailable()=runCatching { assets.open("models/trex.glb").close(); true }.getOrDefault(false)
