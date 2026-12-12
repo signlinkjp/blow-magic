@@ -329,7 +329,7 @@ private class MagicView(context:android.content.Context):View(context){
                 items.add(Particle(effect,sx,sy,vx,vy,rr*d,0f,ttl,rand(0f,360f),flight,rand(0f,100f)))} }
         if(advance && gpuPreviewRequested && c.isHardwareAccelerated && android.os.Build.VERSION.SDK_INT>=33 && !gpuAttempted){gpuAttempted=true;gpuParticles=MagicGpuParticles.create()}
         for(p in items){val f=p.age/p.ttl; val a=((1-f)*255).toInt().coerceIn(0,255); val x=p.x; val y=p.y; paint.shader=null; paint.style=Paint.Style.FILL; paint.alpha=255
-            if(advance && gpuPreviewRequested && c.isHardwareAccelerated && allowHighRate?.invoke()==true && android.os.Build.VERSION.SDK_INT>=33){
+            if(advance && gpuPreviewRequested && c.isHardwareAccelerated && allowHighRate?.invoke()==true && android.os.Build.VERSION.SDK_INT>=33 && !powerManager.isPowerSaveMode && powerManager.currentThermalStatus<android.os.PowerManager.THERMAL_STATUS_MODERATE){
                 val gpu=gpuParticles
                 if(gpu!=null){
                     val extent=max(2f,p.radius*(if(p.kind==2)1+f*1.6f else .7f+f*.7f)*1.55f)
