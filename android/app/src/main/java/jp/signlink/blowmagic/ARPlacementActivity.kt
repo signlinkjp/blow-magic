@@ -474,7 +474,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
             if(clearRequested){anchor?.detach();anchor=null;clearRequested=false;pendingFloor=null;tap.set(null);resetTarget();clearSimulation();tell(tr("床をタップして配置"))}
             val point=tap.getAndSet(null)
             val placementNow=android.os.SystemClock.elapsedRealtime()
-            if(point!=null && (!faceMode||anchor==null)){pendingFloor=point;pendingFloorUntil=placementNow+2000;nextFloorProbe=0}
+            if(point!=null && (!faceMode||anchor==null)){pendingFloor=point;pendingFloorUntil=placementNow+ARPlacementPolicy.retryMillis;nextFloorProbe=0}
             if(pendingFloor!=null && placementNow>pendingFloorUntil){pendingFloor=null;tell(tr("床を認識できません。ゆっくりカメラを動かしてください"))}
             if(frame.camera.trackingState!=TrackingState.TRACKING){if(target.selected!=null||faces.isNotEmpty())resetTarget();clearSimulation();tell(tr("空間を認識中です"));return}
             val faceNow=android.os.SystemClock.elapsedRealtime()/1000.0
@@ -485,16 +485,16 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
                 if(point!=null){simulation.cancelEmission();target.select(faces,point.first.toDouble()/width,point.second.toDouble()/height,faceNow)}
                 displayFaces=faces;displaySelected=target.selected
             }else if(pendingFloor!=null && placementNow>=nextFloorProbe){
-                val p=pendingFloor!!;nextFloorProbe=placementNow+180
+                val p=pendingFloor!!;nextFloorProbe=placementNow+ARPlacementPolicy.retryIntervalMillis
                 fun hits(x:Float,y:Float)=if(x in 0f..width.toFloat() && y in 0f..height.toFloat())frame.hitTest(x,y) else emptyList()
                 fun valid(hit:com.google.ar.core.HitResult,polygon:Boolean):Boolean{
                     val plane=hit.trackable as? Plane ?: return false
                     return plane.trackingState==TrackingState.TRACKING && plane.type==Plane.Type.HORIZONTAL_UPWARD_FACING &&
-                        hit.distance in .35f..6f && frame.camera.pose.ty()-hit.hitPose.ty()>=.18f &&
+                        ARPlacementPolicy.accepts(hit.distance.toDouble(),(frame.camera.pose.ty()-hit.hitPose.ty()).toDouble()) &&
                         (if(polygon)plane.isPoseInPolygon(hit.hitPose) else plane.isPoseInExtents(hit.hitPose))
                 }
                 val candidates=hits(p.first,p.second)
-                val radius=min(width,height)*.018f
+                val radius=min(width,height)*ARPlacementPolicy.neighborFraction
                 val nearby=listOf(Pair(p.first-radius,p.second),Pair(p.first+radius,p.second),Pair(p.first,p.second-radius),Pair(p.first,p.second+radius))
                 val hit=candidates.firstOrNull{valid(it,true)} ?: candidates.firstOrNull{valid(it,false)}
                     ?:nearby.asSequence().flatMap{hits(it.first,it.second).asSequence()}.firstOrNull{valid(it,true)}
@@ -519,7 +519,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
             val b=vertices ?: run{captureReady=false;return};if(count==0){captureReady=false;return}
             val m=modelMatrix;val v=viewMatrix;val p=projectionMatrix;val vm=viewModelMatrix;val mvp=mvpMatrix
             a.pose.toMatrix(m,0);Matrix.rotateM(m,0,(aimYaw*180/PI).toFloat(),0f,1f,0f)
-            val size=(if(model==1).75f else .45f)*scale;Matrix.scaleM(m,0,size,size,size)
+            val size=ARPlacementPolicy.scale(model,scale.toDouble()).toFloat();Matrix.scaleM(m,0,size,size,size)
             frame.camera.getViewMatrix(v,0);frame.camera.getProjectionMatrix(p,0,.05f,100f)
             Matrix.multiplyMM(vm,0,v,0,m,0);Matrix.multiplyMM(mvp,0,p,0,vm,0)
             GL.glEnable(GL.GL_DEPTH_TEST);GL.glDisable(GL.GL_CULL_FACE);GL.glUseProgram(meshProgram)
