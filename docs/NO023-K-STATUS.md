@@ -50,6 +50,28 @@ Evidence written to `downloads/blow-magic-no023k/`: `no023k-ar-six-effects.png`,
 `no023k-ar-effect-*.png` renders, `no023k-ar-shader-metrics.json`, `icon-android-preview.png`
 (launcher composite under a 72 dp circle and squircle mask) and the corner crops.
 
+## CI on this branch (GitHub Actions, public repo; nothing uploaded)
+
+| Run | Ref | Result |
+| --- | --- | --- |
+| 48978745980 `no022-lab` (Debug build + real captures, iOS simulator and Android emulator) | this branch | **success** both jobs |
+| 48978766573 `ios-testflight` (signing `none`, upload `no`, internal beta conditions) | this branch | **ARCHIVE SUCCEEDED**, archive + Info.plist verified |
+
+- The iOS simulator build is the Debug configuration, so it compiles the DEBUG-gated high-detail
+  AR path (`ARPlacement` world creature, `CreatureStage` world mode). The unsigned archive ran
+  with `swift_conditions=BLOWMAGIC_INTERNAL_METRICS BLOWMAGIC_INTERNAL_BETA`, which also compiles
+  that path in an archive build, and still produced a verified archive.
+- Real captures (shipping screen, both OS): `downloads/blow-magic-no023k/ci/` — iOS
+  `02-stage-trex-cast.png` shows the detailed T-Rex with the six-effect fire at the mouth,
+  `03-stage-dragon-cast.png` the dragon; Android emulator captures pass the workflow's
+  non-blank/video gate. Android unit tests 20/20 and `no022b_contract` 39 PASS inside CI too.
+- The archive reports `marketing_version=0.5.0`, `build_number=1` (workflow default, **not
+  uploaded**). Last TestFlight upload is still 0.5.0 (4) from run 48968626245 on main.
+- Pixel comparison of the icon inside the built `.app` is not decoded here (Apple writes the
+  catalog icons as CgBI PNGs, which PIL cannot read); the archive was built from commit
+  `ca8b309`, whose only icon source is the new artwork, and `AppIcon60x60@2x.png` is present in
+  the bundle.
+
 ## Still open (not claimed as done)
 
 - **iOS native build of this branch** is the CI run, not a local result: this machine has no Xcode.
