@@ -142,6 +142,19 @@ struct MagicParticles: View {
     @State private var particles: [Particle] = []
     @State private var last: Date?
     @State private var emissionCarry: Double = 0
+    @State private var batchRenderer:MagicBatchRenderer?
+    @State private var batchFrame:UIImage?
+    @State private var batchAttempted=false
+    private var batchRequested:Bool { _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_BATCH"] == "1" }
+    private func renderBatch(size:CGSize)->UIImage? {
+        let info=ProcessInfo.processInfo
+        guard batchRequested,(!info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair)) else{return nil}
+        if !batchAttempted {batchAttempted=true;batchRenderer=MagicBatchRenderer()}
+        return batchRenderer?.render(particles.map{p in
+            let f=p.age/p.ttl,r=p.radius*(p.kind == .fire ? CGFloat(1+f*1.6) : CGFloat(0.7+f*0.7))
+            return MagicBatchRenderer.Particle(x:Float(p.x),y:Float(p.y),extent:Float(max(2,r*1.55)),kind:Float(Magic.allCases.firstIndex(of:p.kind) ?? 0),phase:Float(p.spin+p.age*5),opacity:Float(max(0,1-f)))
+        },size:size)
+    }
     @State private var afterglow: Double = 0
     @State private var lastShot: Double = -10
     struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var vy: CGFloat; let radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0 }
@@ -197,7 +210,7 @@ struct MagicParticles: View {
         return CGPoint(x:origin.x*size.width,y:origin.y*size.height)
     }
     func placement(_ size:CGSize,aim:CGPoint)->(x:CGFloat,y:CGFloat,scale:CGFloat,flip:Bool) { let flip=aim.x<size.width*0.5; return (size.width*(flip ? 0.78:0.22),size.height*0.49,min(size.width,size.height)*0.155,flip) }
-    func draw(_ ctx:GraphicsContext,size:CGSize,now:Date,gpuPreview:Bool=false) {
+    func draw(_ ctx:GraphicsContext,size:CGSize,now:Date,gpuPreview:Bool=false,batch:UIImage?=nil) {
                     if creature != 0 && !stage.ready {
                         let l=placement(size,aim:target(size)), t=now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
                         let shadow=Path(ellipseIn:CGRect(x:l.x-l.scale*0.9,y:l.y+l.scale*0.85,width:l.scale*1.8,height:l.scale*0.28))
@@ -207,6 +220,7 @@ struct MagicParticles: View {
                             let (r,g,b)=MediaMath.litColor(face.color,shade:face.shade,power:Double(power),fire:effect == .fire); ctx.fill(path,with:.color(Color(red:r,green:g,blue:b)))
                         }
                     }
+                    if let batch {ctx.draw(Image(uiImage:batch),in:CGRect(origin:.zero,size:size));return}
                     for p in particles {
                         let f=p.age/p.ttl, a=max(0,1-f), r=p.radius*(p.kind == .fire ? CGFloat(1+f*1.6) : CGFloat(0.7+f*0.7))
                         let x=p.x, y=p.y, center=CGPoint(x:x,y:y), rect=CGRect(x:x-r,y:y-r,width:r*2,height:r*2)
@@ -319,13 +333,15 @@ struct MagicParticles: View {
         GeometryReader { geo in
             let active = power>0.025 || !particles.isEmpty || creature != 0 || capture.media.busy
             let info = ProcessInfo.processInfo
-            let highRate = !capture.media.busy && !info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair) && UIScreen.main.maximumFramesPerSecond >= 60
+            let highRate = !batchRequested && !capture.media.busy && !info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair) && UIScreen.main.maximumFramesPerSecond >= 60
             TimelineView(.animation(minimumInterval:active ? (highRate ? 1.0/60 : 1.0/30) : 0.10,paused:phase != .active)) { timeline in
-                Canvas { ctx,size in draw(ctx,size:size,now:timeline.date,gpuPreview: _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_GPU"] == "1" && (highRate || labFixture) && !capture.media.busy) }.onChange(of:timeline.date) { date in
+                Canvas { ctx,size in draw(ctx,size:size,now:timeline.date,gpuPreview: !batchRequested && _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_GPU"] == "1" && (highRate || labFixture) && !capture.media.busy,batch:batchFrame) }.onChange(of:timeline.date) { date in
                     step(date,size:geo.size)
+                    let frame=renderBatch(size:geo.size)
+                    batchFrame=frame
                     let now=ProcessInfo.processInfo.systemUptime
                     if phase == .active,capture.cameraStatus.isEmpty,capture.media.wantsFrame(now),let camera=capture.cameraImage(),geo.size.width>0,geo.size.height>0 {
-                        let renderer=ImageRenderer(content:Canvas { ctx,size in draw(ctx,size:size,now:date) }.frame(width:geo.size.width,height:geo.size.height))
+                        let renderer=ImageRenderer(content:Canvas { ctx,size in draw(ctx,size:size,now:date,batch:frame) }.frame(width:geo.size.width,height:geo.size.height))
                         renderer.scale=capture.media.recording ? 1 : min(1080/geo.size.width,1920/geo.size.height)
                         if let canvas=renderer.uiImage {
                             let overlay:UIImage
@@ -339,8 +355,8 @@ struct MagicParticles: View {
                         }
                     }
                 }
-                .onChange(of:creature) { _ in particles.removeAll(); emissionCarry=0; lastShot = -10; afterglow = 0 }
-                .onChange(of:phase) { value in if value != .active { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow=0 } }
+                .onChange(of:creature) { _ in particles.removeAll(); batchFrame=nil; emissionCarry=0; lastShot = -10; afterglow = 0 }
+                .onChange(of:phase) { value in if value != .active { stage.setPower(0); particles.removeAll(); batchFrame=nil; batchRenderer=nil; batchAttempted=false; last=nil; emissionCarry=0; lastShot = -10; afterglow=0 } }
             }
         }
     }
