@@ -18,7 +18,9 @@ internal object CustomCreaturePreflight {
             if(chunks==0){
                 if(kind!=0x4e4f534aL || length>MAX_JSON)return false
                 // Structural UTF-8/JSON parsing is an additional Android platform gate.
-                if(b[offset].toInt()!=123)return false
+                var first=offset
+                while(first<offset+length && b[first].toInt() in listOf(9,10,13,32))first++
+                if(first>=offset+length || b[first].toInt()!=123)return false
             }else if(chunks!=1 || kind!=0x004e4942L)return false
             chunks++;offset+=length.toInt()
         }
