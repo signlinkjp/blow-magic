@@ -112,6 +112,8 @@ class CreatureStageView(context: Context) : TextureView(context) {
     private val feetScreen = PointF()
     private var mouthValid = false
     private var pendingModel: String? = null
+    private var debugFixtureBytes:ByteArray?=null
+    private var debugStatic=false
     val ready: Boolean get() = creature != null
 
     /** True once a load has definitively failed (unreadable asset or unparsable GLB). */
@@ -206,9 +208,15 @@ class CreatureStageView(context: Context) : TextureView(context) {
     // ------------------------------------------------------------------ public API
 
     /** 0 = hidden, [DRAGON] / [TREX] = that creature. */
+    internal fun setDebugTextureFixture(bytes:ByteArray) {
+        if((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)==0)return
+        debugFixtureBytes=bytes.copyOf();kind=99;mouthValid=false;loadFailed=false
+        if(isAvailable)load("texture-fixture") else pendingModel="texture-fixture"
+    }
     fun setCreature(value: Int) {
         if (value == kind) return
         kind = value
+        debugFixtureBytes=null;debugStatic=false
         pendingModel = null; mouthValid = false; firstFailureNanos = 0L; recoveryAttempted = false; loadFailed = false
         if (value == 0) {
             creature?.let { scene.removeEntities(it.entities); assetLoader.destroyAsset(it) }
@@ -367,15 +375,18 @@ class CreatureStageView(context: Context) : TextureView(context) {
         }
         creature = null; animator = null; animIndex = -1; mouthValid = false
         bones.clear(); boneAxes.clear(); preModify.clear(); lastSet.clear(); eyes = emptyList(); nameOfEntity.clear()
-        spec = CreatureLabRig.spec(key)
+        debugStatic=key=="texture-fixture"
+        spec = CreatureLabRig.spec(if(debugStatic)"trex" else key)
         loadFailed = false
         val started = System.nanoTime()
         val asset = try {
+            if(debugStatic) CustomStaticRenderer.load(debugFixtureBytes ?: error("fixture missing"),assetLoader,resourceLoader,scene) else {
             val bytes = context.assets.open(spec.assetName).use { it.readBytes() }
             val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
             buffer.put(bytes); buffer.flip()
             Log.i(TAG, "STAGE_MODEL_LOAD ${spec.assetName} bytes=${bytes.size}")
             assetLoader.createAsset(buffer)
+            }
         } catch (error: Exception) {
             Log.e(TAG, "STAGE_MODEL_ERROR ${spec.assetName}: ${error.javaClass.simpleName} ${error.message}")
             null
@@ -385,17 +396,16 @@ class CreatureStageView(context: Context) : TextureView(context) {
             Log.e(TAG, "STAGE_MODEL_MISSING ${spec.assetName}")
             return
         }
-        resourceLoader.loadResources(asset)
-        scene.addEntities(asset.entities)
+        if(!debugStatic){resourceLoader.loadResources(asset);scene.addEntities(asset.entities)}
         creature = asset
         for (entity in asset.entities) {
             val name = asset.getName(entity) ?: continue
             bones[name] = entity
             nameOfEntity[entity] = name
         }
-        jawEntity = asset.getFirstEntityByName(spec.jawBone)
-        headEntity = asset.getFirstEntityByName(spec.headBone)
-        eyes = spec.eyeBones.mapNotNull { bones[it] }
+        jawEntity = if(debugStatic)0 else asset.getFirstEntityByName(spec.jawBone)
+        headEntity = if(debugStatic)0 else asset.getFirstEntityByName(spec.headBone)
+        eyes = if(debugStatic)emptyList() else spec.eyeBones.mapNotNull { bones[it] }
 
         // normalise to about 1 unit tall with the feet on y = 0, then place it with the stage frame
         val box = asset.boundingBox
@@ -473,6 +483,10 @@ class CreatureStageView(context: Context) : TextureView(context) {
         val heightPx = view.viewport.height
         if (widthPx <= 0 || heightPx <= 0) return
 
+        if(debugStatic){
+            updateCamera(widthPx,heightPx,framingFor(widthPx.toFloat(),heightPx.toFloat()))
+            renderFrame(frameTimeNanos,widthPx,heightPx);return
+        }
         animator?.let { anim -> if (animIndex >= 0) anim.applyAnimation(animIndex, seconds % animDuration) }
 
         // mouth and aim need the *animated* pose, so sample it before the performance step
@@ -525,6 +539,10 @@ class CreatureStageView(context: Context) : TextureView(context) {
         )
         feetScreen.set(feet.x, feet.y)
 
+        renderFrame(frameTimeNanos,widthPx,heightPx)
+    }
+
+    private fun renderFrame(frameTimeNanos:Long,widthPx:Int,heightPx:Int) {
         val chain = swapChain
         if (chain == null) {
             if (!noChainLogged) {
