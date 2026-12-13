@@ -64,13 +64,23 @@ GPUプレビュー用の共通シェーダー（`tools/lab/magic_shader.py` → 
 
 ## 実描画（CI）
 
-`.github/workflows/` は未編集。`tools/lab/android-render.sh` に「6魔法を1つずつ起動して撮る」
-区間（`05-effect-0..5.png`）を追加した。iOS 側はワークフロー内に撮影コマンドが直書きされている
-ため、6魔法の個別撮影は追加できない（炎のキャストと2体の立ち姿のみ）。ワークフローへ1ステップ
-足すかどうかは本人の判断待ち。
+Run **49045043796**（workflow_dispatch 1回、`headSha 992ec5f`）で android-render / ios-render とも
+**success**。`.github/workflows/` は未編集。
+
+- Android: `tools/lab/android-render.sh` に「6魔法を1つずつ起動して撮る」区間
+  （`05-effect-0..5.png`）を追加し、**6魔法すべての実描画**を取得した。3Dはエミュレータの
+  SwiftShader が起動約3秒で stall し、Filament からソフトウェア代替クリーチャーへ落ちる
+  （`STAGE_FALLBACK render-stall`）ため、写っている恐竜は代替モデル。魔法は出荷2Dキャンバス。
+- iOS: 撮影コマンドがワークフロー内に直書きのため6魔法の個別撮影は不可。炎キャスト（T-REX・
+  ドラゴン）と立ち姿の3枚。カメラが無く背景が黒いので黒い接地影は写らない。
+- スクショと比較シートは `downloads/blow-magic-no026d/`（README に読み方の注意あり）。
+  `BLOW-MAGIC-No026D-six-magics-android.png` と
+  `BLOW-MAGIC-No026D-before-after-ios.png` が目視用。
 
 ## 残り
 
 - 実機での6魔法の見え方（特に泡の透明感・水の雫・花の陰影）と音量の聴感確認
 - iOS AR の高精細モデルを配布版で実機確認（負荷・熱・メモリ）
+- Android 実機での Filament ライティング（エミュレータでは3Dが代替に落ちて判断できない）
+- 実機カメラ上での接地影の見え方（シミュレータは背景が黒く確認不能）
 - iOS の6魔法個別スクショを撮るならワークフローへ1ステップ追加（要承認）
