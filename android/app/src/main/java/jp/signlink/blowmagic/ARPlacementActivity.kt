@@ -155,7 +155,8 @@ class ARPlacementActivity : ComponentActivity() {
         captureRow.addView(photoButton,LinearLayout.LayoutParams(0,-2,1f));captureRow.addView(videoButton,LinearLayout.LayoutParams(0,-2,1f));bottom.addView(captureRow)
         mediaStatus=TextView(this).apply{text=tr("最大15秒・無音");setTextColor(Color.WHITE)};bottom.addView(mediaStatus)
         val footer=LinearLayout(this);clearButton=button(tr("配置を解除")){if(!media.busy){targetSwitch.isChecked=false;renderer.touch=false;renderer.clearRequested=true}};footer.addView(clearButton);bottom.addView(footer)
-        media=MagicMedia(this,{_,_->null},asyncCapture={w,h,done->copyARFrame(w,h,done)},onSound={sfx.ui(it)}){_,_,message->mediaStatus.text=message;updateMediaControls()}
+        val shareButton=button(tr("共有")){media.shareLast()}.apply{isEnabled=false};bottom.addView(shareButton)
+        media=MagicMedia(this,{_,_->null},asyncCapture={w,h,done->copyARFrame(w,h,done)},onSound={sfx.ui(it)}){_,_,message->mediaStatus.text=message;shareButton.isEnabled=media.canShare();updateMediaControls()}
         updateMediaControls()
 
         val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,FrameLayout.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.64).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
