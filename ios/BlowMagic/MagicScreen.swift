@@ -308,6 +308,9 @@ struct MediaControls: View {
                 Button {media.requestPhoto()} label:{Label(tr("写真"),systemImage:"camera").frame(maxWidth:.infinity,minHeight:44)}.disabled(media.busy || !cameraReady)
                 Button {if media.recording {media.stop()} else {media.start()}} label:{Label(media.recording ? tr("録画停止") : (MagicEditionAccess.video ? tr("動画") : tr("動画")+" PRO"),systemImage:media.recording ? "stop.circle.fill" : "record.circle").frame(maxWidth:.infinity,minHeight:44)}.disabled(!media.recording && (media.busy || !cameraReady || !MagicEditionAccess.video))
             }.buttonStyle(.borderedProminent)
+            if let url=media.lastShareURL {
+                ShareLink(item:url) { Label(tr("共有"),systemImage:"square.and.arrow.up").frame(maxWidth:.infinity,minHeight:44) }.disabled(media.busy)
+            }
             Text(media.status).font(.caption)
         }
     }

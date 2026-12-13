@@ -22,6 +22,14 @@ internal class MagicMedia(private val activity:ComponentActivity, private val ca
     private var generation=0L;private var pendingPhoto=false
     private var encoder:SilentEncoder?=null // worker only
     private var pending:File?=null;private var pendingMime=""
+    private var lastShareUri:android.net.Uri?=null;private var lastShareMime=""
+    fun canShare()=lastShareUri!=null&&!busy&&!closing
+    fun shareLast(){
+        if(!canShare())return
+        val uri=lastShareUri ?:return
+        val intent=Intent(Intent.ACTION_SEND).apply{type=lastShareMime;putExtra(Intent.EXTRA_STREAM,uri);clipData=ClipData.newRawUri("BLOW MAGIC",uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+        try{activity.startActivity(Intent.createChooser(intent,tr("共有")))}catch(_:Exception){status(tr("共有できませんでした"))}
+    }
     private val create=activity.registerForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")){uri->completeLegacy(uri)}
     private val createVideo=activity.registerForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")){uri->completeLegacy(uri)}
     private fun status(message:String){if(!closing)update(busy,recording,message)}
@@ -80,11 +88,11 @@ internal class MagicMedia(private val activity:ComponentActivity, private val ca
         if(Build.VERSION.SDK_INT>=29){val video=mime.startsWith("video");val collection=if(video)MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             val values=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,"BLOW-MAGIC-${System.currentTimeMillis()}.${if(video)"mp4" else "jpg"}");put(MediaStore.MediaColumns.MIME_TYPE,mime);put(MediaStore.MediaColumns.RELATIVE_PATH,if(video)"Movies/BlowMagic" else "Pictures/BlowMagic");put(MediaStore.MediaColumns.IS_PENDING,1)}
             val resolver=activity.contentResolver;var uri:android.net.Uri?=null
-            try{uri=checkNotNull(resolver.insert(collection,values));resolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");check(resolver.update(uri,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0);handler.post{finish(tr("端末に保存しました"))}}catch(e:Exception){uri?.let{runCatching{resolver.delete(it,null,null)}};handler.post{finish(tr("保存に失敗しました"))}}finally{file.delete()}
+            try{uri=checkNotNull(resolver.insert(collection,values));resolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");check(resolver.update(uri,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0);val saved=uri;handler.post{lastShareUri=saved;lastShareMime=mime;finish(tr("端末に保存しました"))}}catch(e:Exception){uri?.let{runCatching{resolver.delete(it,null,null)}};handler.post{finish(tr("保存に失敗しました"))}}finally{file.delete()}
         }else handler.post{if(closing){file.delete();return@post};pending=file;pendingMime=mime;launchLegacy()}
     }
     private fun launchLegacy(){val file=pending?:return;if(!active||pickerOpen||closing)return;pickerOpen=true;try{if(pendingMime.startsWith("video"))createVideo.launch("BLOW-MAGIC.mp4")else create.launch("BLOW-MAGIC.jpg")}catch(e:Exception){pickerOpen=false;pending=null;file.delete();finish(tr("保存先を開けません"))}}
-    private fun completeLegacy(uri:android.net.Uri?){pickerOpen=false;val file=pending?:return;pending=null;if(uri==null){file.delete();finish(tr("保存をキャンセルしました"));return};worker.execute{try{activity.contentResolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");handler.post{finish(tr("選択した場所に保存しました"))}}catch(e:Exception){handler.post{finish(tr("保存に失敗しました"))}}finally{file.delete()}}}
+    private fun completeLegacy(uri:android.net.Uri?){pickerOpen=false;val file=pending?:return;pending=null;if(uri==null){file.delete();finish(tr("保存をキャンセルしました"));return};worker.execute{try{activity.contentResolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");val mime=pendingMime;handler.post{lastShareUri=uri;lastShareMime=mime;finish(tr("選択した場所に保存しました"))}}catch(e:Exception){handler.post{finish(tr("保存に失敗しました"))}}finally{file.delete()}}}
 }
 
 private class SilentEncoder(val file:File,private val w:Int,private val h:Int){

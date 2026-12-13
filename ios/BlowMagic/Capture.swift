@@ -380,6 +380,7 @@ final class MagicMedia: ObservableObject {
     @Published private(set) var recording=false
     @Published private(set) var busy=false
     @Published private(set) var status=""
+    @Published private(set) var lastShareURL:URL?
     private var photo=false
     private var photoToken=0
     private var writer: AVAssetWriter?
@@ -490,12 +491,20 @@ final class MagicMedia: ObservableObject {
             DispatchQueue.main.async { self.recording=false; self.busy=false; self.photo=false; self.status=message }
         }
     }
-    private func savePhoto(_ image:UIImage){ save { PHAssetChangeRequest.creationRequestForAsset(from:image) } }
+    private func savePhoto(_ image:UIImage){
+        let share=FileManager.default.temporaryDirectory.appendingPathComponent("BLOW-MAGIC-"+UUID().uuidString+".jpg")
+        var shareFile:URL?=nil
+        if let jpeg=image.jpegData(compressionQuality:0.95) {
+            do {try jpeg.write(to:share,options:.atomic);shareFile=share}catch{}
+        }
+        save(cleanup:shareFile) { PHAssetChangeRequest.creationRequestForAsset(from:image) }
+    }
     private func saveVideo(_ url:URL){ save(cleanup:url) { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL:url) } }
+    deinit {if let lastShareURL {try? FileManager.default.removeItem(at:lastShareURL)}}
     private func save(cleanup:URL?=nil, changes:@escaping ()->Void){
         PHPhotoLibrary.requestAuthorization(for:.addOnly){ auth in
             guard auth == .authorized || auth == .limited else { DispatchQueue.main.async {self.status=tr("写真ライブラリへの追加許可が必要です");self.busy=false;if let cleanup {try? FileManager.default.removeItem(at:cleanup)}};return }
-            PHPhotoLibrary.shared().performChanges(changes){ok,_ in DispatchQueue.main.async {self.status=ok ? tr("写真アプリに保存しました") : tr("保存に失敗しました");self.busy=false;if let cleanup {try? FileManager.default.removeItem(at:cleanup)}}}
+            PHPhotoLibrary.shared().performChanges(changes){ok,_ in DispatchQueue.main.async {self.status=ok ? tr("写真アプリに保存しました") : tr("保存に失敗しました");if ok {if let old=self.lastShareURL,old != cleanup {try? FileManager.default.removeItem(at:old)};self.lastShareURL=cleanup}else if let cleanup {try? FileManager.default.removeItem(at:cleanup)};self.busy=false}}
         }
     }
 }

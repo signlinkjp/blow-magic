@@ -35,7 +35,7 @@ struct ARPlacementScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if ARWorldTrackingConfiguration.isSupported && allowed {
-                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:scale, yaw:yaw, reset:reset, effect:effect, input:Double(max(touch ? 0.75:0,capture.power)), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace)
+                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, yaw:$yaw, reset:reset, effect:effect, input:Double(max(touch ? 0.75:0,capture.power)), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace)
                     .ignoresSafeArea()
                 if displayMode != 2 { GeometryReader { geo in
                     ForEach(Array(faceBoxes.enumerated()),id:\.offset){item in
@@ -78,9 +78,10 @@ struct ARPlacementScreen: View {
                 ScrollView { VStack(spacing:8) {
                     Picker(tr("キャラクター"),selection:$kind){ Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented)
                     HStack { Toggle(tr("人物を狙う"),isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? tr("追跡中"):tr("顔をタップ")) : tr("自由方向")).font(.caption) }
+                    HStack { Text(tr("サイズ")); Slider(value:$scale,in:0.1...5,step:0.01).accessibilityLabel(tr("サイズ")); Text(String(format:"%.2f×",scale)).font(.caption.monospacedDigit()) }.disabled(arMedia.busy)
+                    HStack { Text(tr("向き")); Slider(value:$yaw,in:-180...180,step:1).accessibilityLabel(tr("向き")).disabled(faceMode); Text("\(Int(yaw.rounded()))°").font(.caption.monospacedDigit()) }.disabled(arMedia.busy)
+                    Button(tr("リセット")) { scale=1; yaw=0 }.disabled(arMedia.busy)
                     if settings {
-                        HStack { Text(tr("サイズ")); Slider(value:$scale,in:0.5...3).accessibilityLabel(tr("サイズ")) }
-                        HStack { Text(tr("向き")); Slider(value:$yaw,in:-180...180).accessibilityLabel(tr("向き")).disabled(faceMode) }
                         HStack { Text(tr("感度")); Slider(value:$sensitivity,in:0.5...2).accessibilityLabel(tr("感度")) }
                     }
                     HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle(tr("息検知"),isOn:$mic).labelsHidden().accessibilityLabel(tr("息検知")) }
@@ -121,8 +122,8 @@ private struct WorldScene: UIViewRepresentable {
     let sound:MagicAudio
     let touch:Bool
     let kind:Int
-    let scale:Double
-    let yaw:Double
+    @Binding var scale:Double
+    @Binding var yaw:Double
     let reset:Int
     let effect:Int
     let input:Double
@@ -142,6 +143,13 @@ private struct WorldScene: UIViewRepresentable {
         view.delegate=context.coordinator
         view.session.delegate=context.coordinator
         view.addGestureRecognizer(UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.place(_:))))
+        let pinch=UIPinchGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.resize(_:)))
+        let rotate=UIRotationGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.turn(_:)))
+        let pan=UIPanGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.move(_:)))
+        pan.maximumNumberOfTouches=1
+        for gesture in [pinch as UIGestureRecognizer,rotate,pan] {
+            gesture.delegate=context.coordinator;view.addGestureRecognizer(gesture)
+        }
         context.coordinator.view=view
         view.preferredFramesPerSecond=60
         return view
@@ -167,7 +175,7 @@ private struct WorldScene: UIViewRepresentable {
         view.session.pause(); view.delegate=nil; view.session.delegate=nil
         coordinator.parent.media.stop();coordinator.running=false;coordinator.timer?.invalidate();coordinator.timer=nil;coordinator.suspend()
     }
-    final class Coordinator:NSObject,ARSCNViewDelegate,ARSessionDelegate {
+    final class Coordinator:NSObject,ARSCNViewDelegate,ARSessionDelegate,UIGestureRecognizerDelegate {
         var parent:WorldScene
         weak var view:ARSCNView?
         var running=false
@@ -234,6 +242,34 @@ private struct WorldScene: UIViewRepresentable {
             if let anchor=anchor {view?.session.remove(anchor:anchor)}
             suspend();content?.removeFromParentNode(); content=nil; anchor=nil; renderedKind=0;meshNode=nil;worldCreature=nil
             message(tr("床にカメラを向け、ゆっくり動かしてタップ"))
+        }
+        func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool {
+            (gestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer is UIRotationGestureRecognizer) ||
+            (gestureRecognizer is UIRotationGestureRecognizer && otherGestureRecognizer is UIPinchGestureRecognizer)
+        }
+        func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool {
+            guard running,content != nil,parent.placed,!parent.media.busy else{return false}
+            return gestureRecognizer is UIPinchGestureRecognizer || !parent.faceMode
+        }
+        @objc func resize(_ gesture:UIPinchGestureRecognizer){
+            guard running,parent.placed,!parent.media.busy else{return}
+            if gesture.state == .changed {
+                parent.scale=ARPlacementPolicy.userScale(parent.scale*Double(gesture.scale))
+                gesture.scale=1
+            }
+        }
+        @objc func turn(_ gesture:UIRotationGestureRecognizer){
+            guard running,parent.placed,!parent.media.busy,!parent.faceMode else{return}
+            if gesture.state == .changed {
+                parent.yaw=ARPlacementPolicy.wrapYaw(parent.yaw+Double(gesture.rotation)*180/Double.pi)
+                gesture.rotation=0
+            }
+        }
+        // Re-anchor only at drag release; retain the current anchor when the raycast fails.
+        @objc func move(_ gesture:UIPanGestureRecognizer){
+            guard gesture.state == .ended,running,parent.placed,!parent.media.busy,!parent.faceMode,let view=view else{return}
+            placementGeneration+=1
+            tryPlacement(gesture.location(in:view),token:placementGeneration,attempt:0)
         }
         @objc func place(_ gesture:UITapGestureRecognizer){
             guard running, let view=view else {return}

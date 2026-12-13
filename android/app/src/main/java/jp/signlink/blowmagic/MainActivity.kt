@@ -281,8 +281,9 @@ class MainActivity : ComponentActivity() {
         val captureRow=LinearLayout(this)
         val photoButton=button(tr("📷 写真")); val videoButton=button(if(MagicEditionAccess.video(this))tr("● 動画") else tr("● 動画")+" PRO").apply{isEnabled=MagicEditionAccess.video(this@MainActivity)}; val mediaStatus=text("",12f)
         captureRow.addView(photoButton,LinearLayout.LayoutParams(0,-2,1f));captureRow.addView(videoButton,LinearLayout.LayoutParams(0,-2,1f));bottom.addView(captureRow);bottom.addView(mediaStatus)
+        val shareButton=button(tr("共有")).apply{isEnabled=false;setOnClickListener{media.shareLast()}};bottom.addView(shareButton)
         media=MagicMedia(this,{w,h-> composite(w,h)},onSound={sfx.ui(it)}) { busy,recording,message ->
-            photoButton.isEnabled=!busy;videoButton.isEnabled=recording || (!busy && MagicEditionAccess.video(this));videoButton.text=if(recording) tr("■ 録画停止") else if(MagicEditionAccess.video(this))tr("● 動画") else tr("● 動画")+" PRO";mediaStatus.text=message
+            photoButton.isEnabled=!busy;videoButton.isEnabled=recording || (!busy && MagicEditionAccess.video(this));videoButton.text=if(recording) tr("■ 録画停止") else if(MagicEditionAccess.video(this))tr("● 動画") else tr("● 動画")+" PRO";mediaStatus.text=message;shareButton.isEnabled=media.canShare()
             if(::quickPhotoButton.isInitialized){
                 quickPhotoButton.isEnabled=photoButton.isEnabled
                 quickVideoButton.isEnabled=videoButton.isEnabled
