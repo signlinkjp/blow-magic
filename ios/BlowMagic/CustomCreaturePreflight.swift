@@ -1,13 +1,19 @@
 import Foundation
 import CoreFoundation
 
-// No.023-B / No.025-B: container preflight and the user-facing reason table.
+// No.023-B / No.025-B / No.026-E: container preflight and the user-facing reason table.
 //
 // The importer is shipped now, so a failing file has to say *why* it failed instead of
 // "File not imported". `diagnose` is the single place that decides the reason code for both
 // platforms (tests/fixtures/custom/manifest.json); `checkGLB` stays the container-only gate the
 // No.023-B tests were written against. Neither function is permission to render the file: the
 // strict decoder in CustomStaticMesh.swift still rebuilds every number it uses.
+//
+// No.026-E widened the profile to what a character export actually is — a node tree, several
+// primitives and materials, a skinned mesh and animation clips — so `rigged`, `animated` and the
+// multiple-node/mesh/primitive reasons are gone; what is left is the size and structure a phone
+// can draw. An animated model is shown at the first frame of its first clip (see
+// CustomStaticMesh.swift), and the model is saved and restored as the original file.
 enum CustomCreatureIssue: String, Error, CaseIterable {
     case emptyFile
     case tooLarge
@@ -16,13 +22,8 @@ enum CustomCreatureIssue: String, Error, CaseIterable {
     case badJSON
     case versionUnsupported
     case malformed
-    case rigged
-    case animated
     case compressed
     case externalResource
-    case multipleNodes
-    case multipleMeshes
-    case multiplePrimitives
     case textureTooLarge
     case textureUnsupported
     case imageUnsupported
@@ -37,18 +38,13 @@ enum CustomCreatureIssue: String, Error, CaseIterable {
         case .corruptContainer: return "ファイルが壊れています。書き出し直してください"
         case .badJSON:        return "GLBの中身を読み取れません。壊れているか、別の形式です"
         case .versionUnsupported: return "glTF 2.0のGLBだけに対応しています"
-        case .malformed:      return "3Dデータの構成が対応していません。静的メッシュ1つで書き出してください"
-        case .rigged:         return "リグ（骨格）付きモデルは未対応です。リグを外して書き出してください"
-        case .animated:       return "アニメーション付きモデルは未対応です。アニメーションを外して書き出してください"
+        case .malformed:      return "3Dデータの構成が対応していません。書き出し直してください"
         case .compressed:     return "圧縮（Dracoなど）されたGLBは未対応です。非圧縮で書き出してください"
         case .externalResource: return "外部ファイルを参照するGLBは未対応です。テクスチャを埋め込んで書き出してください"
-        case .multipleNodes:  return "パーツが複数あるモデルは未対応です。1つに結合して書き出してください"
-        case .multipleMeshes: return "メッシュが複数あるモデルは未対応です。1つに結合して書き出してください"
-        case .multiplePrimitives: return "マテリアルが複数あるモデルは未対応です。マテリアルを1つにまとめてください"
         case .textureTooLarge: return "テクスチャが大きすぎます。2048px以下のPNGにしてください"
-        case .textureUnsupported: return "テクスチャはPNG1枚だけに対応しています。JPEGなどはPNGに変換してください"
+        case .textureUnsupported: return "テクスチャはPNGに対応しています。JPEGなどはPNGに変換してください"
         case .imageUnsupported: return "画像を読み込めません。PNGかJPEGを選んでください"
-        case .modelTooComplex: return "ポリゴン数が多すぎます。頂点20万・三角形40万以下にしてください"
+        case .modelTooComplex: return "データが大きすぎます。頂点30万・三角形40万・ボーン128本以下にしてください"
         }
     }
 }
@@ -56,9 +52,12 @@ enum CustomCreatureIssue: String, Error, CaseIterable {
 enum CustomCreaturePreflight {
     static let maxBytes = 30 * 1024 * 1024
     static let maxJSON = 4 * 1024 * 1024
-    static let maxVertices = 200_000
+    static let maxVertices = 300_000
     static let maxIndices = 1_200_000
     static let maxImageBytes = 8 * 1024 * 1024
+    static let maxNodes = 256
+    static let maxJoints = 128
+    static let maxParts = 64
     enum Failure: Error { case size, header, chunk, json }
 
     /// Container-only gate (No.023-B): size, header, chunk walk and a parseable JSON chunk.
@@ -89,8 +88,8 @@ enum CustomCreaturePreflight {
     }
 
     /// The reason the file cannot be imported, or nil when it is inside the supported profile.
-    /// The order is part of the contract: every fixture in tests/fixtures/custom expects exactly
-    /// one code, and tests/custom_import_parity.py compares it with the Android answer.
+    /// The container reasons are answered before the decoder runs; the structural ones are the
+    /// decoder's own, so the two platforms cannot drift apart on which file is refused.
     static func diagnose(_ data: Data) -> CustomCreatureIssue? {
         if data.isEmpty { return .emptyFile }
         if data.count > maxBytes { return .tooLarge }
@@ -123,26 +122,15 @@ enum CustomCreaturePreflight {
         } else {
             return .malformed
         }
-        if let skins = root["skins"] as? [Any], !skins.isEmpty { return .rigged }
-        if let animations = root["animations"] as? [Any], !animations.isEmpty { return .animated }
-        guard let nodes = root["nodes"] as? [[String:Any]], !nodes.isEmpty else { return .malformed }
-        if nodes.count > 1 { return .multipleNodes }
-        if let attributes = firstAttributes(root),
-           attributes["JOINTS_0"] != nil || attributes["WEIGHTS_0"] != nil { return .rigged }
-        if nodes[0]["children"] != nil || nodes[0]["matrix"] != nil || nodes[0]["mesh"] == nil { return .malformed }
-        guard let meshes = root["meshes"] as? [[String:Any]], !meshes.isEmpty else { return .malformed }
-        if meshes.count > 1 { return .multipleMeshes }
-        guard let primitives = meshes[0]["primitives"] as? [[String:Any]], !primitives.isEmpty else { return .malformed }
-        if primitives.count > 1 { return .multiplePrimitives }
-        if let count = accessorCount(root, primitives[0]["attributes"] as? [String:Any], key: "POSITION"),
-           count > maxVertices { return .modelTooComplex }
-        if let indices = primitives[0]["indices"] as? NSNumber, CFGetTypeID(indices) != CFBooleanGetTypeID(),
-           let accessors = root["accessors"] as? [[String:Any]],
-           indices.intValue >= 0, indices.intValue < accessors.count,
-           let count = accessors[indices.intValue]["count"] as? NSNumber, count.intValue > maxIndices {
-            return .modelTooComplex
+        do {
+            _ = try CustomStaticMesh.decode(data)
+            return nil
+        } catch let error as CustomStaticMesh.Failure {
+            if case .issue(let reason) = error { return reason }
+            return .malformed
+        } catch {
+            return .malformed
         }
-        return textureIssue(data, root, primitives[0])
     }
 
     // ------------------------------------------------------------------ helpers
@@ -154,50 +142,6 @@ enum CustomCreaturePreflight {
         let length = u32(12)
         guard length > 0, length <= maxJSON, 20+length <= b.count else { return nil }
         return (try? JSONSerialization.jsonObject(with: Data(b[20..<20+length]))) as? [String:Any]
-    }
-
-    private static func firstAttributes(_ root: [String:Any]) -> [String:Any]? {
-        guard let meshes = root["meshes"] as? [[String:Any]], let first = meshes.first,
-              let primitives = first["primitives"] as? [[String:Any]],
-              let attributes = primitives.first?["attributes"] as? [String:Any] else { return nil }
-        return attributes
-    }
-
-    private static func accessorCount(_ root: [String:Any], _ attributes: [String:Any]?, key: String) -> Int? {
-        guard let index = attributes?[key] as? NSNumber, CFGetTypeID(index) != CFBooleanGetTypeID(),
-              let accessors = root["accessors"] as? [[String:Any]],
-              index.intValue >= 0, index.intValue < accessors.count,
-              let count = accessors[index.intValue]["count"] as? NSNumber else { return nil }
-        return count.intValue
-    }
-
-    /// The base-colour texture is the only image the renderer reads, so it is the only one that
-    /// can fail the import: one embedded PNG, at most 2048 px and 8 MB.
-    private static func textureIssue(_ data: Data, _ root: [String:Any], _ primitive: [String:Any]) -> CustomCreatureIssue? {
-        guard let materialIndex = primitive["material"] as? NSNumber,
-              let materials = root["materials"] as? [[String:Any]],
-              materialIndex.intValue >= 0, materialIndex.intValue < materials.count,
-              let pbr = materials[materialIndex.intValue]["pbrMetallicRoughness"] as? [String:Any],
-              let texture = pbr["baseColorTexture"] as? [String:Any],
-              let textureIndex = texture["index"] as? NSNumber,
-              let textures = root["textures"] as? [[String:Any]],
-              textureIndex.intValue >= 0, textureIndex.intValue < textures.count,
-              let source = textures[textureIndex.intValue]["source"] as? NSNumber,
-              let images = root["images"] as? [[String:Any]],
-              source.intValue >= 0, source.intValue < images.count else { return nil }
-        let image = images[source.intValue]
-        if image["uri"] != nil { return .externalResource }
-        guard image["mimeType"] as? String == "image/png" else { return .textureUnsupported }
-        guard let viewIndex = image["bufferView"] as? NSNumber,
-              let views = root["bufferViews"] as? [[String:Any]],
-              viewIndex.intValue >= 0, viewIndex.intValue < views.count else { return .malformed }
-        guard let bytes = binarySlice(data, root, viewIndex.intValue), let size = pngSize(bytes) else {
-            return .textureUnsupported
-        }
-        guard bytes.count <= maxImageBytes, (1...2048).contains(size.0), (1...2048).contains(size.1) else {
-            return .textureTooLarge
-        }
-        return nil
     }
 
     static func pngSize(_ bytes: [UInt8]) -> (Int, Int)? {

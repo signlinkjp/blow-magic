@@ -111,6 +111,13 @@ class Builder:
                                "count": len(values) // 4, "type": "VEC4"})
         return len(self.accessors) - 1
 
+    def mat4(self, values: list[float]) -> int:
+        data = b"".join(struct.pack("<f", v) for v in values)
+        view = self.view(data)
+        self.accessors.append({"bufferView": view, "componentType": 5126,
+                               "count": len(values) // 16, "type": "MAT4"})
+        return len(self.accessors) - 1
+
     def image(self, data: bytes, mime: str = "image/png") -> int:
         view = self.view(data)
         self.images.append({"bufferView": view, "mimeType": mime})
@@ -219,57 +226,66 @@ def build_all() -> dict[str, tuple[bytes, dict]]:
     add("static-quad-colour.glb", b.glb(root), issue=None, vertices=4, triangles=2,
         bounds=[0.0, 0.0, 0.0, 1.0, 1.0, 0.0], textured=False)
 
-    # 5. a rig: JOINTS_0/WEIGHTS_0 plus a skin
+    # 5. No.026-E: a rig. One joint above the mesh, an identity bind matrix, every vertex fully
+    #    weighted to it — the smallest file that still needs a real skin solve.
     b = Builder(); b.images = []
     pos = b.positions(TRI_POS); nrm = b.normals(TRI_NRM)
     joint = b.joints([0, 0, 0, 0] * 3); weight = b.weights([1, 0, 0, 0] * 3)
+    bind = b.mat4([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1])
     idx = b.indices([0, 1, 2])
-    root = base_root(meshes=[mesh({"POSITION": pos, "NORMAL": nrm,
+    root = base_root(nodes=[{"name": "root", "children": [1, 2]},
+                            {"name": "joint", "translation": [0.0, 1.0, 0.0]},
+                            {"name": "body", "mesh": 0, "skin": 0}],
+                     meshes=[mesh({"POSITION": pos, "NORMAL": nrm,
                                    "JOINTS_0": joint, "WEIGHTS_0": weight}, idx)],
-                     skins=[{"joints": [0]}], animations=[])
-    add("reject-rigged.glb", b.glb(root), issue="rigged")
+                     skins=[{"joints": [1], "inverseBindMatrices": bind}],
+                     animations=[])
+    add("rigged-simple.glb", b.glb(root), issue=None, vertices=3, triangles=1,
+        bounds=[0.0, 1.0, 0.0, 1.0, 2.0, 0.0], textured=False, skinned=True)
 
-    # 6. an animation on a static mesh (a spin), no skin
+    # 6. No.026-E: an animation on a static mesh. Its first keyframe is a quarter turn about Z, so a
+    #    decoder that ignores the clip draws the rest pose and reports the wrong box.
     b = Builder(); b.images = []
     pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
     times = b.view(b"".join(struct.pack("<f", t) for t in (0.0, 1.0)))
     b.accessors.append({"bufferView": times, "componentType": 5126, "count": 2, "type": "SCALAR"})
-    values = b.view(b"".join(struct.pack("<3f", 0.0, 0.0, r) for r in (0.0, 6.28)))
-    b.accessors.append({"bufferView": values, "componentType": 5126, "count": 2, "type": "VEC3"})
+    s2 = 0.70710678
+    values = b.view(b"".join(struct.pack("<4f", *q) for q in
+                             ((0.0, 0.0, s2, s2), (0.0, 0.0, 1.0, 0.0))))
+    b.accessors.append({"bufferView": values, "componentType": 5126, "count": 2, "type": "VEC4"})
     time_acc, value_acc = len(b.accessors) - 2, len(b.accessors) - 1
     root = base_root(meshes=[mesh({"POSITION": pos}, idx)],
                      animations=[{"channels": [{"sampler": 0, "target": {"node": 0, "path": "rotation"}}],
                                   "samplers": [{"input": time_acc, "output": value_acc}]}])
-    add("reject-animated.glb", b.glb(root), issue="animated")
+    add("animated-simple.glb", b.glb(root), issue=None, vertices=3, triangles=1,
+        bounds=[-1.0, 0.0, 0.0, 0.0, 1.0, 0.0], textured=False, animated=True)
 
-    # 7. two primitives in one mesh
+    # 7. two primitives in one mesh: both are kept, side by side in the merged mesh
     b = Builder(); b.images = []
     pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
     root = base_root(meshes=[{"primitives": [
         {"attributes": {"POSITION": pos}, "indices": idx},
         {"attributes": {"POSITION": pos}, "indices": idx}]}])
-    add("reject-multi-primitive.glb", b.glb(root), issue="multiplePrimitives")
+    add("multi-primitive.glb", b.glb(root), issue=None, vertices=6, triangles=2,
+        bounds=[0.0, 0.0, 0.0, 1.0, 1.0, 0.0], textured=False)
 
-    # 7b. two meshes under one node
+    # 7b. two meshes in one file, drawn by two nodes at different heights
     b = Builder(); b.images = []
     pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
-    root = base_root(meshes=[mesh({"POSITION": pos}, idx), mesh({"POSITION": pos}, idx)])
-    add("reject-multi-mesh.glb", b.glb(root), issue="multipleMeshes")
+    root = base_root(nodes=[{"children": [1, 2]},
+                            {"mesh": 0, "translation": [0.0, 0.0, 0.0]},
+                            {"mesh": 1, "translation": [0.0, 2.0, 0.0]}],
+                     meshes=[mesh({"POSITION": pos}, idx), mesh({"POSITION": pos}, idx)])
+    add("multi-mesh-nodes.glb", b.glb(root), issue=None, vertices=6, triangles=2,
+        bounds=[0.0, 0.0, 0.0, 1.0, 3.0, 0.0], textured=False)
 
-    # 7c. a mesh that claims more vertices than the profile allows (the preflight answers from
-    #     the accessor count alone, so the file itself stays tiny)
+    # 7c. a mesh that claims more vertices than the profile allows (the decoder answers from the
+    #     accessor count alone, so the file itself stays tiny)
     b = Builder(); b.images = []
     pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
-    b.accessors[pos]["count"] = 200_001
+    b.accessors[pos]["count"] = 300_001
     root = base_root(meshes=[mesh({"POSITION": pos}, idx)])
     add("reject-too-many-vertices.glb", b.glb(root), issue="modelTooComplex")
-
-    # 8. two nodes
-    b = Builder(); b.images = []
-    pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
-    root = base_root(nodes=[{"mesh": 0}, {"mesh": 0, "children": []}],
-                     meshes=[mesh({"POSITION": pos}, idx)])
-    add("reject-multi-node.glb", b.glb(root), issue="multipleNodes")
 
     # 9. Draco compression: the bytes are not readable by a plain glTF reader
     b = Builder(); b.images = []

@@ -4,21 +4,54 @@ import UIKit
 import ImageIO
 
 // Prototype renderer takes validated numeric data, not a foreign asset or URL.
+// No.026-E: one child node per part (each with its own material/texture), under a parent named
+// "custom-mesh" that the stage treats as the imported character.
 enum CustomStaticScene {
     static func make(_ mesh:CustomStaticMesh)->SCNNode? {
-        let vertices=stride(from:0,to:mesh.positions.count,by:3).map { SCNVector3(mesh.positions[$0],mesh.positions[$0+1],mesh.positions[$0+2]) }
+        let parent=SCNNode();parent.name="custom-mesh"
+        for part in mesh.parts {
+            guard let node=makePart(part) else{return nil}
+            parent.addChildNode(node)
+        }
+        return parent
+    }
+    /// The box of everything the imported node draws, in that node's own coordinates. SceneKit's
+    /// own `boundingBox` on a parent without geometry is not what the stage needs here.
+    static func bounds(of root:SCNNode)->(lo:SCNVector3,hi:SCNVector3)? {
+        var lo=SCNVector3(Float.infinity,Float.infinity,Float.infinity)
+        var hi=SCNVector3(-Float.infinity,-Float.infinity,-Float.infinity)
+        var found=false
+        func visit(_ node:SCNNode){
+            if node.geometry != nil {
+                let (a,b)=node.boundingBox
+                for x in 0..<2 { for y in 0..<2 { for z in 0..<2 {
+                    let corner=SCNVector3(x == 0 ? a.x:b.x, y == 0 ? a.y:b.y, z == 0 ? a.z:b.z)
+                    let p=root.convertPosition(corner,from:node)
+                    lo=SCNVector3(min(lo.x,p.x),min(lo.y,p.y),min(lo.z,p.z))
+                    hi=SCNVector3(max(hi.x,p.x),max(hi.y,p.y),max(hi.z,p.z))
+                    found=true
+                } } }
+            }
+            for child in node.childNodes { visit(child) }
+        }
+        visit(root)
+        return found ? (lo,hi) : nil
+    }
+    static func makePart(_ part:CustomMeshPart)->SCNNode? {
+        let positions=part.positions,indices=part.indices
+        let vertices=stride(from:0,to:positions.count,by:3).map { SCNVector3(positions[$0],positions[$0+1],positions[$0+2]) }
         var normals=Array(repeating:SIMD3<Float>(repeating:0),count:vertices.count)
-        for i in stride(from:0,to:mesh.indices.count,by:3) {
-            let a=Int(mesh.indices[i]),b=Int(mesh.indices[i+1]),c=Int(mesh.indices[i+2])
+        for i in stride(from:0,to:indices.count,by:3) {
+            let a=Int(indices[i]),b=Int(indices[i+1]),c=Int(indices[i+2])
             func v(_ j:Int)->SIMD3<Float>{SIMD3(vertices[j].x,vertices[j].y,vertices[j].z)}
             let n=simd_cross(v(b)-v(a),v(c)-v(a))
             normals[a]+=n;normals[b]+=n;normals[c]+=n
         }
         let normalVectors=normals.map { n -> SCNVector3 in let l=simd_length(n);let u=l>0.000001 ? n/l : SIMD3<Float>(0,1,0);return SCNVector3(u.x,u.y,u.z) }
-        let indexData=mesh.indices.withUnsafeBufferPointer { Data(buffer:$0) }
+        let indexData=indices.withUnsafeBufferPointer { Data(buffer:$0) }
         var sources=[SCNGeometrySource(vertices:vertices),SCNGeometrySource(normals:normalVectors)]
         var texture:UIImage?=nil
-        if let uv=mesh.uv,let png=mesh.png {
+        if let uv=part.uv,let png=part.png {
             guard uv.count==vertices.count*2,let source=CGImageSourceCreateWithData(png as CFData,nil),CGImageSourceGetCount(source)==1,
                   let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
                   let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
@@ -26,9 +59,9 @@ enum CustomStaticScene {
             texture=UIImage(cgImage:decoded)
             let coords=stride(from:0,to:uv.count,by:2).map{CGPoint(x:CGFloat(uv[$0]),y:CGFloat(1-uv[$0+1]))}
             sources.append(SCNGeometrySource(textureCoordinates:coords))
-        }else if mesh.uv != nil || mesh.png != nil {return nil}
-        let geometry=SCNGeometry(sources:sources,elements:[SCNGeometryElement(data:indexData,primitiveType:.triangles,primitiveCount:mesh.indices.count/3,bytesPerIndex:4)])
-        let material=SCNMaterial();material.lightingModel = .physicallyBased;material.diffuse.contents=UIColor(cgColor: CGColor(colorSpace:CGColorSpace(name:CGColorSpace.linearSRGB)!,components:mesh.baseColor.map{CGFloat($0)}) ?? UIColor.systemTeal.cgColor);material.roughness.contents=mesh.roughness;material.metalness.contents=mesh.metallic
+        }else if part.uv != nil || part.png != nil {return nil}
+        let geometry=SCNGeometry(sources:sources,elements:[SCNGeometryElement(data:indexData,primitiveType:.triangles,primitiveCount:indices.count/3,bytesPerIndex:4)])
+        let material=SCNMaterial();material.lightingModel = .physicallyBased;material.diffuse.contents=UIColor(cgColor: CGColor(colorSpace:CGColorSpace(name:CGColorSpace.linearSRGB)!,components:part.baseColor.map{CGFloat($0)}) ?? UIColor.systemTeal.cgColor);material.roughness.contents=part.roughness;material.metalness.contents=part.metallic
         if let texture {material.diffuse.contents=texture;material.diffuse.wrapS = .clamp;material.diffuse.wrapT = .clamp;material.diffuse.mipFilter = .linear;material.diffuse.maxAnisotropy=4}
         geometry.materials=[material]
         return SCNNode(geometry:geometry)
@@ -74,8 +107,11 @@ enum CustomImportRender {
         return UIImage(cgImage:cg)
     }
     static func scene(_ bytes:Data)->SCNScene? {
-        guard let mesh=try? CustomStaticMesh.decode(bytes),let node=CustomStaticScene.make(mesh) else{return nil}
-        let (lo,hi)=node.boundingBox
+        guard let mesh=try? CustomStaticMesh.decode(bytes) else{return nil}
+        return scene(mesh)
+    }
+    static func scene(_ mesh:CustomStaticMesh)->SCNScene? {
+        guard let node=CustomStaticScene.make(mesh),let (lo,hi)=CustomStaticScene.bounds(of:node) else{return nil}
         let extent=max(hi.x-lo.x,max(hi.y-lo.y,hi.z-lo.z))
         guard extent.isFinite,extent>0.0001 else{return nil}
         node.name="custom-mesh"

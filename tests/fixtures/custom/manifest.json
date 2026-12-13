@@ -59,29 +59,71 @@
     ],
     "textured": false
   },
-  "reject-rigged.glb": {
-    "bytes": 1196,
-    "issue": "rigged"
+  "rigged-simple.glb": {
+    "bytes": 1496,
+    "issue": null,
+    "vertices": 3,
+    "triangles": 1,
+    "bounds": [
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      2.0,
+      0.0
+    ],
+    "textured": false,
+    "skinned": true
   },
-  "reject-animated.glb": {
-    "bytes": 1008,
-    "issue": "animated"
+  "animated-simple.glb": {
+    "bytes": 1016,
+    "issue": null,
+    "vertices": 3,
+    "triangles": 1,
+    "bounds": [
+      -1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    "textured": false,
+    "animated": true
   },
-  "reject-multi-primitive.glb": {
+  "multi-primitive.glb": {
     "bytes": 660,
-    "issue": "multiplePrimitives"
+    "issue": null,
+    "vertices": 6,
+    "triangles": 2,
+    "bounds": [
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0
+    ],
+    "textured": false
   },
-  "reject-multi-mesh.glb": {
-    "bytes": 728,
-    "issue": "multipleMeshes"
+  "multi-mesh-nodes.glb": {
+    "bytes": 812,
+    "issue": null,
+    "vertices": 6,
+    "triangles": 2,
+    "bounds": [
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      3.0,
+      0.0
+    ],
+    "textured": false
   },
   "reject-too-many-vertices.glb": {
     "bytes": 648,
     "issue": "modelTooComplex"
-  },
-  "reject-multi-node.glb": {
-    "bytes": 668,
-    "issue": "multipleNodes"
   },
   "reject-draco.glb": {
     "bytes": 744,

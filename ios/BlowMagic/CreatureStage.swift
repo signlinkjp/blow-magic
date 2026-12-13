@@ -97,14 +97,14 @@ final class CreatureStageUIView: UIView {
     // No.026-B: static imported meshes also receive the selected magic's local light.
     func setCustomEffect(_ index:Int) { customLamp.light?.color=customColors[min(5,max(0,index))] }
     func setCustomPower(_ value:Float) {
-        guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),anchor.count==3,anchor.allSatisfy({$0.isFinite && (0...1).contains($0)}) else{return}
+        guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),
+              let (lo,hi)=CustomStaticScene.bounds(of:mesh),anchor.count==3,anchor.allSatisfy({$0.isFinite && (0...1).contains($0)}) else{return}
         let power=value.isFinite ? Double(min(1,max(0,value))) : 0
         let now=ProcessInfo.processInfo.systemUptime
         let dt=customLightTime == 0 ? 1.0/30.0 : min(0.1,max(0,now-customLightTime))
         customLightTime=now
         customLightIntensity += (650*power*power-customLightIntensity)*(1-exp(-dt*10))
         if customLightIntensity < 0.5 {customLightIntensity=0}
-        let (lo,hi)=mesh.boundingBox
         let local=SCNVector3(lo.x+(hi.x-lo.x)*Float(anchor[0]),lo.y+(hi.y-lo.y)*Float(anchor[1]),lo.z+(hi.z-lo.z)*Float(anchor[2]))
         let p=mesh.convertPosition(local,to:scene.rootNode)
         customLamp.position=SCNVector3(p.x,p.y+0.06,p.z+0.12)
@@ -112,8 +112,8 @@ final class CreatureStageUIView: UIView {
     }
     func customMouth()->CGPoint? {
         guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),
+              let (lo,hi)=CustomStaticScene.bounds(of:mesh),
               anchor.count==3,anchor.allSatisfy({$0.isFinite && (0...1).contains($0)}),bounds.width>0,bounds.height>0 else{return nil}
-        let (lo,hi)=mesh.boundingBox
         let local=SCNVector3(lo.x+(hi.x-lo.x)*Float(anchor[0]),lo.y+(hi.y-lo.y)*Float(anchor[1]),lo.z+(hi.z-lo.z)*Float(anchor[2]))
         let p=sceneView.projectPoint(mesh.convertPosition(local,to:nil))
         guard p.x.isFinite,p.y.isFinite,p.z.isFinite,p.z>=0,p.z<=1,p.x>=0,p.y>=0,p.x<=Float(bounds.width),p.y<=Float(bounds.height) else{return nil}
@@ -121,8 +121,11 @@ final class CreatureStageUIView: UIView {
     }
     func customAnchor(at point:CGPoint)->[Double]? {
         guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),
-              let hit=sceneView.hitTest(point,options:[.firstFoundOnly:true]).first(where:{$0.node === mesh}) else{return nil}
-        let p=hit.localCoordinates,(lo,hi)=mesh.boundingBox
+              let (lo,hi)=CustomStaticScene.bounds(of:mesh),
+              let hit=sceneView.hitTest(point,options:[.firstFoundOnly:true]).first(where:{node in
+                  var current:SCNNode?=node;while let item=current{if item === mesh{return true};current=item.parent};return false
+              }) else{return nil}
+        let p=mesh.convertPosition(hit.localCoordinates,from:hit.node)
         func coord(_ v:Float,_ a:Float,_ b:Float)->Double{b-a>0.000001 ? Double(min(1,max(0,(v-a)/(b-a)))):0.5}
         return [coord(p.x,lo.x,hi.x),coord(p.y,lo.y,hi.y),coord(p.z,lo.z,hi.z)]
     }

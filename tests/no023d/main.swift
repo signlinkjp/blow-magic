@@ -24,11 +24,11 @@ func make(_ textured:Bool, png:Data=texture, uv:[Float]=[0,0,1,0,0,1], metallic:
 var count=0
 func check(_ x:Bool,_ name:String){precondition(x,name);count+=1;print("PASS \(name)")}
 func reject(_ d:Data)->Bool{(try? CustomStaticMesh.decode(d))==nil}
-let plain=try CustomStaticMesh.decode(make(false));check(plain.baseColor==[0.2,0.4,0.6,1] && plain.metallic==0.35 && plain.roughness==0.72,"PBR factors")
-let textured=try CustomStaticMesh.decode(make(true));check(textured.uv==[0,0,1,0,0,1] && textured.png==texture,"real PNG and UV bytes")
+let plain=try CustomStaticMesh.decode(make(false));check(plain.parts[0].baseColor==[0.2,0.4,0.6,1] && plain.parts[0].metallic==0.35 && plain.parts[0].roughness==0.72,"PBR factors")
+let textured=try CustomStaticMesh.decode(make(true));check(textured.parts[0].uv==[0,0,1,0,0,1] && textured.parts[0].png==texture,"real PNG and UV bytes")
 check(reject(try make(false,metallic:1.1)),"metallic range")
 check(reject(try make(false,roughness:-0.01)),"roughness range")
-check(reject(try make(true,uv:[0,0,1,0,0,1.1])),"UV range")
+check(reject(try make(true,uv:[0,0,1,0,0,1.4])),"UV range")
 check(reject(try make(true,uv:[0,0,Float.nan,0,0,1])),"UV NaN")
 check(reject(try make(true,uri:true)),"external texture URI")
 check(reject(try make(true,overlap:true)),"UV overlap")

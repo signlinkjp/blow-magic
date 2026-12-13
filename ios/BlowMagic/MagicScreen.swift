@@ -142,7 +142,7 @@ struct MagicScreen: View {
                     HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{creature = $0 ? MagicEditionAccess.creature(creatureChoice) : 0})).font(.caption); if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=MagicEditionAccess.creature($0)} } }
                     DisclosureGroup(tr("MY MAGIC CREATURE（持ち込み3D）")) {
                         Text(tr("端末内のGLB・PNG・JPEGを読み込みます。外部に送信しません。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
-                        Text(tr("対応：静的・単一メッシュGLB（30MBまで）、PNGテクスチャ1枚（2048pxまで）。リグ・アニメーション・複数メッシュは未対応です。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
+                        Text(tr("対応：GLB（30MBまで）。静的・骨格付き・アニメーション付き・複数パーツに対応。アニメーションは先頭フレームのポーズで表示します。テクスチャは埋め込みPNG（各2048pxまで）。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
                         Button(tr("ファイルを選ぶ（GLB / PNG / JPEG）")){touch=false;customPicker=true}.disabled(capture.media.busy)
                         if customImage != nil {
                             Text(tr("画像の口の位置をタップしてください")).font(.caption2)
@@ -230,9 +230,16 @@ struct MagicScreen: View {
     }
     private func importBytes(_ bytes:Data, glb:Bool, anchor:[Double], scale:Double, token:UUID) {
         if glb {
-            if let issue=CustomCreaturePreflight.diagnose(bytes) {onMain(.failure(issue),token:token);return}
-            guard let scene=CustomImportRender.scene(bytes) else{onMain(.failure(.malformed),token:token);return}
-            onMain(.success((scene,nil,bytes,anchor,scale)),token:token)
+            // No.026-E: one decode answers both "is it supported?" and "what geometry?"; the
+            // scene is built from the validated numbers instead of decoding the file twice.
+            do {
+                let mesh=try CustomStaticMesh.decode(bytes)
+                guard let scene=CustomImportRender.scene(mesh) else{onMain(.failure(.malformed),token:token);return}
+                onMain(.success((scene,nil,bytes,anchor,scale)),token:token)
+            } catch let error as CustomStaticMesh.Failure {
+                if case .issue(let issue)=error { onMain(.failure(issue),token:token) }
+                else { onMain(.failure(.malformed),token:token) }
+            } catch { onMain(.failure(.malformed),token:token) }
         }else{
             guard let image=CustomImportRender.image(bytes) else{onMain(.failure(.imageUnsupported),token:token);return}
             onMain(.success((nil,image,bytes,anchor,scale)),token:token)
@@ -265,7 +272,7 @@ struct MagicScreen: View {
               let bytes=try? CustomImportFile.read(url,limit:30*1024*1024) else{NSLog("CUSTOM_IMPORT missing");return}
         if let issue=CustomCreaturePreflight.diagnose(bytes){NSLog("CUSTOM_IMPORT rejected %@",issue.rawValue);return}
         guard let mesh=try? CustomStaticMesh.decode(bytes) else{NSLog("CUSTOM_IMPORT decode failed");return}
-        let scene=CustomImportRender.scene(bytes)
+        let scene=CustomImportRender.scene(mesh)
         NSLog("CUSTOM_IMPORT ok bytes=%d vertices=%d triangles=%d scene=%d",bytes.count,mesh.positions.count/3,mesh.indices.count/3,scene != nil ? 1:0)
     }
     private func removeCustom(){invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID();customIssue=nil;customMessage=tr("取り除きました")}
@@ -284,7 +291,9 @@ struct MagicScreen: View {
         let url=URL(fileURLWithPath:path).standardizedFileURL
         guard url.path.hasPrefix(URL(fileURLWithPath:NSHomeDirectory()).standardizedFileURL.path) else{return}
         guard let bytes=try? CustomImportFile.read(url,limit:30*1024*1024) else{return}
-        if let issue=CustomCreaturePreflight.diagnose(bytes){customIssue=issue;return}
+        do { _=try CustomStaticMesh.decode(bytes) }
+        catch let error as CustomStaticMesh.Failure { if case .issue(let issue)=error{customIssue=issue};return }
+        catch { customIssue = .malformed; return }
         applyCustom(CustomSavedAsset(bytes:bytes,glb:true,anchor:[0.5,0.65,0.5],scale:0.65))
         touch=true
     }

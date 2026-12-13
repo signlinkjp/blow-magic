@@ -9,13 +9,14 @@ import com.google.android.filament.gltfio.FilamentAsset
 import com.google.android.filament.gltfio.ResourceLoader
 
 // Standalone preview adapter; caller owns the Filament engine, scene and render thread.
-// Not connected to the shipping file picker or creature selection.
+// No.026-E: every part keeps its own material and PNG, so a character whose face, armour and
+// cloth use different images still looks like itself after the import.
 internal object CustomStaticRenderer {
     fun load(bytes:ByteArray,loader:AssetLoader,resources:ResourceLoader,scene:Scene):FilamentAsset? {
         val mesh=CustomStaticMesh.decode(bytes) ?: return null
-        // Decode and re-encode to discard foreign metadata and ancillary chunks before Filament.
-        val safePNG=if(mesh.png!=null) sanitize(mesh.png) ?: return null else null
-        val asset=runCatching { loader.createAsset(mesh.canonicalGLB(safePNG)) }.getOrNull() ?: return null
+        // Decode and re-encode each PNG to discard foreign metadata before Filament sees it.
+        val safePNGs=mesh.parts.map{part->if(part.png!=null) sanitize(part.png) ?: return null else null}
+        val asset=runCatching { loader.createAsset(mesh.canonicalGLB(safePNGs)) }.getOrNull() ?: return null
         return try {
             resources.loadResources(asset)
             scene.addEntities(asset.entities)

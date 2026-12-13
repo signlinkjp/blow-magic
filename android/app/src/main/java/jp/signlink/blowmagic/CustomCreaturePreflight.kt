@@ -3,10 +3,15 @@ package jp.signlink.blowmagic
 import java.util.UUID
 
 /**
- * No.023-B / No.025-B. The container check the No.023-B tests were written against, plus the
- * user-facing reason table. `diagnose` answers "why can't this file be imported?" with the same
- * code and the same order as the iOS `CustomCreaturePreflight.diagnose`; the fixtures in
+ * No.023-B / No.025-B / No.026-E. The container check the No.023-B tests were written against,
+ * plus the user-facing reason table. `diagnose` answers "why can't this file be imported?" with
+ * the same code and the same order as the iOS `CustomCreaturePreflight.diagnose`; the fixtures in
  * tests/fixtures/custom are the contract between the two.
+ *
+ * No.026-E widened the profile to a node tree, several primitives/materials, a skinned mesh and
+ * animation clips, so `rigged`, `animated`, `multipleNodes`, `multipleMeshes` and
+ * `multiplePrimitives` no longer exist as reasons. An animated model is drawn at the first frame
+ * of its first clip (see [CustomStaticMesh]) and saved as the original file.
  */
 internal enum class CustomCreatureIssue(val code: String, val message: String) {
     emptyFile("emptyFile", "ファイルが空です"),
@@ -15,18 +20,13 @@ internal enum class CustomCreatureIssue(val code: String, val message: String) {
     corruptContainer("corruptContainer", "ファイルが壊れています。書き出し直してください"),
     badJSON("badJSON", "GLBの中身を読み取れません。壊れているか、別の形式です"),
     versionUnsupported("versionUnsupported", "glTF 2.0のGLBだけに対応しています"),
-    malformed("malformed", "3Dデータの構成が対応していません。静的メッシュ1つで書き出してください"),
-    rigged("rigged", "リグ（骨格）付きモデルは未対応です。リグを外して書き出してください"),
-    animated("animated", "アニメーション付きモデルは未対応です。アニメーションを外して書き出してください"),
+    malformed("malformed", "3Dデータの構成が対応していません。書き出し直してください"),
     compressed("compressed", "圧縮（Dracoなど）されたGLBは未対応です。非圧縮で書き出してください"),
     externalResource("externalResource", "外部ファイルを参照するGLBは未対応です。テクスチャを埋め込んで書き出してください"),
-    multipleNodes("multipleNodes", "パーツが複数あるモデルは未対応です。1つに結合して書き出してください"),
-    multipleMeshes("multipleMeshes", "メッシュが複数あるモデルは未対応です。1つに結合して書き出してください"),
-    multiplePrimitives("multiplePrimitives", "マテリアルが複数あるモデルは未対応です。マテリアルを1つにまとめてください"),
     textureTooLarge("textureTooLarge", "テクスチャが大きすぎます。2048px以下のPNGにしてください"),
-    textureUnsupported("textureUnsupported", "テクスチャはPNG1枚だけに対応しています。JPEGなどはPNGに変換してください"),
+    textureUnsupported("textureUnsupported", "テクスチャはPNGに対応しています。JPEGなどはPNGに変換してください"),
     imageUnsupported("imageUnsupported", "画像を読み込めません。PNGかJPEGを選んでください"),
-    modelTooComplex("modelTooComplex", "ポリゴン数が多すぎます。頂点20万・三角形40万以下にしてください"),
+    modelTooComplex("modelTooComplex", "データが大きすぎます。頂点30万・三角形40万・ボーン128本以下にしてください"),
 }
 
 internal class CustomImportException(val issue: CustomCreatureIssue) : Exception(issue.code)
@@ -34,9 +34,12 @@ internal class CustomImportException(val issue: CustomCreatureIssue) : Exception
 internal object CustomCreaturePreflight {
     const val MAX_BYTES = 30 * 1024 * 1024
     const val MAX_JSON = 4 * 1024 * 1024
-    const val MAX_VERTICES = 200_000
+    const val MAX_VERTICES = 300_000
     const val MAX_INDICES = 1_200_000
     const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
+    const val MAX_NODES = 256
+    const val MAX_JOINTS = 128
+    const val MAX_PARTS = 64
 
     fun checkGLB(b: ByteArray): Boolean {
         if (b.size !in 24..MAX_BYTES) return false
@@ -88,36 +91,14 @@ internal object CustomCreaturePreflight {
         val buffers = root["buffers"] as? List<*>
         if (buffers == null || buffers.size != 1) return CustomCreatureIssue.malformed
         if ((buffers[0] as? Map<*, *>)?.get("uri") != null) return CustomCreatureIssue.externalResource
-        if ((root["skins"] as? List<*>)?.isNotEmpty() == true) return CustomCreatureIssue.rigged
-        if ((root["animations"] as? List<*>)?.isNotEmpty() == true) return CustomCreatureIssue.animated
-        val nodes = root["nodes"] as? List<*>
-        if (nodes == null || nodes.isEmpty()) return CustomCreatureIssue.malformed
-        if (nodes.size > 1) return CustomCreatureIssue.multipleNodes
-        val node = nodes[0] as? Map<*, *> ?: return CustomCreatureIssue.malformed
-        val attributes = firstAttributes(root)
-        if (attributes != null && (attributes["JOINTS_0"] != null || attributes["WEIGHTS_0"] != null)) {
-            return CustomCreatureIssue.rigged
+        return try {
+            CustomStaticMesh.decodeOrThrow(b)
+            null
+        } catch (error: CustomImportException) {
+            error.issue
+        } catch (error: Exception) {
+            CustomCreatureIssue.malformed
         }
-        if (node["children"] != null || node["matrix"] != null || node["mesh"] == null) {
-            return CustomCreatureIssue.malformed
-        }
-        val meshes = root["meshes"] as? List<*>
-        if (meshes == null || meshes.isEmpty()) return CustomCreatureIssue.malformed
-        if (meshes.size > 1) return CustomCreatureIssue.multipleMeshes
-        val primitives = (meshes[0] as? Map<*, *>)?.get("primitives") as? List<*>
-        if (primitives == null || primitives.isEmpty()) return CustomCreatureIssue.malformed
-        if (primitives.size > 1) return CustomCreatureIssue.multiplePrimitives
-        val primitive = primitives[0] as? Map<*, *> ?: return CustomCreatureIssue.malformed
-        accessorCount(root, primitive["attributes"] as? Map<*, *>, "POSITION")?.let {
-            if (it > MAX_VERTICES) return CustomCreatureIssue.modelTooComplex
-        }
-        val accessors = root["accessors"] as? List<*>
-        val indexValue = primitive["indices"] as? Double
-        if (indexValue != null && accessors != null && indexValue >= 0 && indexValue.toInt() < accessors.size) {
-            val count = (accessors[indexValue.toInt()] as? Map<*, *>)?.get("count") as? Double
-            if (count != null && count > MAX_INDICES) return CustomCreatureIssue.modelTooComplex
-        }
-        return textureIssue(b, root, primitive)
     }
 
     // ------------------------------------------------------------------ helpers
@@ -133,45 +114,6 @@ internal object CustomCreaturePreflight {
         if (length <= 0 || length > MAX_JSON || 20 + length > b.size) return null
         val text = runCatching { String(b, 20, length, Charsets.UTF_8) }.getOrNull() ?: return null
         return CustomJson.parseObject(text)
-    }
-
-    private fun firstAttributes(root: Map<String, Any?>): Map<*, *>? {
-        val meshes = root["meshes"] as? List<*> ?: return null
-        val primitives = (meshes.firstOrNull() as? Map<*, *>)?.get("primitives") as? List<*> ?: return null
-        return (primitives.firstOrNull() as? Map<*, *>)?.get("attributes") as? Map<*, *>
-    }
-
-    private fun accessorCount(root: Map<String, Any?>, attributes: Map<*, *>?, key: String): Int? {
-        val index = (attributes?.get(key) as? Double)?.toInt() ?: return null
-        val accessors = root["accessors"] as? List<*> ?: return null
-        if (index < 0 || index >= accessors.size) return null
-        return ((accessors[index] as? Map<*, *>)?.get("count") as? Double)?.toInt()
-    }
-
-    private fun textureIssue(b: ByteArray, root: Map<String, Any?>, primitive: Map<*, *>): CustomCreatureIssue? {
-        val materialIndex = (primitive["material"] as? Double)?.toInt() ?: return null
-        val materials = root["materials"] as? List<*> ?: return null
-        if (materialIndex < 0 || materialIndex >= materials.size) return null
-        val pbr = (materials[materialIndex] as? Map<*, *>)?.get("pbrMetallicRoughness") as? Map<*, *> ?: return null
-        val texture = pbr["baseColorTexture"] as? Map<*, *> ?: return null
-        val textureIndex = (texture["index"] as? Double)?.toInt() ?: return null
-        val textures = root["textures"] as? List<*> ?: return null
-        if (textureIndex < 0 || textureIndex >= textures.size) return null
-        val source = ((textures[textureIndex] as? Map<*, *>)?.get("source") as? Double)?.toInt() ?: return null
-        val images = root["images"] as? List<*> ?: return null
-        if (source < 0 || source >= images.size) return null
-        val image = images[source] as? Map<*, *> ?: return null
-        if (image["uri"] != null) return CustomCreatureIssue.externalResource
-        if (image["mimeType"] as? String != "image/png") return CustomCreatureIssue.textureUnsupported
-        val viewIndex = (image["bufferView"] as? Double)?.toInt() ?: return CustomCreatureIssue.malformed
-        val views = root["bufferViews"] as? List<*> ?: return null
-        if (viewIndex < 0 || viewIndex >= views.size) return CustomCreatureIssue.malformed
-        val bytes = binarySlice(b, viewIndex) ?: return CustomCreatureIssue.textureUnsupported
-        val size = pngSize(bytes) ?: return CustomCreatureIssue.textureUnsupported
-        if (bytes.size > MAX_IMAGE_BYTES || size.first !in 1..2048 || size.second !in 1..2048) {
-            return CustomCreatureIssue.textureTooLarge
-        }
-        return null
     }
 
     fun pngSize(bytes: ByteArray): Pair<Int, Int>? {

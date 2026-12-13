@@ -8,8 +8,9 @@ What this pins (the rendered proof is the `no022-lab` run):
 2. **One reason table.** iOS and Android must offer the same reason codes in the same order, and
    every reason must carry a Japanese source string that the 12-language catalog holds.
 3. **Local only.** The import path touches no network API and keeps at most one saved file.
-4. **The profile in the brief.** 30 MB, one mesh, one node, one PNG up to 2048 px, 200k vertices
-   and 1.2M indices are the numbers both decoders enforce.
+4. **The profile in the brief.** 30 MB, 300k vertices, 1.2M indices, 256 nodes, 128 joints, 64
+   parts and 2048 px PNGs are the numbers both decoders enforce. No.026-E: skinned and animated
+   GLBs are inside the profile (the skin is baked at the first animation frame).
 5. **Fixtures.** tests/fixtures/custom/manifest.json lists a case for every reason the decoders
    can report, so the parity test has something to disagree about.
 
@@ -60,7 +61,7 @@ checks = {
 
     # 2. one reason table
     'both platforms expose the same reason codes in the same order':
-        swift_codes == kt_codes and len(swift_codes) >= 17,
+        swift_codes == kt_codes and len(swift_codes) >= 13,
     'every reason has a 12-language message':
         all(re.search(r'case \.%s:\s+return "(.+?)"' % code, preflight_swift) and
             re.search(r'case \.%s:\s+return "(.+?)"' % code, preflight_swift).group(1) in catalog['strings']
@@ -78,10 +79,15 @@ checks = {
         'custom-character-v1.plist' in import_file and 'custom-character-v1.bin' in import_kt,
 
     # 4. the profile from the brief
-    '30 MB, one PNG of 2048 px, one mesh, one node, bounded vertices':
-        all(token in preflight_swift for token in ('30 * 1024 * 1024', '200_000', '1_200_000', '2048'))
-        and all(token in preflight_kt for token in ('30 * 1024 * 1024', '200_000', '1_200_000', '2048'))
-        and 'multipleMeshes' in mesh_swift and 'multipleMeshes' in mesh_kt,
+    '30 MB, 2048 px PNGs, bounded vertices / joints / parts on both platforms':
+        all(token in preflight_swift for token in ('30 * 1024 * 1024', '300_000', '1_200_000', '2048', 'maxJoints = 128', 'maxParts = 64'))
+        and all(token in preflight_kt for token in ('30 * 1024 * 1024', '300_000', '1_200_000', '2048', 'MAX_JOINTS = 128', 'MAX_PARTS = 64')),
+    'both decoders solve a skin and sample the first animation frame':
+        all(token in mesh_swift for token in ('inverseBindMatrices', 'CUBICSPLINE', 'skinMatrices'))
+        and all(token in mesh_kt for token in ('inverseBindMatrices', 'CUBICSPLINE', 'skinMatrices')),
+    'both renderers keep one part per material / texture':
+        'for part in mesh.parts' in scene and 'parts.map{part->if(part.png!=null)' in (
+            android / 'CustomStaticRenderer.kt').read_text(),
     'the iOS importer decodes off the main thread for 3D and validates the saved bytes':
         'CustomImportFile.read(url,limit:' in magic and 'guard saved.valid' in magic,
 }
@@ -93,8 +99,9 @@ checks['a fixture exists for every reason the decoders report'] = \
     expected == set(swift_codes) - {'imageUnsupported'}
 checks['the generated 30 MB case is recorded in the manifest'] = \
     manifest.get('generated-oversize-30mb.glb', {}).get('issue') == 'tooLarge'
-checks['fixtures decode: four files inside the profile'] = \
-    sum(1 for entry in manifest.values() if entry.get('issue') is None) >= 4
+checks['fixtures decode: eight files inside the profile, rigged and animated included'] = \
+    sum(1 for entry in manifest.values() if entry.get('issue') is None) >= 8 and \
+    {name for name in manifest if manifest[name].get('skinned')} >= {'rigged-simple.glb'}
 
 # No.026-A: source guards against stale completions and redundant bitmap allocations.
 checks.update({
