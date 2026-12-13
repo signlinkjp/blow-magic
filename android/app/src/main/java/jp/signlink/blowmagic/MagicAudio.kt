@@ -70,13 +70,15 @@ internal class MagicAudio(private val context:Context){
                 firing=true;wasTouch=touch;lastEffect=effect;lastKind=kind;strongest=power
                 if(touch||!mic){
                     if(mic)held=true
-                    play(casts[effect],.4f+.6f*power,cast=true)
-                    if(effect==0||effect==2)play(if(effect==0)"magic_wind_loop" else "magic_fire_loop",power*.6f,loop=true,cast=true)
-                    if(kind>0&&now-lastRoar>4000){lastRoar=now;play(if(kind==1)"creature_dragon_roar" else "creature_trex_roar",.65f,cast=true)}
+                    // No.026-C: reserve peak headroom when cast, loop and roar overlap.
+                    val layered=effect==0||effect==2||kind>0
+                    play(casts[effect],(.4f+.6f*power)*(if(layered).50f else 1f),cast=true)
+                    if(effect==0||effect==2)play(if(effect==0)"magic_wind_loop" else "magic_fire_loop",power*.25f,loop=true,cast=true)
+                    if(kind>0&&now-lastRoar>4000){lastRoar=now;play(if(kind==1)"creature_dragon_roar" else "creature_trex_roar",.25f,cast=true)}
                 }
             }
             strongest=max(strongest,power)
-            if(touch||!mic){val v=volume()*power*.6f;streams["magic_wind_loop"]?.let{pool.setVolume(it,v,v)};streams["magic_fire_loop"]?.let{pool.setVolume(it,v,v)}}
+            if(touch||!mic){val v=volume()*(if(power.isFinite())power.coerceIn(0f,1f) else 0f)*.25f;streams["magic_wind_loop"]?.let{pool.setVolume(it,v,v)};streams["magic_fire_loop"]?.let{pool.setVolume(it,v,v)}}
         }else if(firing){
             val cue=mic&&!wasTouch&&now-lastCue>500;val selected=lastEffect;val strength=strongest
             cancelCast();if(cue){lastCue=now;play(casts[selected],.4f+.6f*strength,limit=300,cast=true)}
