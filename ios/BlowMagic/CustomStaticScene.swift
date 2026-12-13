@@ -7,6 +7,16 @@ import ImageIO
 // No.026-E: one child node per part (each with its own material/texture), under a parent named
 // "custom-mesh" that the stage treats as the imported character.
 enum CustomStaticScene {
+    /// glTF baseColorFactor is linear; SceneKit wants a display colour. Without this conversion
+    /// an imported robe renders several stops too dark, which reads as "flat".
+    static func displayColor(_ linear:[Double])->UIColor {
+        let srgb=linear.prefix(3).map { value -> CGFloat in
+            let x=min(1,max(0,value))
+            let s=x <= 0.0031308 ? 12.92*x : 1.055*pow(x,1/2.4)-0.055
+            return CGFloat(min(1,max(0,s)))
+        }
+        return UIColor(red:srgb[0],green:srgb[1],blue:srgb[2],alpha:1)
+    }
     static func make(_ mesh:CustomStaticMesh)->SCNNode? {
         let parent=SCNNode();parent.name="custom-mesh"
         for part in mesh.parts {
@@ -67,7 +77,7 @@ enum CustomStaticScene {
             sources.append(SCNGeometrySource(textureCoordinates:coords))
         }else if part.uv != nil || part.png != nil {return nil}
         let geometry=SCNGeometry(sources:sources,elements:[SCNGeometryElement(data:indexData,primitiveType:.triangles,primitiveCount:indices.count/3,bytesPerIndex:4)])
-        let material=SCNMaterial();material.lightingModel = .physicallyBased;material.isDoubleSided=part.doubleSided;material.diffuse.contents=UIColor(cgColor: CGColor(colorSpace:CGColorSpace(name:CGColorSpace.linearSRGB)!,components:part.baseColor.map{CGFloat($0)}) ?? UIColor.systemTeal.cgColor);material.roughness.contents=part.roughness;material.metalness.contents=part.metallic
+        let material=SCNMaterial();material.lightingModel = .physicallyBased;material.isDoubleSided=part.doubleSided;material.diffuse.contents=displayColor(part.baseColor);material.roughness.contents=part.roughness;material.metalness.contents=part.metallic
         if let texture {material.diffuse.contents=texture;material.diffuse.wrapS = .clamp;material.diffuse.wrapT = .clamp;material.diffuse.mipFilter = .linear;material.diffuse.maxAnisotropy=4}
         geometry.materials=[material]
         return SCNNode(geometry:geometry)
