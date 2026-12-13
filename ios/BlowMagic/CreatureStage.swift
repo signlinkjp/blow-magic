@@ -129,8 +129,10 @@ final class CreatureStageUIView: UIView {
     func customAnchor(at point:CGPoint)->[Double]? {
         guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),
               let (lo,hi)=CustomStaticScene.bounds(of:mesh),
-              let hit=sceneView.hitTest(point,options:[.firstFoundOnly:true]).first(where:{node in
-                  var current:SCNNode?=node;while let item=current{if item === mesh{return true};current=item.parent};return false
+              let hit=sceneView.hitTest(point,options:[.firstFoundOnly:true]).first(where:{result in
+                  var current:SCNNode?=result.node
+                  while let item=current {if item === mesh{return true};current=item.parent}
+                  return false
               }) else{return nil}
         let p=mesh.convertPosition(hit.localCoordinates,from:hit.node)
         func coord(_ v:Float,_ a:Float,_ b:Float)->Double{b-a>0.000001 ? Double(min(1,max(0,(v-a)/(b-a)))):0.5}
