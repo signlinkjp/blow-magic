@@ -139,32 +139,34 @@ public enum CreatureStageCore {
     // ---------------------------------------------------------------- state
 
     public static func step(previous: State, input: Input, spec: CreatureLabSpec) -> State {
-        let dt = min(0.1, max(0, input.dt))
-        let raw = min(1, max(0, input.rawPower))
+        // No.026-C: protect the bone solver from invalid sensor or frame timing values.
+        let dt = input.dt.isFinite ? min(0.1, max(0, input.dt)) : 0
+        let raw = input.rawPower.isFinite ? min(1, max(0, input.rawPower)) : 0
+        let seconds = input.seconds.isFinite ? input.seconds : 0
         let power = smoothPower(previous: previous.power, raw: raw, dt: dt)
 
         var settle = previous.settle
         if raw > 0.08 { settle = 1 }
         else if settle > 0 { settle = min(1, max(0, settle - dt / settleSeconds)) }
 
-        let jaw = CreatureLabPose.jawDegrees(spec: spec, breathPower: power, seconds: input.seconds)
+        let jaw = CreatureLabPose.jawDegrees(spec: spec, breathPower: power, seconds: seconds)
 
         let aim: Aim
-        if input.targeting {
+        if input.targeting && [input.targetX,input.targetY,input.anchorX,input.anchorY,input.width,input.height].allSatisfy({$0.isFinite}) {
             aim = aimDegrees(targetX: input.targetX, targetY: input.targetY,
                              anchorX: input.anchorX, anchorY: input.anchorY,
                              width: input.width, height: input.height)
         } else {
             aim = Aim(
-                yaw: sin(2 * Double.pi * input.seconds / 7.3) * idleGazeYaw,
-                pitch: sin(2 * Double.pi * input.seconds / 9.1 + 0.8) * idleGazePitch
+                yaw: sin(2 * Double.pi * seconds / 7.3) * idleGazeYaw,
+                pitch: sin(2 * Double.pi * seconds / 9.1 + 0.8) * idleGazePitch
             )
         }
         let follow = 1 - exp(-dt * 7.5)
         let headYaw = previous.headYaw + (aim.yaw - previous.headYaw) * follow
         let headPitch = previous.headPitch + (aim.pitch - previous.headPitch) * follow
 
-        let blinkCue = blink(seconds: input.seconds, breathPower: power)
+        let blinkCue = blink(seconds: seconds, breathPower: power)
         var next = State()
         next.power = power
         next.settle = settle
@@ -176,7 +178,7 @@ public enum CreatureStageCore {
         next.blink = blinkCue.amount
         next.blinkDip = blinkCue.amount * 2.4
         next.wingKick = blinkCue.amount * 1.7 + power * 2.2
-        next.tailKick = blinkCue.amount * 1.1 + sin(2 * Double.pi * input.seconds / 6.8) * 1.6
+        next.tailKick = blinkCue.amount * 1.1 + sin(2 * Double.pi * seconds / 6.8) * 1.6
         next.eyesClosed = blinkCue.amount
         return next
     }
