@@ -72,13 +72,15 @@ final class MagicAudio {
                 firing=true;wasTouch=touch;lastEffect=effect;lastKind=kind;strongest=power
                 if touch || !mic{
                     if mic{hold(true)}
-                    play(Self.casts[effect],strength:0.4+0.6*power,cast:true)
-                    if effect==0 || effect==2{play(effect==0 ? "magic_wind_loop":"magic_fire_loop",strength:power*0.6,loop:true,cast:true)}
-                    if kind>0 && now-lastRoar>4{lastRoar=now;play(kind==1 ? "creature_dragon_roar":"creature_trex_roar",strength:0.65,cast:true)}
+                    // No.026-C: reserve peak headroom when cast, loop and roar overlap.
+                    let layered = effect==0 || effect==2 || kind>0
+                    play(Self.casts[effect],strength:(0.4+0.6*power)*(layered ? 0.50 : 1),cast:true)
+                    if effect==0 || effect==2{play(effect==0 ? "magic_wind_loop":"magic_fire_loop",strength:power*0.25,loop:true,cast:true)}
+                    if kind>0 && now-lastRoar>4{lastRoar=now;play(kind==1 ? "creature_dragon_roar":"creature_trex_roar",strength:0.25,cast:true)}
                 }
             }
             strongest=max(strongest,power)
-            if touch || !mic{players["magic_wind_loop"]?.volume=volume*power*0.6;players["magic_fire_loop"]?.volume=volume*power*0.6}
+            if touch || !mic{players["magic_wind_loop"]?.volume=volume*power.audioUnit*0.25;players["magic_fire_loop"]?.volume=volume*power.audioUnit*0.25}
         }else if firing{
             let cue=mic && !wasTouch && now-lastCue>0.5,selected=lastEffect,strength=strongest
             cancelCast()
