@@ -408,8 +408,12 @@ struct MagicParticles: View {
                     let flame=CGFloat(FlameStyle.scale(level:flameSize,creature:creature))
                     if creature != 0 && !stage.ready {
                         let l=placement(size,aim:target(size)), t=now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
-                        let shadow=Path(ellipseIn:CGRect(x:l.x-l.scale*0.9,y:l.y+l.scale*0.85,width:l.scale*1.8,height:l.scale*0.28))
-                        ctx.fill(shadow,with:.radialGradient(Gradient(colors:[.black.opacity(0.34),.clear]),center:CGPoint(x:l.x,y:l.y+l.scale*0.99),startRadius:0,endRadius:l.scale*0.9))
+                        // No.026-D: a wide soft pool plus a darker core, so the software creature
+                        // is planted on the camera image instead of floating over it.
+                        let wide=Path(ellipseIn:CGRect(x:l.x-l.scale*1.05,y:l.y+l.scale*0.82,width:l.scale*2.1,height:l.scale*0.34))
+                        ctx.fill(wide,with:.radialGradient(Gradient(colors:[.black.opacity(0.20),.clear]),center:CGPoint(x:l.x,y:l.y+l.scale*0.99),startRadius:0,endRadius:l.scale*1.05))
+                        let core=Path(ellipseIn:CGRect(x:l.x-l.scale*0.52,y:l.y+l.scale*0.90,width:l.scale*1.04,height:l.scale*0.20))
+                        ctx.fill(core,with:.radialGradient(Gradient(colors:[.black.opacity(0.30),.clear]),center:CGPoint(x:l.x,y:l.y+l.scale*1.00),startRadius:0,endRadius:l.scale*0.52))
                         for face in CreatureMesh.frame(kind:creature,flip:l.flip,time:t,power:Double(power),afterglow:afterglow,overlay:true) {
                             var path=Path(); path.move(to:CGPoint(x:l.x+face.a.x*l.scale,y:l.y+face.a.y*l.scale)); path.addLine(to:CGPoint(x:l.x+face.b.x*l.scale,y:l.y+face.b.y*l.scale)); path.addLine(to:CGPoint(x:l.x+face.c.x*l.scale,y:l.y+face.c.y*l.scale)); path.closeSubpath()
                             let (r,g,b)=MediaMath.litColor(face.color,shade:face.shade,power:Double(power),fire:effect == .fire); ctx.fill(path,with:.color(Color(red:r,green:g,blue:b)))
@@ -429,12 +433,14 @@ struct MagicParticles: View {
                     for p in particles {
                         guard let image=MagicSprites.glow(p.kind) else { continue }
                         let f=p.age/p.ttl, a=max(0,1-f)
-                        let gr=p.radius*(p.kind == .fire ? CGFloat(2.0+f*2.1)*flame : CGFloat(1.5+f*1.5))
+                        let gr=p.radius*(p.kind == .fire ? CGFloat(2.15+f*2.3)*flame : CGFloat(1.5+f*1.5))
                         let gx=p.x, gy=p.y
                         if gx < -gr || gx > size.width + gr || gy < -gr || gy > size.height + gr { continue }
-                        // No.026-C: keep translucent materials clear and reserve strong glow for fire/ice.
+                        // No.026-D: fire keeps the strongest spill, ice a bright crystal halo, and the
+                        // see-through materials (bubble/water/petals) only a trace, so a cast reads
+                        // as its material instead of a uniform bright cloud.
                         let glowStrength:Double
-                        switch p.kind {case .wind:glowStrength=0.16;case .bubble:glowStrength=0.13;case .fire:glowStrength=0.44;case .ice:glowStrength=0.32;case .water:glowStrength=0.15;case .petals:glowStrength=0.10}
+                        switch p.kind {case .wind:glowStrength=0.14;case .bubble:glowStrength=0.09;case .fire:glowStrength=0.54;case .ice:glowStrength=0.34;case .water:glowStrength=0.09;case .petals:glowStrength=0.08}
                         let glowAlpha=a*a*glowStrength
                         guard glowAlpha >= 0.012 else { continue }
                         glow.opacity = glowAlpha
@@ -482,6 +488,16 @@ struct MagicParticles: View {
                                 ember.blendMode = .plusLighter
                                 ember.fill(Path(ellipseIn:CGRect(x:ex-er,y:ey-er,width:er*2,height:er*2)),with:.color(Color(red:1,green:0.90,blue:0.58).opacity(a*0.92)))
                             }
+                            // No.026-D: a hot base flare roots the plume in the mouth instead of
+                            // letting the first puffs float above it. It reuses the cached glow
+                            // sprite, so no gradient is allocated per particle.
+                            if f < 0.42, let flare=MagicSprites.glow(.fire) {
+                                let fr=r*CGFloat(0.62-1.1*f)
+                                var base=ctx
+                                base.blendMode = .plusLighter
+                                base.opacity = Double(1-f/0.42)*0.34
+                                base.draw(Image(decorative:flare,scale:1),in:CGRect(x:x-fr,y:y+rise*0.35-fr,width:fr*2,height:fr*2))
+                            }
                             if f > 0.42, let smoke=MagicSprites.smoke {
                                 let smokeR=p.radius*CGFloat(1.5+f*1.8)
                                 var layer=ctx
@@ -495,14 +511,21 @@ struct MagicParticles: View {
                             let bx=x+wobble, by=y+bob
                             let r=p.radius*CGFloat(0.75+f*0.65)
                             let circle=Path(ellipseIn:CGRect(x:bx-r,y:by-r,width:r*2,height:r*2))
-                            ctx.fill(circle,with:.radialGradient(Gradient(colors:[.clear,.cyan.opacity(a*0.10),.pink.opacity(a*0.30),.clear]),center:CGPoint(x:bx,y:by),startRadius:r*0.2,endRadius:r))
-                            ctx.stroke(circle,with:.linearGradient(Gradient(colors:[.white.opacity(a*0.95),.pink.opacity(a*0.55),.cyan.opacity(a*0.75),.white.opacity(a*0.9)]),startPoint:CGPoint(x:bx-r,y:by-r),endPoint:CGPoint(x:bx+r,y:by+r)),lineWidth:max(1.1,r*0.10))
+                            // No.026-D: a thinner film (less body fill) keeps the camera visible
+                            // through the bubble; the rim and the highlights carry the shape.
+                            ctx.fill(circle,with:.radialGradient(Gradient(colors:[.clear,.cyan.opacity(a*0.06),.pink.opacity(a*0.15),.clear]),center:CGPoint(x:bx,y:by),startRadius:r*0.25,endRadius:r))
+                            ctx.stroke(circle,with:.linearGradient(Gradient(colors:[.white.opacity(a*0.95),.pink.opacity(a*0.50),.cyan.opacity(a*0.70),.white.opacity(a*0.9)]),startPoint:CGPoint(x:bx-r,y:by-r),endPoint:CGPoint(x:bx+r,y:by+r)),lineWidth:max(0.9,r*0.085))
                             ctx.fill(Path(ellipseIn:CGRect(x:bx-r*0.55,y:by-r*0.62,width:r*0.55,height:r*0.26)),with:.color(.white.opacity(a*0.9)))
-                            ctx.fill(Path(ellipseIn:CGRect(x:bx+r*0.28,y:by+r*0.30,width:r*0.28,height:r*0.16)),with:.color(.white.opacity(a*0.35)))
+                            ctx.fill(Path(ellipseIn:CGRect(x:bx+r*0.28,y:by+r*0.30,width:r*0.28,height:r*0.16)),with:.color(.white.opacity(a*0.32)))
                             // Thin-film secondary reflection; no opaque fill over the camera.
                             var film=Path()
                             film.addArc(center:CGPoint(x:bx,y:by),radius:r*0.84,startAngle:.degrees(105),endAngle:.degrees(205),clockwise:false)
-                            ctx.stroke(film,with:.linearGradient(Gradient(colors:[.purple.opacity(a*0.55),.mint.opacity(a*0.65),.clear]),startPoint:CGPoint(x:bx-r,y:by+r),endPoint:CGPoint(x:bx+r,y:by-r)),style:StrokeStyle(lineWidth:max(0.7,r*0.055),lineCap:.round))
+                            ctx.stroke(film,with:.linearGradient(Gradient(colors:[.purple.opacity(a*0.48),.mint.opacity(a*0.58),.clear]),startPoint:CGPoint(x:bx-r,y:by+r),endPoint:CGPoint(x:bx+r,y:by-r)),style:StrokeStyle(lineWidth:max(0.7,r*0.05),lineCap:.round))
+                            // No.026-D: inner lens arc + bottom caustic = a soap film, not a disc.
+                            var inner=Path()
+                            inner.addArc(center:CGPoint(x:bx,y:by),radius:r*0.62,startAngle:.degrees(25),endAngle:.degrees(150),clockwise:false)
+                            ctx.stroke(inner,with:.color(.white.opacity(a*0.16)),style:StrokeStyle(lineWidth:max(0.5,r*0.035),lineCap:.round))
+                            ctx.fill(Path(ellipseIn:CGRect(x:bx+r*0.10,y:by+r*0.44,width:r*0.30,height:r*0.16)),with:.radialGradient(Gradient(colors:[.white.opacity(a*0.26),.clear]),center:CGPoint(x:bx+r*0.25,y:by+r*0.52),startRadius:0,endRadius:r*0.20))
                             if f > 0.86 {   // pop
                                 let pr=r*CGFloat(1+(f-0.86)*6), pa=(1-f)/0.14
                                 ctx.stroke(Path(ellipseIn:CGRect(x:bx-pr,y:by-pr,width:pr*2,height:pr*2)),with:.color(.cyan.opacity(pa*0.7)),lineWidth:1.2)
@@ -511,19 +534,39 @@ struct MagicParticles: View {
                             let dir:CGFloat = p.vx >= 0 ? 1 : -1
                             let r=p.radius*CGFloat(0.9+f*0.9)
                             let phase=p.age*9+p.seed
+                            // No.026-D: length follows the cast speed and the strands fade at both
+                            // ends, so a stronger breath is a longer, thinner, transparent gust.
+                            let speed=CGFloat(min(1.5,max(0.45,abs(p.vx)/240)))
+                            let len=r*(2.05+0.85*speed)
                             for k in 0..<3 {
-                                let off=CGFloat(k)*r*0.42
+                                let off=CGFloat(k)*r*0.40
                                 var path=Path()
-                                let sx=x-r*2.2*dir+off*dir, sy=y+r-off*0.8
+                                let sx=x-len*dir+off*dir, sy=y+r-off*0.7
+                                let ex=x+len*dir+off*dir, ey=y-r+off*0.7
                                 path.move(to:CGPoint(x:sx,y:sy))
-                                path.addQuadCurve(to:CGPoint(x:x+r*2.2*dir+off*dir,y:y-r+off*0.8),control:CGPoint(x:x+CGFloat(sin(phase+Double(k)))*r*0.6,y:y-r*1.5+off))
-                                ctx.stroke(path,with:.color(.cyan.opacity(a*0.18)),style:StrokeStyle(lineWidth:r*0.42,lineCap:.round))
-                                ctx.stroke(path,with:.linearGradient(Gradient(colors:[.clear,.white.opacity(a*0.88),.cyan.opacity(a*0.40),.clear]),startPoint:CGPoint(x:sx,y:sy),endPoint:CGPoint(x:x+r*2.2*dir+off*dir,y:y-r+off*0.8)),style:StrokeStyle(lineWidth:max(0.75,r*0.10),lineCap:.round))
+                                path.addQuadCurve(to:CGPoint(x:ex,y:ey),control:CGPoint(x:x+CGFloat(sin(phase+Double(k)))*r*0.55,y:y-r*(1.35+0.22*CGFloat(k))+off))
+                                ctx.stroke(path,with:.color(.cyan.opacity(a*0.09)),style:StrokeStyle(lineWidth:r*0.38,lineCap:.round))
+                                ctx.stroke(path,with:.linearGradient(Gradient(colors:[.clear,.white.opacity(a*0.62),.cyan.opacity(a*0.30),.clear]),startPoint:CGPoint(x:sx,y:sy),endPoint:CGPoint(x:ex,y:ey)),style:StrokeStyle(lineWidth:max(0.7,r*0.085),lineCap:.round))
                                 if k == 1 {
-                                    ctx.stroke(path,with:.color(.white.opacity(a*0.30)),style:StrokeStyle(lineWidth:max(0.8,r*0.055),lineCap:.round,dash:[r*0.32,r*0.2]))
+                                    ctx.stroke(path,with:.color(.white.opacity(a*0.24)),style:StrokeStyle(lineWidth:max(0.7,r*0.045),lineCap:.round,dash:[r*0.30,r*0.22]))
                                 }
                             }
+                            var tail=Path()
+                            tail.move(to:CGPoint(x:x-len*1.55*dir,y:y+r*0.55))
+                            tail.addQuadCurve(to:CGPoint(x:x+len*0.9*dir,y:y-r*0.5),control:CGPoint(x:x-len*0.30*dir,y:y-r*0.85))
+                            ctx.stroke(tail,with:.linearGradient(Gradient(colors:[.clear,.white.opacity(a*0.16),.clear]),startPoint:CGPoint(x:x-len*1.55*dir,y:y+r*0.55),endPoint:CGPoint(x:x+len*0.9*dir,y:y-r*0.5)),style:StrokeStyle(lineWidth:max(0.5,r*0.05),lineCap:.round))
                         case .ice:
+                            // No.026-D: a translucent faceted body under the six rays, with one
+                            // polished gloss edge and a twinkling specular star, so the crystal has
+                            // depth and a wet shine instead of six flat cyan lines.
+                            var hexBody=Path()
+                            for i in 0..<6 {
+                                let angle=Double(i)*Double.pi/3+p.spin
+                                let vx=x+CGFloat(cos(angle))*r*0.46, vy=y+CGFloat(sin(angle))*r*0.46
+                                if i == 0 {hexBody.move(to:CGPoint(x:vx,y:vy))} else {hexBody.addLine(to:CGPoint(x:vx,y:vy))}
+                            }
+                            hexBody.closeSubpath()
+                            ctx.fill(hexBody,with:.radialGradient(Gradient(colors:[Color(red:0.58,green:0.88,blue:1.0).opacity(a*0.30),Color(red:0.06,green:0.34,blue:0.86).opacity(a*0.12),.clear]),center:center,startRadius:0,endRadius:r*0.55))
                             var path=Path()
                             for i in 0..<6 {
                                 let angle=Double(i)*Double.pi/3+p.spin
@@ -538,29 +581,63 @@ struct MagicParticles: View {
                             }
                             ctx.stroke(path,with:.color(.cyan.opacity(a*0.22)),lineWidth:5)
                             ctx.stroke(path,with:.color(.cyan.opacity(a)),lineWidth:max(1,r*0.14)); ctx.stroke(path,with:.color(.white.opacity(a)),lineWidth:max(0.5,r*0.045))
+                            let glossAngle=p.spin+2.1
+                            let gloss=Double(max(0,sin(p.age*3.1+p.seed)))
+                            if gloss > 0.05 {
+                                var shine=Path()
+                                shine.move(to:CGPoint(x:x+CGFloat(cos(glossAngle))*r*0.10,y:y+CGFloat(sin(glossAngle))*r*0.10))
+                                shine.addLine(to:CGPoint(x:x+CGFloat(cos(glossAngle))*r*0.44,y:y+CGFloat(sin(glossAngle))*r*0.44))
+                                ctx.stroke(shine,with:.color(.white.opacity(a*0.58*gloss)),style:StrokeStyle(lineWidth:max(0.5,r*0.06),lineCap:.round))
+                            }
                             let glint=CGFloat(0.45+0.55*abs(sin(p.age*6+p.seed)))
                             ctx.fill(Path(ellipseIn:CGRect(x:x-r*0.12,y:y-r*0.12,width:r*0.24,height:r*0.24)),with:.color(.white.opacity(a*Double(glint))))
+                            let twinkle=Double(max(0,sin(p.age*3.4+p.seed*1.7)))
+                            if twinkle > 0.72 {
+                                let s=r*CGFloat((twinkle-0.72)/0.28)*0.44
+                                var star=Path()
+                                star.move(to:CGPoint(x:x-s,y:y)); star.addLine(to:CGPoint(x:x,y:y-s*0.28)); star.addLine(to:CGPoint(x:x+s,y:y)); star.addLine(to:CGPoint(x:x,y:y+s*0.28)); star.closeSubpath()
+                                ctx.fill(star,with:.color(.white.opacity(a*0.9)))
+                            }
                         case .water:
+                            // No.026-D: the drop stretches with its fall speed, keeps a clear body and
+                            // a thin bright rim on the leading edge, so it reads as liquid.
+                            let stretch=CGFloat(min(0.38,max(0,abs(p.vy)/1100)))
+                            let dw=r*CGFloat(0.95-0.16*stretch), dh=r*CGFloat(1+0.40*stretch)
                             var drop=Path()
-                            drop.move(to:CGPoint(x:x,y:y-r))
-                            drop.addQuadCurve(to:CGPoint(x:x,y:y+r),control:CGPoint(x:x-r*1.15,y:y+r*0.7))
-                            drop.addQuadCurve(to:CGPoint(x:x,y:y-r),control:CGPoint(x:x+r*1.15,y:y+r*0.7))
+                            drop.move(to:CGPoint(x:x,y:y-dh))
+                            drop.addQuadCurve(to:CGPoint(x:x,y:y+dh),control:CGPoint(x:x-dw*1.15,y:y+dh*0.7))
+                            drop.addQuadCurve(to:CGPoint(x:x,y:y-dh),control:CGPoint(x:x+dw*1.15,y:y+dh*0.7))
                             drop.closeSubpath()
-                            ctx.fill(drop,with:.radialGradient(Gradient(colors:[.white.opacity(a),.cyan.opacity(a*0.8),.blue.opacity(a*0.25)]),center:CGPoint(x:x-r*0.2,y:y-r*0.35),startRadius:0,endRadius:r*1.4))
+                            ctx.fill(drop,with:.radialGradient(Gradient(colors:[.white.opacity(a*0.78),.cyan.opacity(a*0.62),.blue.opacity(a*0.18)]),center:CGPoint(x:x-dw*0.2,y:y-dh*0.35),startRadius:0,endRadius:dh*1.3))
+                            var wetRim=Path()
+                            wetRim.addArc(center:CGPoint(x:x,y:y+dh*0.12),radius:dh*0.62,startAngle:.degrees(200),endAngle:.degrees(340),clockwise:false)
+                            ctx.stroke(wetRim,with:.color(Color(red:0.84,green:1,blue:1).opacity(a*0.42)),style:StrokeStyle(lineWidth:max(0.5,dw*0.10),lineCap:.round))
                             // A small specular crescent gives the drop a curved wet surface.
-                            var shine=Path(); shine.move(to:CGPoint(x:x-r*0.16,y:y-r*0.54)); shine.addQuadCurve(to:CGPoint(x:x-r*0.36,y:y+r*0.15),control:CGPoint(x:x-r*0.49,y:y-r*0.1))
-                            ctx.stroke(shine,with:.color(.white.opacity(a*0.78)),style:StrokeStyle(lineWidth:max(0.6,r*0.075),lineCap:.round))
+                            var shine=Path(); shine.move(to:CGPoint(x:x-dw*0.16,y:y-dh*0.54)); shine.addQuadCurve(to:CGPoint(x:x-dw*0.36,y:y+dh*0.15),control:CGPoint(x:x-dw*0.49,y:y-dh*0.1))
+                            ctx.stroke(shine,with:.color(.white.opacity(a*0.78)),style:StrokeStyle(lineWidth:max(0.6,dw*0.075),lineCap:.round))
+                            ctx.fill(Path(ellipseIn:CGRect(x:x+dw*0.10,y:y+dh*0.40,width:dw*0.26,height:dw*0.20)),with:.color(.white.opacity(a*0.28)))
                         case .petals:
                             var local=ctx; local.translateBy(x:x,y:y); local.rotate(by:.radians(p.spin+f*5))
                             let w=r*CGFloat(0.20+0.34*abs(cos(p.age*5+p.seed)))
+                            let warm=0.5+0.5*sin(p.seed)
                             var petal=Path()
                             petal.move(to:CGPoint(x:0,y:r))
                             petal.addQuadCurve(to:CGPoint(x:0,y:-r*0.78),control:CGPoint(x:-w*1.8,y:-r*0.8))
                             petal.addQuadCurve(to:CGPoint(x:0,y:r),control:CGPoint(x:w*1.8,y:-r*0.8))
                             petal.closeSubpath()
-                            local.fill(petal,with:.linearGradient(Gradient(colors:[Color(red:1,green:0.92,blue:0.95).opacity(a),.pink.opacity(a*0.92),.red.opacity(a*0.67)]),startPoint:CGPoint(x:-w,y:-r),endPoint:CGPoint(x:w,y:r)))
+                            local.fill(petal,with:.linearGradient(Gradient(colors:[Color(red:1,green:0.92+0.05*warm,blue:0.95).opacity(a),.pink.opacity(a*0.90),.red.opacity(a*0.62)]),startPoint:CGPoint(x:-w,y:-r),endPoint:CGPoint(x:w,y:r)))
+                            // No.026-D: one half folds away from the light, and the rim darkens with it.
+                            var fold=Path()
+                            fold.move(to:CGPoint(x:0,y:r*0.94))
+                            fold.addQuadCurve(to:CGPoint(x:0,y:-r*0.64),control:CGPoint(x:w*0.95,y:0))
+                            fold.addQuadCurve(to:CGPoint(x:0,y:r*0.94),control:CGPoint(x:w*0.32,y:r*0.12))
+                            fold.closeSubpath()
+                            local.fill(fold,with:.linearGradient(Gradient(colors:[Color(red:0.74,green:0.10,blue:0.32).opacity(a*0.42),Color(red:0.52,green:0.02,blue:0.20).opacity(a*0.20)]),startPoint:CGPoint(x:0,y:r),endPoint:CGPoint(x:w,y:-r*0.6)))
+                            local.stroke(petal,with:.color(Color(red:0.60,green:0.04,blue:0.22).opacity(a*0.32)),lineWidth:max(0.5,r*0.035))
                             var vein=Path(); vein.move(to:CGPoint(x:0,y:r*0.78)); vein.addQuadCurve(to:CGPoint(x:0,y:-r*0.55),control:CGPoint(x:w*0.18,y:0))
                             local.stroke(vein,with:.color(.white.opacity(a*0.35)),lineWidth:max(0.5,r*0.045))
+                            var sideVein=Path(); sideVein.move(to:CGPoint(x:0,y:r*0.30)); sideVein.addQuadCurve(to:CGPoint(x:w*0.62,y:-r*0.34),control:CGPoint(x:w*0.30,y:-r*0.02))
+                            local.stroke(sideVein,with:.color(Color(red:1,green:0.80,blue:0.88).opacity(a*0.22)),lineWidth:max(0.4,r*0.030))
                         }
                     }
                     // No.024: the cast is anchored where it leaves the creature. A short ignition
@@ -579,7 +656,9 @@ struct MagicParticles: View {
                             }
                         }
                         if let image=MagicSprites.glow(effect) {
-                            layer.opacity = 0.5
+                            // No.026-D: the ignition orb follows the material too, so a bubble or a
+                            // water drop does not get the flame's full white flash at the mouth.
+                            layer.opacity = effect == .fire ? 0.55 : (effect == .ice ? 0.40 : (effect == .bubble || effect == .water ? 0.24 : 0.30))
                             layer.draw(Image(decorative:image,scale:1),in:CGRect(x:origin.x-s*1.7,y:origin.y-s*1.7,width:s*3.4,height:s*3.4))
                         }
                     }

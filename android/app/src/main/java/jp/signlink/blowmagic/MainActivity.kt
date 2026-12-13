@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
         labEffect?.let{particles.effect=it;particles.setFront(true)}
         stage?.onRenderStall={ if(stageKind==99){particles.custom3D=false;stage?.visibility=View.GONE;stageKind=0}else if(stageKind!=0){ particles.setCreature(stageKind); Log.w("CreatureStage","STAGE_FALLBACK render-stall kind=$stageKind") } }
         particles.stageMouth={ stage?.mouthPoint() }
-        particles.stageShadow={ stage?.takeIf { stageKind!=99 && it.visibility==View.VISIBLE && it.ready }?.feetPoint() }
+        particles.stageShadow={ stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.feetPoint() }
         particles.onCastFrame={effect,kind,power->stage?.setEffect(effect);val ready=!particles.custom3D || stage?.mouthPoint()!=null;sfx.update(effect,kind,if(ready)power else 0f,touch && ready,ready && visible && preview.previewStreamState.value==PreviewView.StreamState.STREAMING)}
         particles.allowHighRate={ ::media.isInitialized && !media.busy }
         root.addView(particles,FrameLayout.LayoutParams(-1,-1))
@@ -524,8 +524,11 @@ private class MagicView(context:android.content.Context):View(context){
         if(advance && power>.025f)lastShot=shotTime
         afterglow=(1.0-(shotTime-lastShot)/1.1).coerceIn(0.0,1.0).toFloat()
         var sx=if(front)tx else width*.5f;var sy=if(front)ty else height*.60f
-        stageShadow?.invoke()?.let { f -> val r=min(width,height)*.16f; paint.shader=RadialGradient(f.x,f.y,r,intArrayOf(0x55000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP); paint.style=Paint.Style.FILL; c.drawOval(f.x-r,f.y-r*.22f,f.x+r,f.y+r*.22f,paint); paint.shader=null }
-        if(creature!=0){paint.shader=RadialGradient(cx,cy+scale*.99f,scale*.9f,intArrayOf(0x55000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP);paint.style=Paint.Style.FILL;c.drawOval(cx-scale*.9f,cy+scale*.85f,cx+scale*.9f,cy+scale*1.13f,paint);paint.shader=null;val muzzle=CreatureMesh.muzzle(kind=creature,flip=flip,time=time,power=power.toDouble(),afterglow=afterglow.toDouble());sx=cx+muzzle.x.toFloat()*scale;sy=cy+muzzle.y.toFloat()*scale
+        stageShadow?.invoke()?.let { f -> val r=min(width,height)*.16f
+            // No.026-D: 広い靄と濃い芯の二層で、足元に接地させる。
+            paint.shader=RadialGradient(f.x,f.y,r*1.25f,intArrayOf(0x33000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP); paint.style=Paint.Style.FILL; c.drawOval(f.x-r*1.25f,f.y-r*.30f,f.x+r*1.25f,f.y+r*.30f,paint)
+            paint.shader=RadialGradient(f.x,f.y,r*.62f,intArrayOf(0x4D000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP); c.drawOval(f.x-r*.62f,f.y-r*.15f,f.x+r*.62f,f.y+r*.15f,paint); paint.shader=null }
+        if(creature!=0){paint.shader=RadialGradient(cx,cy+scale*.99f,scale*1.05f,intArrayOf(0x33000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP);paint.style=Paint.Style.FILL;c.drawOval(cx-scale*1.05f,cy+scale*.82f,cx+scale*1.05f,cy+scale*1.16f,paint);paint.shader=RadialGradient(cx,cy+scale*1.00f,scale*.52f,intArrayOf(0x4D000000,Color.TRANSPARENT),null,Shader.TileMode.CLAMP);c.drawOval(cx-scale*.52f,cy+scale*.90f,cx+scale*.52f,cy+scale*1.10f,paint);paint.shader=null;val muzzle=CreatureMesh.muzzle(kind=creature,flip=flip,time=time,power=power.toDouble(),afterglow=afterglow.toDouble());sx=cx+muzzle.x.toFloat()*scale;sy=cy+muzzle.y.toFloat()*scale
             for(face in CreatureMesh.frame(creature,flip,time,power.toDouble(),afterglow.toDouble(),true)){paint.shader=null;paint.style=Paint.Style.FILL;paint.color=0xff000000.toInt() or MediaMath.litColor(face.color,face.shade,power.toDouble(),effect==2);trianglePath.rewind();trianglePath.moveTo(cx+face.a.x.toFloat()*scale,cy+face.a.y.toFloat()*scale);trianglePath.lineTo(cx+face.b.x.toFloat()*scale,cy+face.b.y.toFloat()*scale);trianglePath.lineTo(cx+face.c.x.toFloat()*scale,cy+face.c.y.toFloat()*scale);trianglePath.close();c.drawPath(trianglePath,paint)} }
         val projectedMouth=if(creature==0)stageMouth?.invoke() else null
         projectedMouth?.let { sx=it.x; sy=it.y }
@@ -568,11 +571,12 @@ private class MagicView(context:android.content.Context):View(context){
             paint.style=Paint.Style.FILL; paint.shader=null
             for(p in items){
                 val f=p.age/p.ttl; val a=(1f-f).coerceIn(0f,1f)
-                val grow=if(p.kind==2) (2.0f+f*2.1f)*flame else 1.5f+f*1.5f
+                val grow=if(p.kind==2) (2.15f+f*2.3f)*flame else 1.5f+f*1.5f
                 val gr=p.radius*grow
                 if(p.x<-gr||p.x>width+gr||p.y<-gr||p.y>height+gr)continue
-                // No.026-C: per-material glow; skip imperceptible additive work.
-                val glowStrength=when(p.kind){0->.16f;1->.13f;2->.44f;3->.32f;4->.15f;else->.10f}
+                // No.026-D: fire keeps the strongest spill, ice a bright crystal halo, and the
+                // see-through materials only a trace (same numbers as the iOS canvas).
+                val glowStrength=when(p.kind){0->.14f;1->.09f;2->.54f;3->.34f;4->.09f;else->.08f}
                 val glowAlpha=a*a*glowStrength
                 if(glowAlpha<.012f)continue
                 paint.alpha=(glowAlpha*255).toInt().coerceIn(0,255)
@@ -595,13 +599,20 @@ private class MagicView(context:android.content.Context):View(context){
             when(p.kind){
                 1->{ // 泡: 縁・ハイライト・揺れ・はじけ
                     val wob=sin(p.age*7+p.seed)*p.radius*.12f; val bob=sin(p.age*4.3f+p.seed*2)*p.radius*.08f; val bx=x+wob; val by=y+bob; val r=p.radius*(.75f+f*.65f)
-                    paint.shader=RadialGradient(bx,by,r,intArrayOf(Color.TRANSPARENT,Color.argb((a*.10f).toInt(),80,220,255),Color.argb((a*.30f).toInt(),255,140,220),Color.TRANSPARENT),floatArrayOf(.2f,.62f,.9f,1f),Shader.TileMode.CLAMP); c.drawCircle(bx,by,r,paint); paint.shader=null
-                    paint.style=Paint.Style.STROKE; paint.strokeWidth=max(1.1f,r*.10f); paint.shader=SweepGradient(bx,by,intArrayOf(Color.argb(a,255,255,255),Color.argb((a*.55f).toInt(),255,125,220),Color.argb((a*.75f).toInt(),230,255,255),Color.argb(a,255,255,255)),null); c.drawCircle(bx,by,r,paint); paint.shader=null
+                    // No.026-D: 膜を薄く（本体の塗りを減らし）カメラが透ける泡にする。縁とハイライトで形を出す。
+                    paint.shader=RadialGradient(bx,by,r,intArrayOf(Color.TRANSPARENT,Color.argb((a*.06f).toInt(),80,220,255),Color.argb((a*.15f).toInt(),255,140,220),Color.TRANSPARENT),floatArrayOf(.25f,.62f,.9f,1f),Shader.TileMode.CLAMP); c.drawCircle(bx,by,r,paint); paint.shader=null
+                    paint.style=Paint.Style.STROKE; paint.strokeWidth=max(.9f,r*.085f); paint.shader=SweepGradient(bx,by,intArrayOf(Color.argb(a,255,255,255),Color.argb((a*.50f).toInt(),255,125,220),Color.argb((a*.70f).toInt(),230,255,255),Color.argb(a,255,255,255)),null); c.drawCircle(bx,by,r,paint); paint.shader=null
                     paint.style=Paint.Style.FILL; paint.color=Color.argb((a*.9f).toInt(),255,255,255); c.drawOval(bx-r*.55f,by-r*.62f,bx+r*.0f,by-r*.36f,paint)
-                    paint.color=Color.argb((a*.35f).toInt(),255,255,255); c.drawOval(bx+r*.28f,by+r*.30f,bx+r*.56f,by+r*.46f,paint)
-                    paint.style=Paint.Style.STROKE;paint.strokeWidth=max(.7f,r*.055f);paint.strokeCap=Paint.Cap.ROUND
-                    paint.shader=SweepGradient(bx,by,intArrayOf(Color.argb(0,160,255,220),Color.argb((a*.65f).toInt(),160,255,220),Color.argb((a*.55f).toInt(),190,110,255),Color.TRANSPARENT),null)
-                    c.drawArc(bx-r*.84f,by-r*.84f,bx+r*.84f,by+r*.84f,105f,100f,false,paint);paint.shader=null;paint.style=Paint.Style.FILL
+                    paint.color=Color.argb((a*.32f).toInt(),255,255,255); c.drawOval(bx+r*.28f,by+r*.30f,bx+r*.56f,by+r*.46f,paint)
+                    paint.style=Paint.Style.STROKE;paint.strokeWidth=max(.7f,r*.05f);paint.strokeCap=Paint.Cap.ROUND
+                    paint.shader=SweepGradient(bx,by,intArrayOf(Color.argb(0,160,255,220),Color.argb((a*.58f).toInt(),160,255,220),Color.argb((a*.48f).toInt(),190,110,255),Color.TRANSPARENT),null)
+                    c.drawArc(bx-r*.84f,by-r*.84f,bx+r*.84f,by+r*.84f,105f,100f,false,paint);paint.shader=null
+                    // No.026-D: 内側のレンズ弧と底のコースティックで「石けん膜」らしく見せる。
+                    paint.strokeWidth=max(.5f,r*.035f); paint.color=Color.argb((a*.16f).toInt(),255,255,255)
+                    c.drawArc(bx-r*.62f,by-r*.62f,bx+r*.62f,by+r*.62f,25f,125f,false,paint)
+                    paint.style=Paint.Style.FILL
+                    paint.shader=RadialGradient(bx+r*.25f,by+r*.52f,r*.20f,intArrayOf(Color.argb((a*.26f).toInt(),255,255,255),Color.TRANSPARENT),null,Shader.TileMode.CLAMP)
+                    c.drawOval(bx+r*.10f,by+r*.44f,bx+r*.40f,by+r*.60f,paint); paint.shader=null
                     if(f>.86f){val pr=r*(1+(f-.86f)*6);paint.style=Paint.Style.STROKE;paint.color=Color.argb(((1-f)/.14f*.7f*255).toInt().coerceIn(0,255),120,235,255);paint.strokeWidth=1.2f*d;c.drawCircle(bx,by,pr,paint);paint.style=Paint.Style.FILL}
                 }
                 2->{ // No.024 炎: 事前生成した火炎スプライトを加算合成し、重なりを1本の火柱にする
@@ -620,6 +631,12 @@ private class MagicView(context:android.content.Context):View(context){
                         paint.color=Color.argb((av*.92f*255).toInt().coerceIn(0,255),255,230,148)
                         c.drawCircle(x+sin(p.age*11+p.seed)*r*.8f,y-r*(1f+.9f*f)-rise,er,paint)
                     }
+                    // No.026-D: 根元の熱いフレアで火柱を口元につなぐ（キャッシュ済みグローを再利用）。
+                    if(f<.42f){
+                        val fr=r*(.62f-1.1f*f)
+                        paint.alpha=(((1f-f/.42f)*.34f)*255).toInt().coerceIn(0,255)
+                        c.drawBitmap(MagicSprites.glow(2),null,RectF(x-fr,y+rise*.35f-fr,x+fr,y+rise*.35f+fr),paint)
+                    }
                     paint.alpha=255; paint.xfermode=prev
                     if(f>.42f){
                         val sr=p.radius*(1.5f+f*1.8f)
@@ -629,18 +646,58 @@ private class MagicView(context:android.content.Context):View(context){
                         paint.alpha=255
                     }
                 }
-                0->{val r=p.radius*(.9f+f*.9f);val ph=p.age*9+p.seed;val dir=if(p.vx>=0)1f else -1f;for(k in 0..2){val off=k*r*.42f;val path=effectPath;path.rewind();val sx=x-r*2.2f*dir+off*dir;val sy=y+r-off*.8f;val ex=x+r*2.2f*dir+off*dir;val ey=y-r+off*.8f;path.moveTo(sx,sy);path.quadTo(x+sin(ph+k)*r*.6f,y-r*1.5f+off,ex,ey);paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.color=Color.argb((a*.18f).toInt(),120,225,255);paint.strokeWidth=r*.42f;c.drawPath(path,paint);paint.alpha=255;paint.shader=LinearGradient(sx,sy,ex,ey,intArrayOf(Color.TRANSPARENT,Color.argb((a*.88f).toInt(),255,255,255),Color.argb((a*.40f).toInt(),80,220,255),Color.TRANSPARENT),null,Shader.TileMode.CLAMP);paint.strokeWidth=max(.75f,r*.10f);c.drawPath(path,paint);paint.shader=null;if(k==1){paint.color=Color.argb((a*.30f).toInt(),255,255,255);paint.strokeWidth=max(.8f,r*.055f);paint.pathEffect=DashPathEffect(floatArrayOf(r*.32f,r*.2f),0f);c.drawPath(path,paint);paint.pathEffect=null}};paint.style=Paint.Style.FILL}
-                4->{val r=p.radius*(.7f+f*.7f);paint.shader=RadialGradient(x-r*.2f,y-r*.35f,r*1.4f,intArrayOf(Color.argb(a,255,255,255),Color.argb((a*.8f).toInt(),30,210,255),Color.argb((a*.25f).toInt(),0,80,255)),null,Shader.TileMode.CLAMP);trianglePath.rewind();trianglePath.moveTo(x,y-r);trianglePath.quadTo(x-r*1.15f,y+r*.7f,x,y+r);trianglePath.quadTo(x+r*1.15f,y+r*.7f,x,y-r);trianglePath.close();c.drawPath(trianglePath,paint);paint.shader=null;trianglePath.rewind();trianglePath.moveTo(x-r*.16f,y-r*.54f);trianglePath.quadTo(x-r*.49f,y-r*.1f,x-r*.36f,y+r*.15f);paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.strokeWidth=max(.6f,r*.075f);paint.color=Color.argb((a*.78f).toInt(),255,255,255);c.drawPath(trianglePath,paint);paint.style=Paint.Style.FILL}
-                5->{val r=p.radius*(.7f+f*.7f);c.save();c.translate(x,y);c.rotate(p.spin+f*286);val w=r*(.20f+.34f*abs(cos(p.age*5+p.seed)));trianglePath.rewind();trianglePath.moveTo(0f,r);trianglePath.quadTo(-w*1.8f,-r*.8f,0f,-r*.78f);trianglePath.quadTo(w*1.8f,-r*.8f,0f,r);trianglePath.close();paint.shader=LinearGradient(-w,-r,w,r,intArrayOf(Color.argb(a,255,235,242),Color.argb(a,255,110,180),Color.argb((a*.67f).toInt(),255,0,60)),null,Shader.TileMode.CLAMP);c.drawPath(trianglePath,paint);paint.shader=null;trianglePath.rewind();trianglePath.moveTo(0f,r*.78f);trianglePath.quadTo(w*.18f,0f,0f,-r*.55f);paint.style=Paint.Style.STROKE;paint.strokeWidth=max(.5f,r*.045f);paint.color=Color.argb((a*.35f).toInt(),255,255,255);c.drawPath(trianglePath,paint);paint.style=Paint.Style.FILL;c.restore()}
-                3->{ // Ice: six crystal rays, not wind
+                0->{ // No.026-D 風: 速度に応じて伸びる、両端が消える透明なガスト
+                    val r=p.radius*(.9f+f*.9f);val ph=p.age*9+p.seed;val dir=if(p.vx>=0)1f else -1f
+                    val speed=min(1.5f,max(.45f,abs(p.vx)/240f));val len=r*(2.05f+.85f*speed)
+                    for(k in 0..2){val off=k*r*.40f;val path=effectPath;path.rewind();val sx=x-len*dir+off*dir;val sy=y+r-off*.7f;val ex=x+len*dir+off*dir;val ey=y-r+off*.7f
+                        path.moveTo(sx,sy);path.quadTo(x+sin(ph+k)*r*.55f,y-r*(1.35f+.22f*k)+off,ex,ey)
+                        paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.color=Color.argb((a*.09f).toInt(),120,225,255);paint.strokeWidth=r*.38f;c.drawPath(path,paint);paint.alpha=255
+                        paint.shader=LinearGradient(sx,sy,ex,ey,intArrayOf(Color.TRANSPARENT,Color.argb((a*.62f).toInt(),255,255,255),Color.argb((a*.30f).toInt(),80,220,255),Color.TRANSPARENT),null,Shader.TileMode.CLAMP);paint.strokeWidth=max(.7f,r*.085f);c.drawPath(path,paint);paint.shader=null
+                        if(k==1){paint.color=Color.argb((a*.24f).toInt(),255,255,255);paint.strokeWidth=max(.7f,r*.045f);paint.pathEffect=DashPathEffect(floatArrayOf(r*.30f,r*.22f),0f);c.drawPath(path,paint);paint.pathEffect=null}}
+                    val gust=effectPath;gust.rewind();val gsx=x-len*1.55f*dir;val gsy=y+r*.55f;val gex=x+len*.9f*dir;val gey=y-r*.5f
+                    gust.moveTo(gsx,gsy);gust.quadTo(x-len*.30f*dir,y-r*.85f,gex,gey)
+                    paint.shader=LinearGradient(gsx,gsy,gex,gey,intArrayOf(Color.TRANSPARENT,Color.argb((a*.16f).toInt(),255,255,255),Color.TRANSPARENT),null,Shader.TileMode.CLAMP);paint.strokeWidth=max(.5f,r*.05f);c.drawPath(gust,paint);paint.shader=null;paint.style=Paint.Style.FILL
+                }
+                4->{ // No.026-D 水: 落下速度で伸びる透明な雫、先端のリム光と底のコースティック
+                    val r=p.radius*(.7f+f*.7f);val stretch=min(.38f,max(0f,abs(p.vy)/1100f));val dw=r*(.95f-.16f*stretch);val dh=r*(1f+.40f*stretch)
+                    paint.shader=RadialGradient(x-dw*.2f,y-dh*.35f,dh*1.3f,intArrayOf(Color.argb((a*.78f).toInt(),255,255,255),Color.argb((a*.62f).toInt(),30,210,255),Color.argb((a*.18f).toInt(),0,80,255)),null,Shader.TileMode.CLAMP)
+                    trianglePath.rewind();trianglePath.moveTo(x,y-dh);trianglePath.quadTo(x-dw*1.15f,y+dh*.7f,x,y+dh);trianglePath.quadTo(x+dw*1.15f,y+dh*.7f,x,y-dh);trianglePath.close();c.drawPath(trianglePath,paint);paint.shader=null
+                    paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.color=Color.argb((a*.42f).toInt(),214,255,255);paint.strokeWidth=max(.5f,dw*.10f)
+                    c.drawArc(x-dh*.62f,y+dh*.12f-dh*.62f,x+dh*.62f,y+dh*.12f+dh*.62f,200f,140f,false,paint)
+                    paint.strokeWidth=max(.6f,dw*.075f);paint.color=Color.argb((a*.78f).toInt(),255,255,255);trianglePath.rewind();trianglePath.moveTo(x-dw*.16f,y-dh*.54f);trianglePath.quadTo(x-dw*.49f,y-dh*.1f,x-dw*.36f,y+dh*.15f);c.drawPath(trianglePath,paint)
+                    paint.style=Paint.Style.FILL;paint.color=Color.argb((a*.28f).toInt(),255,255,255);c.drawOval(x+dw*.10f,y+dh*.40f,x+dw*.36f,y+dh*.60f,paint)
+                }
+                5->{ // No.026-D 花: 折り返した片面の陰影・縁の暗さ・脈の広がり
+                    val r=p.radius*(.7f+f*.7f);c.save();c.translate(x,y);c.rotate(p.spin+f*286)
+                    val w=r*(.20f+.34f*abs(cos(p.age*5+p.seed)))
+                    trianglePath.rewind();trianglePath.moveTo(0f,r);trianglePath.quadTo(-w*1.8f,-r*.8f,0f,-r*.78f);trianglePath.quadTo(w*1.8f,-r*.8f,0f,r);trianglePath.close()
+                    paint.shader=LinearGradient(-w,-r,w,r,intArrayOf(Color.argb(a,255,235,242),Color.argb((a*.90f).toInt(),255,110,180),Color.argb((a*.62f).toInt(),255,0,60)),null,Shader.TileMode.CLAMP);c.drawPath(trianglePath,paint);paint.shader=null
+                    val fold=effectPath;fold.rewind();fold.moveTo(0f,r*.94f);fold.quadTo(w*.95f,0f,0f,-r*.64f);fold.quadTo(w*.32f,r*.12f,0f,r*.94f);fold.close()
+                    paint.shader=LinearGradient(0f,r,w,-r*.6f,intArrayOf(Color.argb((a*.42f).toInt(),189,26,82),Color.argb((a*.20f).toInt(),133,5,51)),null,Shader.TileMode.CLAMP);c.drawPath(fold,paint);paint.shader=null
+                    paint.style=Paint.Style.STROKE;paint.strokeWidth=max(.5f,r*.035f);paint.color=Color.argb((a*.32f).toInt(),153,10,56);c.drawPath(trianglePath,paint)
+                    paint.strokeWidth=max(.5f,r*.045f);paint.color=Color.argb((a*.35f).toInt(),255,255,255);fold.rewind();fold.moveTo(0f,r*.78f);fold.quadTo(w*.18f,0f,0f,-r*.55f);c.drawPath(fold,paint)
+                    paint.strokeWidth=max(.4f,r*.030f);paint.color=Color.argb((a*.22f).toInt(),255,204,224);fold.rewind();fold.moveTo(0f,r*.30f);fold.quadTo(w*.30f,-r*.02f,w*.62f,-r*.34f);c.drawPath(fold,paint)
+                    paint.style=Paint.Style.FILL;c.restore()
+                }
+                3->{ // No.026-D 氷: 半透明の六角ファセット・磨かれた光沢線・瞬く星
                     val r=p.radius*(.7f+f*.7f)
                     val path=effectPath;path.rewind()
+                    for(i in 0 until 6){val ang=i*Math.PI/3.0+p.spin*Math.PI/180.0;val vx=x+cos(ang).toFloat()*r*.46f;val vy=y+sin(ang).toFloat()*r*.46f;if(i==0)path.moveTo(vx,vy) else path.lineTo(vx,vy)}
+                    path.close()
+                    paint.style=Paint.Style.FILL;paint.shader=RadialGradient(x,y,r*.55f,intArrayOf(Color.argb((a*.30f).toInt(),148,224,255),Color.argb((a*.12f).toInt(),15,87,219),Color.TRANSPARENT),null,Shader.TileMode.CLAMP)
+                    c.drawPath(path,paint);paint.shader=null
+                    path.rewind()
                     for(i in 0 until 6){val angle=i*Math.PI/3.0+p.spin*Math.PI/180.0;val dx=cos(angle).toFloat();val dy=sin(angle).toFloat();path.moveTo(x,y);path.lineTo(x+dx*r,y+dy*r);for(side in -1..1 step 2){val b=angle+Math.PI+side*Math.PI/4;val jx=x+dx*r*.67f;val jy=y+dy*r*.67f;path.moveTo(jx,jy);path.lineTo(jx+cos(b).toFloat()*r*.32f,jy+sin(b).toFloat()*r*.32f)}}
                     paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND
                     paint.color=Color.argb((a*.22f).toInt(),80,220,255);paint.strokeWidth=5*d;c.drawPath(path,paint)
                     paint.color=Color.argb(a,80,220,255);paint.strokeWidth=max(d,r*.14f);c.drawPath(path,paint)
-                    paint.color=Color.argb(a,255,255,255);paint.strokeWidth=max(.5f*d,r*.045f);c.drawPath(path,paint);paint.style=Paint.Style.FILL
+                    paint.color=Color.argb(a,255,255,255);paint.strokeWidth=max(.5f*d,r*.045f);c.drawPath(path,paint)
+                    val gloss=max(0f,sin(p.age*3.1f+p.seed))
+                    if(gloss>.05f){val ga=p.spin*Math.PI/180.0+2.1;paint.color=Color.argb((a*.58f*gloss).toInt().coerceIn(0,255),255,255,255);paint.strokeWidth=max(.5f,r*.06f);path.rewind();path.moveTo(x+cos(ga).toFloat()*r*.10f,y+sin(ga).toFloat()*r*.10f);path.lineTo(x+cos(ga).toFloat()*r*.44f,y+sin(ga).toFloat()*r*.44f);c.drawPath(path,paint)}
+                    paint.style=Paint.Style.FILL
                     val glint=.45f+.55f*abs(sin(p.age*6+p.seed));paint.color=Color.argb((a*glint).toInt(),255,255,255);c.drawCircle(x,y,r*.12f,paint)
+                    val twinkle=max(0f,sin(p.age*3.4f+p.seed*1.7f))
+                    if(twinkle>.72f){val sp=r*(twinkle-.72f)/.28f*.44f;trianglePath.rewind();trianglePath.moveTo(x-sp,y);trianglePath.lineTo(x,y-sp*.28f);trianglePath.lineTo(x+sp,y);trianglePath.lineTo(x,y+sp*.28f);trianglePath.close();paint.color=Color.argb((a*.9f).toInt(),255,255,255);c.drawPath(trianglePath,paint)}
                 }
                 else->Unit
             }
@@ -661,7 +718,7 @@ private class MagicView(context:android.content.Context):View(context){
                         RectF(castX-w/2f,castY-h*.52f-kd*s*.42f,castX+w/2f,castY+h*.48f-kd*s*.42f),paint)
                 }
             }
-            paint.alpha=127
+            paint.alpha=((when(effect){2->.55f;3->.40f;1,4->.24f;else->.30f})*255).toInt().coerceIn(0,255)
             c.drawBitmap(MagicSprites.glow(effect),null,RectF(castX-s*1.7f,castY-s*1.7f,castX+s*1.7f,castY+s*1.7f),paint)
             paint.alpha=255; paint.xfermode=prevXfer
         }

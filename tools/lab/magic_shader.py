@@ -61,7 +61,10 @@ if(kind<0.5){
  float fil=pow(max(0.0,sin(p.x*24.0+p.y*11.0+phase*3.0)),10.0)*exp(-2.4*p.y*p.y)*0.30;
  float flutter=0.78+0.22*sin(p.x*9.0-phase*2.0);
  float fine=exp(-160.0*pow(abs(p.y-wav-0.10),2.0))*taper;
- alpha=(s1*0.72+s2*0.42+s3*0.30+haze+fil*0.55)*taper*flutter+fine*0.12;
+ // No.026-D: a faint leading edge marks where the gust is going; the strand cores carry less
+ // alpha so the air stays see-through instead of turning into a white band.
+ float lead=exp(-5.0*pow(p.x-0.68,2.0))*taper*0.16;
+ alpha=(s1*0.60+s2*0.38+s3*0.26+haze+fil*0.46+lead)*taper*flutter+fine*0.10;
  rgb=mix(float3(0.45,0.85,1.0),float3(0.92,0.99,1.0),clamp(s1*0.95+s3*0.5,0.0,1.0));
 }else if(kind<1.5){
  // BUBBLE: thin film, iridescent rim, twin highlights, faint transmission of the camera.
@@ -73,11 +76,15 @@ if(kind<0.5){
  float body=1.0-smoothstep(0.72,0.90,r);
  float3 film=0.5+0.5*cos(float3(0.0,2.1,4.2)+angle*2.0+phase*0.6+r*5.0);
  rgb=mix(film,float3(1.0),clamp(hi*3.0+hi2*1.6+arc*0.9,0.0,1.0));
- rgb=mix(rgb,float3(0.78,0.94,1.0),body*0.22);
+ // No.026-D: less fill and a lower secondary arc keep the film transparent, with a caustic
+ // where the lens of the bubble would collect light.
+ rgb=mix(rgb,float3(0.78,0.94,1.0),body*0.15);
+ float inner=exp(-110.0*pow(abs(r-0.66),2.0))*pow(max(0.0,cos(angle-2.6)),6.0);
+ float caustic=exp(-46.0*length(p-float2(0.16,0.44)))*0.30;
  float burst=smoothstep(0.82,0.96,age);
  float pop=exp(-230.0*pow(abs(r-(0.82+0.14*burst)),2.0))*burst;
  pop*=0.48+0.52*pow(max(0.0,cos(angle*5.0+phase)),4.0);
- alpha=(rim*0.78+fres*0.55+body*0.06+hi+hi2*0.62+arc*0.36)*(1.0-burst*0.8)+pop*0.65;
+ alpha=(rim*0.82+fres*0.48+body*0.04+hi+hi2*0.62+arc*0.32+inner*0.20+caustic)*(1.0-burst*0.8)+pop*0.65;
 }else if(kind<2.5){
  // FIRE: a tapered turbulent flame body with a hot base and a torn tip.
  // NOTE: p.y points DOWN (screen space in all three dialects), so up=1 is the tip.
@@ -114,7 +121,10 @@ if(kind<0.5){
  float ember=pow(max(0.0,mnoise(float2(p.x*7.0,p.y*7.0-phase*9.0))),16.0)*(1.0-smoothstep(0.0,0.72,up))*1.7;
  rgb=mix(rgb,float3(1.0,0.88,0.52),clamp(ember,0.0,1.0));
  rgb=mix(rgb,cSmoke,clamp(smoke*1.8,0.0,0.5));
- alpha=clamp(density*0.72+ember*0.34+soot*0.10+smoke,0.0,1.0);
+ // No.026-D: a hot ring at the base roots the plume at the mouth instead of letting it float.
+ float baseFlare=exp(-16.0*pow(up-0.05,2.0))*body*0.30;
+ rgb=mix(rgb,float3(1.0,0.93,0.80),clamp(baseFlare*1.6,0.0,1.0));
+ alpha=clamp(density*0.72+ember*0.34+soot*0.10+smoke+baseFlare*0.35,0.0,1.0);
 }else if(kind<3.5){
  // ICE: faceted hex crystal, bright six-ray core, branch sparkle, deep blue body.
  float sector=angle-1.0471976*floor(angle/1.0471976+0.5);
@@ -132,8 +142,14 @@ if(kind<0.5){
  float shade=clamp(ray*0.95+facet*0.45+hex*((1.0-r)*1.1)+spark+glint*0.45+bevel*0.30,0.0,1.0);
  rgb=mix(float3(0.05,0.38,0.88),float3(0.92,1.0,1.0),shade);
  rgb=mix(rgb,float3(0.72,0.95,1.0),hex*0.25*(1.0-r));
+ // No.026-D: a translucent facet body plus one hard gloss streak give the crystal depth and
+ // a wet, polished surface instead of six flat lines.
+ float facetFill=hex*(1.0-smoothstep(0.30,0.52,length(hp)))*0.24;
+ rgb=mix(rgb,float3(0.30,0.72,1.0),facetFill);
+ float gloss=exp(-130.0*abs(dot(hp,float2(0.52,0.85))-0.10))*hex;
+ rgb=mix(rgb,float3(1.0),clamp(gloss,0.0,1.0));
  float edge=1.0-smoothstep(0.86,0.97,r);
- alpha=(ray*0.60+hex*0.50+facet*0.45+branch*0.50+branch2*0.40+facetBody*0.28+frost+spark*0.65)*edge;
+ alpha=(ray*0.60+hex*0.46+facet*0.45+branch*0.50+branch2*0.40+facetBody*0.24+frost+spark*0.65+gloss*0.40)*edge;
 }else if(kind<4.5){
  // WATER: teardrop with refracted body, hard specular, rim light and a thin tail.
  float w=max(0.16,0.40*(0.95+0.10*p.y));
@@ -148,6 +164,10 @@ if(kind<0.5){
  rgb=mix(rgb,float3(0.88,1.0,1.0),clamp(tail*2.0,0.0,1.0));
  float glint=exp(-60.0*length(p-float2(0.12,-0.24)));
  rgb=mix(rgb,float3(0.96,1.0,1.0),clamp(glint*2.0,0.0,1.0));
+ // No.026-D: a thin bottom caustic and a lower body alpha keep a drop of water transparent.
+ float caustic=exp(-42.0*length(p-float2(0.20,0.46)))*0.26;
+ rgb=mix(rgb,float3(0.86,0.99,1.0),caustic);
+ alpha=body*0.48+rim*0.65+hi*1.02+caustic*0.6;
  alpha+=tail+glint*0.40;
  alpha*=1.0-0.12*age;
 }else{
@@ -164,7 +184,12 @@ if(kind<0.5){
  rgb=mix(rgb,float3(0.66,0.08,0.28),curl*0.55);
  float sideVein=exp(-45.0*abs(abs(q.x)-0.17*(1.0-abs(q.y))))*body;
  rgb=mix(rgb,float3(1.0,0.72,0.82),clamp(vein*0.18+sideVein*0.16,0.0,0.5));
- alpha=body*(0.88+0.06*cos(phase*1.2));
+ // No.026-D: a folded crease and a darkened rim shade the petal as it turns.
+ float crease=exp(-70.0*abs(q.x+0.10*q.y))*body;
+ float rimShade=smoothstep(0.80,1.0,d);
+ rgb=mix(rgb,float3(1.0,0.86,0.91),crease*0.10);
+ rgb=mix(rgb,float3(0.55,0.04,0.22),rimShade*0.35);
+ alpha=body*(0.86+0.06*cos(phase*1.2));
 }
 alpha=clamp(alpha*opacity*(1.0-smoothstep(0.92,1.0,max(abs(p.x),abs(p.y)))),0.0,1.0);'''
 
