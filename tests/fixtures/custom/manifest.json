@@ -121,6 +121,23 @@
     ],
     "textured": false
   },
+  "skinned-character-lab.glb": {
+    "bytes": 3204,
+    "issue": null,
+    "vertices": 9,
+    "triangles": 9,
+    "bounds": [
+      0.0,
+      -0.1,
+      0.0,
+      0.82,
+      1.9,
+      0.721
+    ],
+    "textured": true,
+    "skinned": true,
+    "animated": true
+  },
   "reject-too-many-vertices.glb": {
     "bytes": 648,
     "issue": "modelTooComplex"

@@ -124,6 +124,9 @@ class MainActivity : ComponentActivity() {
             // No.025-B: 「MY MAGIC CREATURE」は配布版の機能。端末内のファイルだけを読み、
             // 失敗したときは CustomCreatureIssue の理由をそのまま見せる。
             val customInfo=text(tr("MY MAGIC CREATURE（持ち込み3D）"),12f)
+        "リセット" to listOf("リセット","Reset","重置","重設","초기화","Restablecer","Réinitialiser","Zurücksetzen","Redefinir","Reimposta","รีเซ็ต","Đặt lại"),
+        "共有" to listOf("共有","Share","分享","分享","공유","Compartir","Partager","Teilen","Compartilhar","Condividi","แชร์","Chia sẻ"),
+        "共有できませんでした" to listOf("共有できませんでした","Couldn't share","无法分享","無法分享","공유하지 못했습니다","No se pudo compartir","Partage impossible","Teilen nicht möglich","Não foi possível compartilhar","Impossibile condividere","แชร์ไม่สำเร็จ","Không thể chia sẻ"),
         "3Dデータの構成が対応していません。書き出し直してください" to listOf("3Dデータの構成が対応していません。書き出し直してください","This 3D file's structure is not supported. Please export it again.","不支持该3D数据的结构。请重新导出。","不支援此3D資料的結構。請重新匯出。","이 3D 데이터의 구성은 지원하지 않습니다. 다시 내보내세요.","La estructura de este archivo 3D no es compatible. Vuelve a exportarlo.","La structure de ce fichier 3D n'est pas prise en charge. Exportez-le à nouveau.","Die Struktur dieser 3D-Datei wird nicht unterstützt. Bitte erneut exportieren.","A estrutura deste arquivo 3D não é suportada. Exporte novamente.","La struttura di questo file 3D non è supportata. Esportalo di nuovo.","ไม่รองรับโครงสร้างของไฟล์ 3D นี้ กรุณาส่งออกใหม่","Cấu trúc của tệp 3D này không được hỗ trợ. Hãy xuất lại."),
         "テクスチャはPNGに対応しています。JPEGなどはPNGに変換してください" to listOf("テクスチャはPNGに対応しています。JPEGなどはPNGに変換してください","Textures must be PNG. Convert JPEG and other formats to PNG.","贴图仅支持PNG。请将JPEG等转换为PNG。","貼圖僅支援PNG。請將JPEG等轉換為PNG。","텍스처는 PNG만 지원합니다. JPEG 등은 PNG로 변환하세요.","Las texturas deben ser PNG. Convierte JPEG y otros formatos a PNG.","Les textures doivent être en PNG. Convertissez les JPEG et autres formats en PNG.","Texturen müssen PNG sein. JPEG und andere Formate in PNG umwandeln.","As texturas devem ser PNG. Converta JPEG e outros formatos em PNG.","Le texture devono essere PNG. Converti JPEG e altri formati in PNG.","เท็กซ์เจอร์ต้องเป็น PNG กรุณาแปลง JPEG และรูปแบบอื่นเป็น PNG","Họa tiết phải là PNG. Hãy chuyển JPEG và định dạng khác sang PNG."),
         "データが大きすぎます。頂点30万・三角形40万・ボーン128本以下にしてください" to listOf("データが大きすぎます。頂点30万・三角形40万・ボーン128本以下にしてください","The model is too large. Keep it to 300,000 vertices, 400,000 triangles and 128 bones or fewer.","数据过大。请控制在30万顶点、40万三角形、128根骨骼以内。","資料過大。請控制在30萬頂點、40萬三角形、128根骨骼以內。","데이터가 너무 큽니다. 정점 30만·삼각형 40만·본 128개 이하로 해주세요.","El modelo es demasiado grande. Usa 300.000 vértices, 400.000 triángulos y 128 huesos como máximo.","Le modèle est trop lourd. Limitez à 300 000 sommets, 400 000 triangles et 128 os.","Das Modell ist zu groß. Höchstens 300.000 Vertices, 400.000 Dreiecke und 128 Knochen.","O modelo é grande demais. Use até 300.000 vértices, 400.000 triângulos e 128 ossos.","Il modello è troppo grande. Usa al massimo 300.000 vertici, 400.000 triangoli e 128 ossa.","โมเดลใหญ่เกินไป ใช้ไม่เกิน 300,000 จุดยอด 400,000 สามเหลี่ยม และ 128 กระดูก","Mô hình quá lớn. Giới hạn 300.000 đỉnh, 400.000 tam giác và 128 xương."),
@@ -149,6 +152,14 @@ class MainActivity : ComponentActivity() {
                 })
                 bar
             }
+            // No.026-E: turn the imported 3D character to face the camera (saved with the model).
+            val yawBar=SeekBar(this).apply{max=360;progress=180}
+            val yawRow=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+            yawRow.addView(text(tr("向き")));yawRow.addView(yawBar,LinearLayout.LayoutParams(0,dp(40),1f));axes.addView(yawRow)
+            yawBar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){if(fromUser && !media.busy && isGLB)stage?.setCustomYaw(p-180f)}
+                override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){}
+            })
             fun removeCurrent(){
                 importGeneration++;source=null;particles.setCustomImage(null);particles.custom3D=false
                 if(stageKind==99)setStageCreature(0)
@@ -164,7 +175,8 @@ class MainActivity : ComponentActivity() {
                     stageKind=99;particles.custom3D=true;model.visibility=View.VISIBLE
                     item.anchor.copyInto(xyz);sliders.forEachIndexed{i,bar->bar.progress=(xyz[i]*100).roundToInt()}
                     model.setCustomAnchor(xyz[0].toFloat(),xyz[1].toFloat(),xyz[2].toFloat())
-                    model.setCustomStatic(item.bytes);model.setPower(particles.power)
+                    yawBar.progress=((item.yaw+180).roundToInt()).coerceIn(0,360)
+                    model.setCustomStatic(item.bytes);model.setCustomYaw(item.yaw.toFloat());model.setPower(particles.power)
                     axes.visibility=View.VISIBLE;scale.visibility=View.GONE;customInfo.text=tr("3Dを読み込みました。口の位置を表面タップで指定できます")
                     val appliedGeneration=importGeneration
                     model.postDelayed({if(appliedGeneration==importGeneration && stageKind==99 && model.failed){removeCurrent();customInfo.text=tr("3Dを表示できませんでした")}},1500)
@@ -217,7 +229,7 @@ class MainActivity : ComponentActivity() {
                     val b=source ?: return@setOnClickListener
                     if((isGLB && stageKind!=99)||(!isGLB && !particles.hasCustomImage()))return@setOnClickListener
                     val a=if(isGLB)xyz.copyOf() else particles.savedImageAnchor()
-                    val item=CustomSavedAsset(b,isGLB,a,if(isGLB).65 else particles.savedImageScale())
+                    val item=CustomSavedAsset(b,isGLB,a,if(isGLB).65 else particles.savedImageScale(),if(isGLB)(yawBar.progress-180).toDouble() else 0.0)
                     customInfo.text=if(runCatching{CustomSavedAsset.save(this@MainActivity,item)}.isSuccess)tr("保存しました") else tr("保存に失敗しました")
                 }},LinearLayout.LayoutParams(0,-2,1f))
                 storeRow.addView(button(tr("呼び出す")).apply{setOnClickListener{prepare{CustomSavedAsset.load(this@MainActivity)}}},LinearLayout.LayoutParams(0,-2,1f))

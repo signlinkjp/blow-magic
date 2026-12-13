@@ -2519,6 +2519,48 @@
       "Supporta: GLB fino a 30 MB (statico, con scheletro, animato e multi-parte). Le animazioni sono mostrate al primo fotogramma. Texture PNG incorporate fino a 2048 px.",
       "รองรับ: GLB ไม่เกิน 30MB (คงที่ มีโครงกระดูก มีแอนิเมชัน และหลายชิ้นส่วน) แอนิเมชันแสดงที่เฟรมแรก เท็กซ์เจอร์เป็น PNG ฝังในไฟล์ ขนาดไม่เกิน 2048px ต่อรูป",
       "Hỗ trợ: GLB tối đa 30MB (tĩnh, có xương, có hoạt ảnh và nhiều phần). Hoạt ảnh hiển thị ở khung hình đầu. Họa tiết là PNG nhúng, tối đa 2048px mỗi ảnh."
+    ],
+    "リセット": [
+      "リセット",
+      "Reset",
+      "重置",
+      "重設",
+      "초기화",
+      "Restablecer",
+      "Réinitialiser",
+      "Zurücksetzen",
+      "Redefinir",
+      "Reimposta",
+      "รีเซ็ต",
+      "Đặt lại"
+    ],
+    "共有": [
+      "共有",
+      "Share",
+      "分享",
+      "分享",
+      "공유",
+      "Compartir",
+      "Partager",
+      "Teilen",
+      "Compartilhar",
+      "Condividi",
+      "แชร์",
+      "Chia sẻ"
+    ],
+    "共有できませんでした": [
+      "共有できませんでした",
+      "Couldn't share",
+      "无法分享",
+      "無法分享",
+      "공유하지 못했습니다",
+      "No se pudo compartir",
+      "Partage impossible",
+      "Teilen nicht möglich",
+      "Não foi possível compartilhar",
+      "Impossibile condividere",
+      "แชร์ไม่สำเร็จ",
+      "Không thể chia sẻ"
     ]
   }
 }

@@ -74,10 +74,15 @@ internal object CustomImportFile {
 }
 
 /** One local slot, atomic replace; original source bytes are revalidated on restore. */
-internal data class CustomSavedAsset(val bytes: ByteArray, val glb: Boolean, val anchor: DoubleArray, val scale: Double) {
+internal data class CustomSavedAsset(
+    val bytes: ByteArray, val glb: Boolean, val anchor: DoubleArray, val scale: Double,
+    /** No.026-E: the rotation chosen for an imported 3D character; old slots read back as 0. */
+    val yaw: Double = 0.0,
+) {
     fun valid() = bytes.size in 1..((if (glb) 30 else 15) * 1024 * 1024) &&
         anchor.size == 3 && anchor.all { it.isFinite() && it in 0.0..1.0 } &&
-        scale.isFinite() && scale in 0.2..0.85
+        scale.isFinite() && scale in 0.2..0.85 &&
+        yaw.isFinite() && yaw in -180.0..180.0
 
     companion object {
         private fun file(context: android.content.Context) =
@@ -88,21 +93,25 @@ internal data class CustomSavedAsset(val bytes: ByteArray, val glb: Boolean, val
             val atomic = file(context); val stream = atomic.startWrite()
             try {
                 val d = java.io.DataOutputStream(stream)
-                d.writeInt(0x424d4331); d.writeBoolean(item.glb); item.anchor.forEach { d.writeDouble(it) }
-                d.writeDouble(item.scale); d.writeInt(item.bytes.size); d.write(item.bytes); d.flush()
+                // 0x424d4332 adds the yaw; 0x424d4331 slots from before No.026-E still read.
+                d.writeInt(0x424d4332); d.writeBoolean(item.glb); item.anchor.forEach { d.writeDouble(it) }
+                d.writeDouble(item.scale); d.writeDouble(item.yaw)
+                d.writeInt(item.bytes.size); d.write(item.bytes); d.flush()
                 atomic.finishWrite(stream)
             } catch (e: Exception) { atomic.failWrite(stream); throw e }
         }
 
         fun load(context: android.content.Context): CustomSavedAsset {
             return java.io.DataInputStream(file(context).openRead()).use { d ->
-                require(d.readInt() == 0x424d4331)
+                val magic = d.readInt()
+                require(magic == 0x424d4331 || magic == 0x424d4332)
                 val glb = d.readBoolean()
                 val anchor = DoubleArray(3) { d.readDouble() }
                 val scale = d.readDouble()
+                val yaw = if (magic == 0x424d4332) d.readDouble() else 0.0
                 val n = d.readInt(); require(n in 1..((if (glb) 30 else 15) * 1024 * 1024))
                 val b = ByteArray(n); d.readFully(b); require(d.read() == -1)
-                CustomSavedAsset(b, glb, anchor, scale).also { require(it.valid()) }
+                CustomSavedAsset(b, glb, anchor, scale, yaw).also { require(it.valid()) }
             }
         }
 

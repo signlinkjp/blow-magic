@@ -292,11 +292,13 @@ def stage_custom_fixture(dst: str) -> None:
     No.025-B needs the same small .glb on both sides of the `no022-lab` run: the iOS app finds
     `models/custom-lab.glb` and the Android app finds `assets/custom-lab.glb`, so the CI can ask
     the shipping importer to read a real file without the workflow file gaining a new step.
+    No.026-E: the fixture is the skinned, animated, two-material character, so the import capture
+    exercises the whole widened path and not just a static triangle.
     """
     import os
     import shutil
     source = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..',
-                          'tests', 'fixtures', 'custom', 'static-normals-typical.glb')
+                          'tests', 'fixtures', 'custom', 'skinned-character-lab.glb')
     source = os.path.normpath(source)
     if not os.path.isfile(source):
         return

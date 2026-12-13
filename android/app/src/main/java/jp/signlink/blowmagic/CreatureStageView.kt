@@ -116,7 +116,23 @@ class CreatureStageView(context: Context) : TextureView(context) {
     private var customBytes:ByteArray?=null
     private var customStatic=false
     private var customAnchor=floatArrayOf(.5f,.65f,.5f)
+    private var customYaw=0f
     internal fun setCustomAnchor(x:Float,y:Float,z:Float){if(floatArrayOf(x,y,z).all{it.isFinite() && it in 0f..1f})customAnchor=floatArrayOf(x,y,z)}
+    /** No.026-E: turn the imported character to face the camera; the mouth anchor follows it. */
+    internal fun setCustomYaw(degrees:Float){
+        if(!degrees.isFinite())return
+        customYaw=degrees.coerceIn(-180f,180f)
+        if(!customStatic)return
+        refreshCustomMatrix()
+    }
+    private fun refreshCustomMatrix(){
+        val normalise=normaliseMatrix ?: return
+        modelMatrix=CreatureLabRig.multiply(
+            CreatureLabRig.multiply(CreatureStageCore.rootMatrix(),normalise),
+            CreatureLabRig.rotation(floatArrayOf(0f,1f,0f),customYaw)
+        )
+        applyRoot()
+    }
     val ready: Boolean get() = creature != null
 
     /** True once a load has definitively failed (unreadable asset or unparsable GLB). */
@@ -220,7 +236,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
     fun setCreature(value: Int) {
         if (value == kind) return
         kind = value
-        customBytes=null;customStatic=false;magicIntensity=0f
+        customBytes=null;customStatic=false;magicIntensity=0f;customYaw=0f
         pendingModel = null; mouthValid = false; firstFailureNanos = 0L; stallLoggedNanos = 0L; recoveryAttempted = false; loadFailed = false; stallFallbackDelivered = false
         if (value == 0) {
             creature?.let { scene.removeEntities(it.entities); assetLoader.destroyAsset(it) }
@@ -440,7 +456,10 @@ class CreatureStageView(context: Context) : TextureView(context) {
         framing = null
         framingWidth = 0
         framingHeight = 0
-        modelMatrix = CreatureLabRig.multiply(CreatureStageCore.rootMatrix(), normalise)
+        modelMatrix = CreatureLabRig.multiply(
+            CreatureLabRig.multiply(CreatureStageCore.rootMatrix(), normalise),
+            CreatureLabRig.rotation(floatArrayOf(0f, 1f, 0f), customYaw)
+        )
 
         val anim = asset.instance?.animator
         animator = anim

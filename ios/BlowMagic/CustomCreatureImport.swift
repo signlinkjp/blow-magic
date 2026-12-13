@@ -47,11 +47,15 @@ struct CustomSavedAsset: Codable {
     let glb: Bool
     let anchor: [Double]
     let scale: Double
+    /// No.026-E: the rotation the user chose for an imported 3D character. Older slots have no
+    /// such key and read back as nil, which means "upright as exported".
+    var yaw: Double? = nil
 
     var valid: Bool {
         bytes.count > 0 && bytes.count <= (glb ? 30 : 15) * 1024 * 1024 &&
             anchor.count == 3 && anchor.allSatisfy { $0.isFinite && (0...1).contains($0) } &&
-            scale.isFinite && (0.2...0.85).contains(scale)
+            scale.isFinite && (0.2...0.85).contains(scale) &&
+            (yaw.map { $0.isFinite && (-180...180).contains($0) } ?? true)
     }
 
     static func url(in directory: URL? = nil) throws -> URL {

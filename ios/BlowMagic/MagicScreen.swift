@@ -50,6 +50,8 @@ struct MagicScreen: View {
     @State private var customScene:SCNScene?
     @State private var customBytes:Data?
     @State private var customXYZ=[0.5,0.65,0.5]
+    /// No.026-E: the imported character can be turned to face the camera; saved with the model.
+    @State private var customYaw=0.0
     /// No.025: the flame's size, next to the cast control in both panel modes, and only while
     /// 炎 is the magic in hand.
     @ViewBuilder private var flamePicker: some View {
@@ -75,7 +77,7 @@ struct MagicScreen: View {
     var body: some View {
         ZStack {
             CameraPreview(session:capture.session,front:capture.front).ignoresSafeArea()
-            CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ).ignoresSafeArea().allowsHitTesting(false)
+            CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
                 MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil,flameSize:flameLevel).id("\(capture.front)-\(customRevision)")
                     .allowsHitTesting(false)
@@ -153,6 +155,7 @@ struct MagicScreen: View {
                         if customScene != nil {
                             Text(tr("表面をタップするか X / Y / Z で口の位置を調整")).font(.caption2)
                             ForEach(0..<3,id:\.self){i in HStack{Text(["X","Y","Z"][i]).font(.caption2);Slider(value:Binding(get:{customXYZ[i]},set:{customXYZ[i]=$0}),in:0...1).disabled(capture.media.busy)}}
+                            HStack{Text(tr("向き")).font(.caption2);Slider(value:$customYaw,in:-180...180,step:1).disabled(capture.media.busy).accessibilityLabel(tr("向き"));Text("\(Int(customYaw.rounded()))°").font(.caption2.monospacedDigit())}
                             Button(tr("このキャラクターを取り除く")){removeCustom()}.disabled(capture.media.busy)
                         }
                         HStack{
@@ -225,36 +228,36 @@ struct MagicScreen: View {
         guard saved.valid,!capture.media.busy else{return}
         let token=beginImport()
         DispatchQueue.global(qos:.userInitiated).async {
-            self.importBytes(saved.bytes,glb:saved.glb,anchor:saved.anchor,scale:saved.scale,token:token)
+            self.importBytes(saved.bytes,glb:saved.glb,anchor:saved.anchor,scale:saved.scale,yaw:saved.yaw ?? 0,token:token)
         }
     }
-    private func importBytes(_ bytes:Data, glb:Bool, anchor:[Double], scale:Double, token:UUID) {
+    private func importBytes(_ bytes:Data, glb:Bool, anchor:[Double], scale:Double, yaw:Double=0, token:UUID) {
         if glb {
             // No.026-E: one decode answers both "is it supported?" and "what geometry?"; the
             // scene is built from the validated numbers instead of decoding the file twice.
             do {
                 let mesh=try CustomStaticMesh.decode(bytes)
                 guard let scene=CustomImportRender.scene(mesh) else{onMain(.failure(.malformed),token:token);return}
-                onMain(.success((scene,nil,bytes,anchor,scale)),token:token)
+                onMain(.success((scene,nil,bytes,anchor,scale,yaw)),token:token)
             } catch let error as CustomStaticMesh.Failure {
                 if case .issue(let issue)=error { onMain(.failure(issue),token:token) }
                 else { onMain(.failure(.malformed),token:token) }
             } catch { onMain(.failure(.malformed),token:token) }
         }else{
             guard let image=CustomImportRender.image(bytes) else{onMain(.failure(.imageUnsupported),token:token);return}
-            onMain(.success((nil,image,bytes,anchor,scale)),token:token)
+            onMain(.success((nil,image,bytes,anchor,scale,0)),token:token)
         }
     }
-    private func onMain(_ result:Result<(SCNScene?,UIImage?,Data,[Double],Double),CustomCreatureIssue>,token:UUID) {
+    private func onMain(_ result:Result<(SCNScene?,UIImage?,Data,[Double],Double,Double),CustomCreatureIssue>,token:UUID) {
         DispatchQueue.main.async {
             guard token == self.importGeneration else{return}
             guard !self.capture.media.busy else{self.customMessage="";return}
             switch result {
             case .failure(let issue): self.customIssue=issue;self.customMessage=""
             case .success(let value):
-                let (scene,image,bytes,anchor,scale)=value
+                let (scene,image,bytes,anchor,scale,yaw)=value
                 self.touch=false;self.creature=0
-                if let scene { self.customImage=nil;self.customScene=scene;self.customXYZ=anchor;self.customMessage=tr("3Dを読み込みました。口の位置を表面タップで指定できます") }
+                if let scene { self.customImage=nil;self.customScene=scene;self.customXYZ=anchor;self.customYaw=yaw;self.customMessage=tr("3Dを読み込みました。口の位置を表面タップで指定できます") }
                 else if let image { self.customScene=nil;self.customImage=image;self.customAnchor=CGPoint(x:anchor[0],y:anchor[1]);self.customMessage=tr("画像を読み込みました。口の位置をタップしてください") }
                 self.customIssue=nil;self.customBytes=bytes;self.customScale=scale;self.customRevision=UUID()
             }
@@ -275,11 +278,11 @@ struct MagicScreen: View {
         let scene=CustomImportRender.scene(mesh)
         NSLog("CUSTOM_IMPORT ok bytes=%d vertices=%d triangles=%d scene=%d",bytes.count,mesh.positions.count/3,mesh.indices.count/3,scene != nil ? 1:0)
     }
-    private func removeCustom(){invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID();customIssue=nil;customMessage=tr("取り除きました")}
+    private func removeCustom(){invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customYaw=0;customRevision=UUID();customIssue=nil;customMessage=tr("取り除きました")}
     private func saveCustom(){
         guard let bytes=customBytes else{return}
         do{let is3D=customScene != nil
-            try CustomSavedAsset(bytes:bytes,glb:is3D,anchor:is3D ? customXYZ:[Double(customAnchor.x),Double(customAnchor.y),0],scale:customScale).save()
+            try CustomSavedAsset(bytes:bytes,glb:is3D,anchor:is3D ? customXYZ:[Double(customAnchor.x),Double(customAnchor.y),0],scale:customScale,yaw:is3D ? customYaw:nil).save()
             customIssue=nil;customMessage=tr("保存しました")
         }catch{customIssue=nil;customMessage=tr("保存に失敗しました")}
     }

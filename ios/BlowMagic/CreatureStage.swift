@@ -30,15 +30,16 @@ struct CreatureStageView: UIViewRepresentable {
     let kind: Int
     var customScene:SCNScene?=nil
     var customAnchor:[Double]=[0.5,0.65,0.5]
+    var customYaw:Double=0
 
     func makeUIView(context: Context) -> CreatureStageUIView {
         let view = CreatureStageUIView(handle: handle)
-        view.configure(kind:kind,custom:customScene,anchor:customAnchor)
+        view.configure(kind:kind,custom:customScene,anchor:customAnchor,yaw:customYaw)
         return view
     }
 
     func updateUIView(_ view: CreatureStageUIView, context: Context) {
-        view.configure(kind:kind,custom:customScene,anchor:customAnchor)
+        view.configure(kind:kind,custom:customScene,anchor:customAnchor,yaw:customYaw)
     }
 }
 
@@ -73,8 +74,14 @@ final class CreatureStageUIView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func configure(kind:Int,custom:SCNScene?,anchor:[Double]){
+    func configure(kind:Int,custom:SCNScene?,anchor:[Double],yaw:Double=0){
         self.anchor=anchor
+        // No.026-E: turning the imported character does not move its mouth anchor with it by
+        // hand — the node carries the rotation and `convertPosition` follows it.
+        if let custom,let mesh=custom.rootNode.childNode(withName:"custom-mesh",recursively:true),
+           yaw.isFinite,(yaw >= -180 && yaw <= 180){
+            mesh.eulerAngles=SCNVector3(0,Float(yaw)*Float.pi/180,0)
+        }
         if let custom {
             if customScene !== custom {
                 controller?.stop();controller=nil;handle.controller=nil;handle.ready=false

@@ -279,6 +279,50 @@ def build_all() -> dict[str, tuple[bytes, dict]]:
     add("multi-mesh-nodes.glb", b.glb(root), issue=None, vertices=6, triangles=2,
         bounds=[0.0, 0.0, 0.0, 1.0, 3.0, 0.0], textured=False)
 
+    # 7d. No.026-E: the CI's own imported character — a skinned, animated, two-material model
+    #     with one embedded PNG, small enough to stay a fixture and rich enough that the capture
+    #     fails if any part of the new import path (skin, clip, material split, texture) breaks.
+    b = Builder(); b.images = []
+    octa = [0.0,0.0,0.0, 0.5,0.0,0.5, 0.0,0.0,1.0, -0.5,0.0,0.5,
+            0.0,1.0,0.5, 0.0,-1.0,0.5]
+    octa_idx = [0,1,4, 1,2,4, 2,3,4, 3,0,4, 1,0,5, 2,1,5, 3,2,5, 0,3,5]
+    body_pos = b.positions(octa)
+    body_uv = b.uv([0.5,0.5]*len(octa)//2*2 if False else [0.25,0.25, 0.75,0.25, 0.75,0.75, 0.25,0.75, 0.5,0.0, 0.5,1.0])
+    body_joint = b.joints([0,0,0,0]*len(octa)//3*3 if False else [0,0,0,0]*6)
+    body_weight = b.weights([1,0,0,0]*6)
+    body_idx = b.indices(octa_idx)
+    eye = b.positions([0.0,0.15,1.02, 0.3,0.15,0.86, 0.0,0.55,0.86])
+    eye_joint = b.joints([0,0,0,0]*3); eye_weight = b.weights([1,0,0,0]*3)
+    eye_idx = b.indices([0,1,2])
+    img = b.image(png(8, 8, color_type=6))
+    bind = b.mat4([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1])
+    times = b.view(b"".join(struct.pack("<f", t) for t in (0.0, 1.0)))
+    b.accessors.append({"bufferView": times, "componentType": 5126, "count": 2, "type": "SCALAR"})
+    s2 = 0.92387953
+    rot = b.view(b"".join(struct.pack("<4f", *q) for q in ((0.0,0.38268343,0.0,s2), (0.0,0.0,0.0,1.0))))
+    b.accessors.append({"bufferView": rot, "componentType": 5126, "count": 2, "type": "VEC4"})
+    rot_time, rot_value = len(b.accessors)-2, len(b.accessors)-1
+    root = base_root(nodes=[{"name": "root", "children": [1, 2]},
+                            {"name": "Hips", "translation": [0.0, 0.9, 0.0]},
+                            {"name": "Body", "mesh": 0, "skin": 0}],
+                     meshes=[{"primitives": [
+                         {"attributes": {"POSITION": body_pos, "TEXCOORD_0": body_uv,
+                                         "JOINTS_0": body_joint, "WEIGHTS_0": body_weight},
+                          "indices": body_idx, "material": 0},
+                         {"attributes": {"POSITION": eye, "JOINTS_0": eye_joint, "WEIGHTS_0": eye_weight},
+                          "indices": eye_idx, "material": 1},
+                     ]}],
+                     materials=[{"pbrMetallicRoughness": {"baseColorFactor": [1,1,1,1],
+                                                          "baseColorTexture": {"index": 0}}},
+                                {"pbrMetallicRoughness": {"baseColorFactor": [1.0,0.35,0.08,1],
+                                                          "metallicFactor": 0.1, "roughnessFactor": 0.5}}],
+                     images=b.images, textures=[{"source": img}],
+                     skins=[{"joints": [1], "inverseBindMatrices": bind}],
+                     animations=[{"channels": [{"sampler": 0, "target": {"node": 1, "path": "rotation"}}],
+                                  "samplers": [{"input": rot_time, "output": rot_value}]}])
+    add("skinned-character-lab.glb", b.glb(root), issue=None, vertices=9, triangles=9,
+        bounds=[0.0, -0.1, 0.0, 0.82, 1.9, 0.721], textured=True, skinned=True, animated=True)
+
     # 7c. a mesh that claims more vertices than the profile allows (the decoder answers from the
     #     accessor count alone, so the file itself stays tiny)
     b = Builder(); b.images = []
