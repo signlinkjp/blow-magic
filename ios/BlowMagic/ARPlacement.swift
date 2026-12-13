@@ -337,7 +337,9 @@ private struct WorldScene: UIViewRepresentable {
                 simulation.clear();bounds=WorldMagicCore.Bounds(kind:parent.kind)
                 let node=SCNNode();content.addChildNode(node);meshNode=node;renderedKind=parent.kind
                 worldCreature=nil
-                #if DEBUG || BLOWMAGIC_INTERNAL_METRICS
+                // No.026-D: the qualified skinned PBR model is part of the shipping AR screen, not a
+                // debug extra. It stays best-effort: when the model or its measured rig is missing,
+                // the refresh below keeps drawing the procedural mesh (the fallback stays).
                 if let view=view {
                     let spec=renderedKind==2 ? CreatureLabSpec.trex : CreatureLabSpec.fireDragon
                     if let (model,_)=CreatureStageAssets.load(spec:spec) {
@@ -346,18 +348,18 @@ private struct WorldScene: UIViewRepresentable {
                             let detail=CreatureStageController(model:model,pose:pose,spec:spec,sceneView:view,worldMode:true)
                             detail.attachWorld(to:node);worldCreature=detail
                             view.scene.lightingEnvironment.contents=CreatureStageLighting.environmentImage()
-                            view.scene.lightingEnvironment.intensity=1.1
-                        }
-                    }
-                }
-                #endif
+                            view.scene.lightingEnvironment.intensity=1.25
+                            NSLog("AR_WORLD_CREATURE ok kind=%d",renderedKind)
+                        } else { NSLog("AR_WORLD_CREATURE fallback kind=%d reason=rig",renderedKind) }
+                    } else { NSLog("AR_WORLD_CREATURE fallback kind=%d reason=model",renderedKind) }
+                } else { NSLog("AR_WORLD_CREATURE fallback kind=%d reason=no-view",renderedKind) }
             }
             // No.026-C: smooth real scene illumination for the qualified PBR world model.
             if worldCreature != nil,let view=view {
                 let measured=frame.lightEstimate.map{Double($0.ambientIntensity)/1000.0} ?? 1.0
                 let target=measured.isFinite ? min(1.4,max(0.45,measured)) : 1.0
                 filteredARLight += (target-filteredARLight)*(1-exp(-min(0.1,max(0,dt))*5))
-                view.scene.lightingEnvironment.intensity=CGFloat(1.1*filteredARLight)
+                view.scene.lightingEnvironment.intensity=CGFloat(1.25*filteredARLight)
             }
             if abs(lastScale-parent.scale)>0.0001 || abs(lastYaw-parent.yaw)>0.0001 {
                 simulation.clear();particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll()
