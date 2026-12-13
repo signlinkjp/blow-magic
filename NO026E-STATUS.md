@@ -76,6 +76,13 @@
 
 `downloads/blow-magic-no026e/BLOW-MAGIC-No026E2-android-import-stage-probe.png` が、Filament が実際に描いた持ち込みモデル（アプリ内ビットマップ）。
 
+## 出荷（TestFlight）
+
+| Build | Run | 状態 |
+|---|---|---|
+| 0.5.0 (7) | 49058477706（main, 1dcd92e） | `VALID` / `IN_BETA_TESTING`（BLOW MAGIC 内部）。※着物が消える doubleSided バグを含む |
+| **0.5.0 (8)** | **49064313973（main, 0c9d802）** | **`VALID` / `IN_BETA_TESTING`（BLOW MAGIC 内部）**。doubleSided・法線・iOS色変換の修正入り |
+
 ## 残っていること
 
 - **アニメーションの再生**はしない（先頭フレームのポーズ固定）。再生するには両OSでスキニングをGPU化する別工程が必要。
