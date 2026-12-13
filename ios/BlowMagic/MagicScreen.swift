@@ -427,12 +427,17 @@ struct MagicParticles: View {
                     var glow=ctx
                     glow.blendMode = .plusLighter
                     for p in particles {
-                        guard let image=MagicSprites.glow(p.kind) else { break }
+                        guard let image=MagicSprites.glow(p.kind) else { continue }
                         let f=p.age/p.ttl, a=max(0,1-f)
                         let gr=p.radius*(p.kind == .fire ? CGFloat(2.0+f*2.1)*flame : CGFloat(1.5+f*1.5))
                         let gx=p.x, gy=p.y
                         if gx < -gr || gx > size.width + gr || gy < -gr || gy > size.height + gr { continue }
-                        glow.opacity = a*a*(p.kind == .fire ? 0.44 : 0.30)
+                        // No.026-C: keep translucent materials clear and reserve strong glow for fire/ice.
+                        let glowStrength:Double
+                        switch p.kind {case .wind:glowStrength=0.16;case .bubble:glowStrength=0.13;case .fire:glowStrength=0.44;case .ice:glowStrength=0.32;case .water:glowStrength=0.15;case .petals:glowStrength=0.10}
+                        let glowAlpha=a*a*glowStrength
+                        guard glowAlpha >= 0.012 else { continue }
+                        glow.opacity = glowAlpha
                         glow.draw(Image(decorative:image,scale:1),in:CGRect(x:gx-gr,y:gy-gr,width:gr*2,height:gr*2))
                     }
                     for p in particles {
@@ -449,7 +454,7 @@ struct MagicParticles: View {
                             ctx.fill(Path(bounds),with:.shader(shader,bounds:bounds))
                             continue
                         }
-                        let circle=Path(ellipseIn:rect)
+                        guard a >= 0.008 else { continue }
                         switch p.kind {
                         case .fire:
                             // No.024: the flame is a noise-torn sprite drawn additively. Overlapping
@@ -513,7 +518,7 @@ struct MagicParticles: View {
                                 path.move(to:CGPoint(x:sx,y:sy))
                                 path.addQuadCurve(to:CGPoint(x:x+r*2.2*dir+off*dir,y:y-r+off*0.8),control:CGPoint(x:x+CGFloat(sin(phase+Double(k)))*r*0.6,y:y-r*1.5+off))
                                 ctx.stroke(path,with:.color(.cyan.opacity(a*0.18)),style:StrokeStyle(lineWidth:r*0.42,lineCap:.round))
-                                ctx.stroke(path,with:.color(.white.opacity(a*0.85)),style:StrokeStyle(lineWidth:max(1,r*0.10),lineCap:.round))
+                                ctx.stroke(path,with:.linearGradient(Gradient(colors:[.clear,.white.opacity(a*0.88),.cyan.opacity(a*0.40),.clear]),startPoint:CGPoint(x:sx,y:sy),endPoint:CGPoint(x:x+r*2.2*dir+off*dir,y:y-r+off*0.8)),style:StrokeStyle(lineWidth:max(0.75,r*0.10),lineCap:.round))
                                 if k == 1 {
                                     ctx.stroke(path,with:.color(.white.opacity(a*0.30)),style:StrokeStyle(lineWidth:max(0.8,r*0.055),lineCap:.round,dash:[r*0.32,r*0.2]))
                                 }
@@ -532,7 +537,9 @@ struct MagicParticles: View {
                                 }
                             }
                             ctx.stroke(path,with:.color(.cyan.opacity(a*0.22)),lineWidth:5)
-                            ctx.stroke(path,with:.color(.cyan.opacity(a)),lineWidth:3); ctx.stroke(path,with:.color(.white.opacity(a)),lineWidth:1)
+                            ctx.stroke(path,with:.color(.cyan.opacity(a)),lineWidth:max(1,r*0.14)); ctx.stroke(path,with:.color(.white.opacity(a)),lineWidth:max(0.5,r*0.045))
+                            let glint=CGFloat(0.45+0.55*abs(sin(p.age*6+p.seed)))
+                            ctx.fill(Path(ellipseIn:CGRect(x:x-r*0.12,y:y-r*0.12,width:r*0.24,height:r*0.24)),with:.color(.white.opacity(a*Double(glint))))
                         case .water:
                             var drop=Path()
                             drop.move(to:CGPoint(x:x,y:y-r))
@@ -545,13 +552,13 @@ struct MagicParticles: View {
                             ctx.stroke(shine,with:.color(.white.opacity(a*0.78)),style:StrokeStyle(lineWidth:max(0.6,r*0.075),lineCap:.round))
                         case .petals:
                             var local=ctx; local.translateBy(x:x,y:y); local.rotate(by:.radians(p.spin+f*5))
-                            let w=r*CGFloat(0.30+0.24*abs(cos(p.age*5+p.seed)))
+                            let w=r*CGFloat(0.20+0.34*abs(cos(p.age*5+p.seed)))
                             var petal=Path()
                             petal.move(to:CGPoint(x:0,y:r))
                             petal.addQuadCurve(to:CGPoint(x:0,y:-r*0.78),control:CGPoint(x:-w*1.8,y:-r*0.8))
                             petal.addQuadCurve(to:CGPoint(x:0,y:r),control:CGPoint(x:w*1.8,y:-r*0.8))
                             petal.closeSubpath()
-                            local.fill(petal,with:.linearGradient(Gradient(colors:[.white.opacity(a),.pink.opacity(a),.red.opacity(a*0.72)]),startPoint:CGPoint(x:0,y:-r),endPoint:CGPoint(x:0,y:r)))
+                            local.fill(petal,with:.linearGradient(Gradient(colors:[Color(red:1,green:0.92,blue:0.95).opacity(a),.pink.opacity(a*0.92),.red.opacity(a*0.67)]),startPoint:CGPoint(x:-w,y:-r),endPoint:CGPoint(x:w,y:r)))
                             var vein=Path(); vein.move(to:CGPoint(x:0,y:r*0.78)); vein.addQuadCurve(to:CGPoint(x:0,y:-r*0.55),control:CGPoint(x:w*0.18,y:0))
                             local.stroke(vein,with:.color(.white.opacity(a*0.35)),lineWidth:max(0.5,r*0.045))
                         }
