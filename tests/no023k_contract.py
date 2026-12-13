@@ -76,8 +76,10 @@ checks = {
         'val size=ARPlacementPolicy.scale(model,scale.toDouble()).toFloat()' in ar_kt,
     'dragon base scale is 0.75 and trex stays 0.45 (both platforms)':
         '(if(kind==1).75 else .45)' in policy_kt and '(kind==1 ? 0.75:0.45)' in policy_swift,
-    'AR size slider reaches 3x on both platforms':
-        'Slider(value:$scale,in:0.5...3)' in ar_swift and 'slider(tr("サイズ"),250,50)' in ar_kt,
+    # No.026-D/E widened the user's own transform: 0.1x–5x, a pinch, a rotation and a relocate,
+    # with the slider kept visible outside the settings panel.
+    'AR size slider reaches 5x on both platforms':
+        'Slider(value:$scale,in:0.1...5' in ar_swift and 'slider(transform,tr("サイズ"),490,90)' in ar_kt,
 
     # 4. no network of our own
     'shipping Android sources open no connection':
