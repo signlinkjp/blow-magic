@@ -87,8 +87,8 @@ checks = {
         'fun step(previous: State, input: Input, spec: CreatureLabRig.CreatureSpec): State' in core_k
         and 'public static func step(previous: State, input: Input, spec: CreatureLabSpec) -> State' in core_s,
     'jaw comes from the measured rig':
-        'CreatureLabRig.jawDegrees(spec, power, input.seconds)' in core_k
-        and 'CreatureLabPose.jawDegrees(spec: spec, breathPower: power, seconds: input.seconds)' in core_s,
+        'val jaw = CreatureLabRig.jawDegrees(spec, power, seconds)' in core_k
+        and 'let jaw = CreatureLabPose.jawDegrees(spec: spec, breathPower: power, seconds: seconds)' in core_s,
     'settle back to idle exists':
         'SETTLE_SECONDS' in core_k and 'settleSeconds' in core_s,
     'blink is suppressed mid cast':
@@ -148,7 +148,7 @@ checks.update({
     'Android flame rotation uses degrees instead of radians':
         '120.32f else -120.32f' in main,
     'water highlights are present on both platforms':
-        'var shine=Path()' in live and 'trianglePath.moveTo(x-r*.16f,y-r*.54f)' in main,
+        'shine.move(to:CGPoint(x:x-dw*0.16' in live and 'trianglePath.moveTo(x-dw*.16f,y-dh*.54f)' in main,
 })
 
 # No.026-C: keep the existing rendering and audio contracts aligned across platforms.
@@ -158,8 +158,8 @@ audio_s = (root / 'ios/BlowMagic/MagicAudio.swift').read_text()
 audio_k = (root / 'android/app/src/main/java/jp/signlink/blowmagic/MagicAudio.kt').read_text()
 checks.update({
     'six effect glow strengths match':
-        all(v in live for v in ('glowStrength=0.16','glowStrength=0.13','glowStrength=0.44','glowStrength=0.32','glowStrength=0.15','glowStrength=0.10'))
-        and '0->.16f;1->.13f;2->.44f;3->.32f;4->.15f;else->.10f' in main,
+        all(v in live for v in ('glowStrength=0.14','glowStrength=0.09','glowStrength=0.54','glowStrength=0.34','glowStrength=0.09','glowStrength=0.08'))
+        and '0->.14f;1->.09f;2->.54f;3->.34f;4->.09f;else->.08f' in main,
     'nearly invisible glow is skipped':
         'glowAlpha >= 0.012' in live and 'glowAlpha<.012f' in main,
     'wind respects direction on both platforms':

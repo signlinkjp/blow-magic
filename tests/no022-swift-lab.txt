@@ -9,7 +9,7 @@ PASS trex jaw bone DEF-jaw
 PASS trex head bone DEF-head 
      mouth=-0.0684,0.3165,0.4782 aim=-0.353,0.067,0.933
 PASS trex mouth socket computed 
-PASS trex bounds -0.01..0.42
+PASS trex bounds -0.00..0.42
 PASS trex jaw opens downward closed.y=0.3165 open.y=0.2743
 PASS trex aim is normalised 
 PASS trex idle clip animates bones moved=88

@@ -61,7 +61,7 @@ def scale(level, creature):
 # The flame's geometry with the multiplier applied, as the two emitters read it.
 fire_swift = magic[magic.index('case .fire:\n                            // No.024'):]
 fire_swift = fire_swift[:fire_swift.index('case .bubble:')]
-fire_kt = main_kt[main_kt.index('2->{ // No.024'):main_kt.index('0->{val r=p.radius*(.9f+f*.9f')]
+fire_kt = main_kt[main_kt.index('2->{ // No.024'):main_kt.index('0->{ // No.026-D 風')]
 
 checks = {
     # 1. one table, same numbers, same defaults
@@ -94,16 +94,18 @@ checks = {
     'the four new labels are translated into all 12 languages':
         all(k in catalog['strings'] and len(catalog['strings'][k]) == 12 and catalog['strings'][k][0] == k
             for k in ('炎の大きさ', '小', '標準', '大')),
+    # No.026-B/D: the flame body, its glow and the ignition cone take the multiplier for 炎 only;
+    # the other five cast roots stay at their own size.
     'the flame body, its glow and the ignition cone all take the multiplier (iOS)':
         'let flame=CGFloat(FlameStyle.scale(level:flameSize,creature:creature))' in magic
         and 'let r=p.radius*flare*flame' in fire_swift
-        and 'CGFloat(2.0+f*2.1)*flame' in magic
-        and '0.55+0.85*CGFloat(power))*flame' in magic,
+        and '(2.15+f*2.3)*flame' in magic
+        and '*(effect == .fire ? flame : 1)' in magic,
     'the flame body, its glow and the ignition cone all take the multiplier (Android)':
         'val flame=FlameStyle.scale(flameLevel,creature)' in main_kt
         and 'val r=p.radius*(1+f*1.0f)*flame' in fire_kt
-        and '(2.0f+f*2.1f)*flame' in main_kt
-        and '(.55f+.85f*power)*flame' in main_kt,
+        and '(2.15f+f*2.3f)*flame' in main_kt
+        and '(if(effect==2)flame else 1f)' in main_kt,
 
     # 2. the camera session can no longer hang, and recovers when iOS stops it
     'the session has its own queue, separate from the sample-buffer queue':

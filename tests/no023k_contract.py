@@ -4,10 +4,12 @@ These are source-level invariants, not runtime proofs. They pin the decisions K 
 edit cannot silently undo them:
 
 1. one rejected shader must not take the whole AR view down (independent programs + legacy sprite);
-2. the high-detail iOS AR creature and the GPU batch renderer stay behind debug/internal gates;
+2. the GPU batch renderer stays behind its debug gate; the high-detail iOS AR creature is a
+   shipping feature since No.026-D and only its developer metrics stay debug/internal;
 3. the AR size policy is shared, never a hard-coded factor in the AR screens;
 4. the app still makes no network request of its own, and the OS-level INTERNET removal stays;
-5. debug-only import/storage paths stay debug-only.
+5. the bring-your-own-creature importer is part of the distribution (No.025-B): its code,
+   storage and failure messages compile in release builds, so these checks pin the release path.
 
 Run: python3 tests/no023k_contract.py
 """
@@ -50,9 +52,14 @@ checks = {
         and 'stallFallbackDelivered=true' in (android / 'CreatureStageView.kt').read_text(),
 
     # 2. debug gates
-    'iOS high-detail AR creature is debug/internal only':
-        '#if DEBUG || BLOWMAGIC_INTERNAL_METRICS' in ar_swift
-        and 'CreatureStageController(model:model,pose:pose,spec:spec,sceneView:view,worldMode:true)' in ar_swift,
+    # No.026-D: the high-detail AR creature is shipped in release as well. The check now requires
+    # the release path to exist *without* a preprocessor gate around it, and only the developer
+    # metrics to remain debug/internal.
+    'iOS high-detail AR creature is not behind a debug gate':
+        'CreatureStageController(model:model,pose:pose,spec:spec,sceneView:view,worldMode:true)' in ar_swift
+        and 'AR_WORLD_CREATURE ok' in ar_swift
+        and ar_swift.index('CreatureStageController(model:model,pose:pose,spec:spec,sceneView:view,worldMode:true)')
+            < ar_swift.index('private final class ARDevMetrics'),
     'iOS AR falls back to the procedural mesh':
         'if worldCreature==nil {meshNode?.geometry=' in ar_swift,
     'iOS GPU batch renderer stays debug-gated':
@@ -86,11 +93,13 @@ checks = {
         not any(token in (root / 'android/app/build.gradle.kts').read_text()
                 for token in ('firebase', 'crashlytics', 'appcenter')),
 
-    # 5. debug-only import/storage
-    'iOS importer and saved slot are DEBUG only':
-        '#if DEBUG\n// Bounded file read and single-image decode.' in (ios / 'CustomStaticScene.swift').read_text(),
-    'Android importer requires a debuggable build':
-        'if(debugBuild && labEffect==null)' in main_kt,
+    # 5. the importer is a distribution feature (No.025-B), on the release path in both OS
+    'iOS importer and scene build compile in release':
+        'enum CustomImportRender' in (ios / 'CustomStaticScene.swift').read_text()
+        and 'MY MAGIC CREATURE' in magic_swift
+        and '#if DEBUG\n// Bounded file read and single-image decode.' not in (ios / 'CustomStaticScene.swift').read_text(),
+    'Android importer needs no debuggable build':
+        'if(labEffect==null)' in main_kt and 'if(debugBuild && labEffect==null)' not in main_kt,
     'ARCore stays optional so devices without it still install':
         'com.google.ar.core" android:value="optional"' in manifest,
 }

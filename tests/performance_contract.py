@@ -30,7 +30,7 @@ checks={
 '60fps requires sustained camera frames': 'fastCameraFrames>=8' in ar and 'fastCameraFrames>=8' in a,
 'Android matrices and mesh storage reused': 'val m=modelMatrix;val v=viewMatrix;val p=projectionMatrix' in ar and 'meshScratch.size<needed' in ar,
 'Android palette reused': 'fun color(effect:Int):FloatArray=palette[' in w,
-'Android idle overlay': 'val active=power>.025f||items.isNotEmpty()||creature!=0' in k and 'postInvalidateDelayed(if(active)33L else 100L)' in k,
+'Android idle overlay': 'val active=moving||creature!=0||custom3D' in k and 'postInvalidateDelayed(if(active)33L else 100L)' in k,
 'Android triangle path reuse': 'trianglePath.rewind()' in k,
 'Android microphone UI backlog bounded': 'micDelivery.compareAndSet(false,true)' in k,
 'Android encoder backpressure retained': 'inFlight.compareAndSet(false,true)' in m,

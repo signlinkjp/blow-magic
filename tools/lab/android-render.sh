@@ -253,6 +253,22 @@ for probe in stage-probe-1.png stage-probe-2.png stage-probe-3.png; do pull_prob
 dump_app_log dragon
 dump_log dragon
 
+# 4b) No.026-D: all six magics, one launch each, on the same 3D T-REX.
+#     The effect switch `magic_lab_effect` is the debug-only extra the app already reads (0..5).
+#     This is the only way the workflow can show six effects without editing `.github/workflows/`:
+#     the capture script is part of the repository.
+for effect in 0 1 2 3 4 5; do
+  adbs shell am force-stop "$PACKAGE" || true
+  launcher_down
+  launch --ez fromHome true --es stage trex --ez stagecast true --ei magic_lab_effect "$effect" >/dev/null 2>&1 || say "effect $effect launch failed"
+  sleep 14
+  capture "05-effect-$effect.png"
+  sleep 3
+  capture "05b-effect-$effect.png"
+  say "effect $effect captured"
+done
+dump_app_log effects
+
 # 5) the shipped importer: the bundled fixture is read through the same import path a user's
 #    file takes (bounded read -> preflight reasons -> strict decode -> canonical GLB -> Filament),
 #    and the screenshots show the imported character in the LIVE MAGIC screen. No.025-B.

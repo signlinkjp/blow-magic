@@ -1,2 +1,12 @@
+framing trex    390x844  distance=3.56 width=85.0% height=54.4% x=[29,361] y=[235,694]
+framing trex   1080x2400 distance=3.62 width=85.0% height=53.0% x=[81,999] y=[684,1956]
+framing trex   1179x2556 distance=3.56 width=85.0% height=54.3% x=[88,1091] y=[713,2100]
+framing trex    768x1024 distance=2.99 width=69.9% height=72.1% x=[116,652] y=[163,901]
+framing trex   2400x1080 distance=2.99 width=23.6% height=72.1% x=[917,1483] y=[172,951]
+framing dragon  390x844  distance=8.08 width=85.0% height=22.0% x=[29,361] y=[372,557]
+framing dragon 1080x2400 distance=8.26 width=85.0% height=21.5% x=[81,999] y=[1063,1577]
+framing dragon 1179x2556 distance=8.09 width=85.0% height=21.9% x=[88,1091] y=[1126,1686]
+framing dragon  768x1024 distance=5.42 width=85.0% height=32.8% x=[58,710] y=[395,731]
+framing dragon 2400x1080 distance=2.87 width=71.7% height=72.0% x=[340,2060] y=[173,950]
 stage-digest=48724.648
-CreatureStage checks: 39/39 PASS
+CreatureStage checks: 118/118 PASS

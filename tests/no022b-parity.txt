@@ -8,6 +8,13 @@ PASS BLINK_PERIOD_SECONDS = 4.3
 PASS BLINK_OPEN_SECONDS = 0.15
 PASS IDLE_GAZE_YAW = 4.5
 PASS IDLE_GAZE_PITCH = 2.0
+PASS MAX_WIDTH_FRACTION = 0.85
+PASS MAX_HEIGHT_FRACTION = 0.72
+PASS CENTER_Y_FRACTION = 0.55
+PASS TOP_MIN_FRACTION = 0.06
+PASS BOTTOM_MAX_FRACTION = 0.88
+PASS MIN_CAMERA_DISTANCE = 1.6
+PASS MAX_CAMERA_DISTANCE = 20.0
 PASS camera.yawDegrees = 22.0
 PASS camera.pitchDegrees = 8.0
 PASS camera.distance = 4.2
@@ -16,7 +23,7 @@ PASS camera.fovDegrees = 42.0
 PASS camera.near = 0.05
 PASS camera.far = 40.0
 PASS frame.sizeScale = 1.0
-PASS frame.offsetX = -0.45
+PASS frame.offsetX = 0.0
 PASS frame.facingYawDegrees = 22.0
 PASS performance digest kotlin=48724.648 swift=48724.646
 ALL STAGE PARITY CHECKS PASSED

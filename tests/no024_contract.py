@@ -31,7 +31,7 @@ sprites_kt = (android / 'MagicSprites.kt').read_text()
 agsl = (android / 'MagicGpuParticles.kt').read_text()
 
 fire_swift = magic_swift[magic_swift.index('case .fire:\n                            // No.024'):magic_swift.index('case .bubble:', magic_swift.index('case .fire:\n                            // No.024'))]
-fire_kt = main_kt[main_kt.index('2->{ // No.024'):main_kt.index('0->{val r=p.radius*(.9f+f*.9f)', main_kt.index('2->{ // No.024'))]
+fire_kt = main_kt[main_kt.index('2->{ // No.024'):main_kt.index('0->{ // No.026-D 風', main_kt.index('2->{ // No.024'))]
 
 checks = {
     # 1. one sprite per flame particle
@@ -56,7 +56,8 @@ checks = {
         'paint.xfermode=PorterDuffXfermode(PorterDuff.Mode.ADD)' in main_kt
         and 'MagicSprites.glow(p.kind)' in main_kt,
     'iOS culls off-screen particles':
-        'if rect.maxX < -r*2 || rect.minX > size.width + r*2' in magic_swift,
+        'let margin = p.kind == .fire ? r*3*max(1,flame) : r*3' in magic_swift
+        and 'if rect.maxX < -margin || rect.minX > size.width + margin' in magic_swift,
     'Android culls off-screen particles':
         'if(p.x<-cr||p.x>width+cr||p.y<-cr||p.y>height+cr)continue' in main_kt,
 
