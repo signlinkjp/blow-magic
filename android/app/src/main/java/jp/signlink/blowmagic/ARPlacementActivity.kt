@@ -89,7 +89,28 @@ class ARPlacementActivity : ComponentActivity() {
             (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)
         surface.setRenderer(renderer)
         surface.renderMode=GLSurfaceView.RENDERMODE_WHEN_DIRTY
-        surface.setOnTouchListener { _,e-> if(e.actionMasked==MotionEvent.ACTION_UP){if(!media.busy||renderer.faceMode)renderer.tap.set(Pair(e.x,e.y));surface.performClick()};true }
+        var multiTouch=false;var previousSpan=0.0;var previousAngle=0.0
+        var syncTransform:()->Unit={}
+        surface.setOnTouchListener { _,e->
+            fun span()=hypot((e.getX(1)-e.getX(0)).toDouble(),(e.getY(1)-e.getY(0)).toDouble())
+            fun angle()=atan2((e.getY(1)-e.getY(0)).toDouble(),(e.getX(1)-e.getX(0)).toDouble())
+            when(e.actionMasked){
+                MotionEvent.ACTION_DOWN->{multiTouch=false;previousSpan=0.0}
+                MotionEvent.ACTION_POINTER_DOWN->{multiTouch=true;if(e.pointerCount==2){previousSpan=span();previousAngle=angle()}else previousSpan=0.0}
+                MotionEvent.ACTION_MOVE->if(multiTouch && e.pointerCount==2){
+                    val nextSpan=span();val nextAngle=angle()
+                    if(previousSpan>1.0 && nextSpan>1.0 && renderer.placed && !media.busy){
+                        renderer.scale=ARPlacementPolicy.userScale(renderer.scale*nextSpan/previousSpan).toFloat()
+                        if(!renderer.faceMode)renderer.yaw=ARPlacementPolicy.wrapYaw(renderer.yaw+(nextAngle-previousAngle)*180/PI).toFloat()
+                        syncTransform()
+                    }
+                    previousSpan=nextSpan;previousAngle=nextAngle
+                }
+                MotionEvent.ACTION_POINTER_UP->{previousSpan=0.0}
+                MotionEvent.ACTION_UP->{if(!multiTouch && (!media.busy||renderer.faceMode)){renderer.tap.set(Pair(e.x,e.y));surface.performClick()};multiTouch=false;previousSpan=0.0}
+                MotionEvent.ACTION_CANCEL->{multiTouch=false;previousSpan=0.0}
+            };true
+        }
         root.addView(surface,FrameLayout.LayoutParams(-1,-1))
         faceOverlay=FaceOverlay(this);root.addView(faceOverlay,FrameLayout.LayoutParams(-1,-1))
         fun button(label:String,action:()->Unit)=Button(this).apply{text=label;isAllCaps=false;minHeight=(48*resources.displayMetrics.density).toInt();setSingleLine(false);setOnClickListener{action()}}
@@ -105,17 +126,22 @@ class ARPlacementActivity : ComponentActivity() {
         targetSwitch=Switch(this).apply{text=tr("人物を狙う（顔をタップ）");setTextColor(Color.WHITE);isEnabled=false;setOnCheckedChangeListener{_,on->renderer.faceMode=on;renderer.touch=false;renderer.targetReady=false;renderer.resetTargetRequested=true}};bottom.addView(targetSwitch)
         val settings=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=android.view.View.GONE};bottom.addView(settings)
         settingsButton.setOnClickListener{settings.visibility=if(settings.visibility==android.view.View.VISIBLE)android.view.View.GONE else android.view.View.VISIBLE}
-        fun slider(label:String,maxValue:Int,start:Int,change:(Int)->Unit){
-            settings.addView(TextView(this).apply{text=label;setTextColor(Color.WHITE)})
-            settings.addView(SeekBar(this).apply{max=maxValue;progress=start;setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){change(p)}
+        val transform=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+        bottom.addView(transform,bottom.indexOfChild(settings))
+        fun slider(container:LinearLayout,label:String,maxValue:Int,start:Int,change:(Int)->Unit):SeekBar{
+            val title=TextView(this).apply{text=label;setTextColor(Color.WHITE)}
+            container.addView(title)
+            return SeekBar(this).apply{max=maxValue;progress=start;setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                override fun onProgressChanged(s:SeekBar?,p:Int,fromUser:Boolean){if(fromUser)change(p)}
                 override fun onStartTrackingTouch(s:SeekBar?){}
                 override fun onStopTrackingTouch(s:SeekBar?){}
-            })})
+            });container.addView(this)}
         }
-        slider(tr("サイズ"),250,50){renderer.scale=.5f+it/100f}
-        slider(tr("向き"),360,180){renderer.yaw=it-180f}
-        slider(tr("感度"),150,((audio.sensitivity-.5f)*100).toInt()){audio.sensitivity=.5f+it/100f;MagicPreferences.saveSensitivity(this,audio.sensitivity)}
+        val sizeBar=slider(transform,tr("サイズ"),490,90){if(!media.busy)renderer.scale=.1f+it/100f}
+        val yawBar=slider(transform,tr("向き"),360,180){if(!media.busy&&!renderer.faceMode)renderer.yaw=it-180f}
+        syncTransform={sizeBar.progress=((renderer.scale-.1f)*100).roundToInt().coerceIn(0,490);yawBar.progress=(renderer.yaw+180).roundToInt().coerceIn(0,360)}
+        transform.addView(button(tr("リセット")){if(!media.busy){renderer.scale=1f;renderer.yaw=0f;syncTransform()}})
+        slider(settings,tr("感度"),150,((audio.sensitivity-.5f)*100).toInt()){audio.sensitivity=.5f+it/100f;MagicPreferences.saveSensitivity(this,audio.sensitivity)}
         val micRow=LinearLayout(this);micStatus=TextView(this).apply{text=tr("息検知 準備中");setTextColor(Color.WHITE)}
         micRow.addView(micStatus,LinearLayout.LayoutParams(0,-2,1f))
         micRow.addView(Switch(this).apply{text=tr("息検知");setTextColor(Color.WHITE);isChecked=micEnabled;setOnCheckedChangeListener{_,on->micEnabled=on;sfx.setMic(on);MagicPreferences.saveMic(this@ARPlacementActivity,on);if(on&&resumed){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),41)}else audio.stop()}})
