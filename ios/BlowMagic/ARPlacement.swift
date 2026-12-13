@@ -195,6 +195,7 @@ private struct WorldScene: UIViewRepresentable {
         var particlePool:[SCNNode]=[]
         var suspended=true
         var lastTick=0.0
+        private var filteredARLight=1.0
         var lastScale=1.0,lastYaw=0.0
         var aimYaw=0.0
         var target=ARTargetLock()
@@ -221,7 +222,7 @@ private struct WorldScene: UIViewRepresentable {
         func stopTimer(){timer?.invalidate();timer=nil}
         func resetTarget(){faceGeneration+=1;target.clear();faces=[];lastFaces = -Double.infinity;simulation.cancelEmission();publishTarget(ready:false)}
         func publishTarget(ready:Bool){let boxes=faces,selected=target.selected;DispatchQueue.main.async{[weak self] in guard let self=self else{return};if self.parent.faceBoxes != boxes {self.parent.faceBoxes=boxes};if self.parent.selectedFace != selected {self.parent.selectedFace=selected};if self.parent.targetReady != ready {self.parent.targetReady=ready}}}
-        func suspend(){guard !suspended || parent.media.recording || parent.placed else{return};suspended=true;parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;fastCameraFrames=0;lastCameraTimestamp=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)
+        func suspend(){guard !suspended || parent.media.recording || parent.placed else{return};suspended=true;parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;filteredARLight=1.0;fastCameraFrames=0;lastCameraTimestamp=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)
             #if DEBUG || BLOWMAGIC_INTERNAL_METRICS
             devMetrics.reset()
             #endif
@@ -350,6 +351,13 @@ private struct WorldScene: UIViewRepresentable {
                     }
                 }
                 #endif
+            }
+            // No.026-C: smooth real scene illumination for the qualified PBR world model.
+            if worldCreature != nil,let view=view {
+                let measured=frame.lightEstimate.map{Double($0.ambientIntensity)/1000.0} ?? 1.0
+                let target=measured.isFinite ? min(1.4,max(0.45,measured)) : 1.0
+                filteredARLight += (target-filteredARLight)*(1-exp(-min(0.1,max(0,dt))*5))
+                view.scene.lightingEnvironment.intensity=CGFloat(1.1*filteredARLight)
             }
             if abs(lastScale-parent.scale)>0.0001 || abs(lastYaw-parent.yaw)>0.0001 {
                 simulation.clear();particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll()
