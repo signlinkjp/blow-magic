@@ -56,6 +56,16 @@
 - 容量: 追加コードは約1,000行、同梱fixtureは 1.4KB→3.2KB。既存アセット・音源・モデルは不変（release APK は No.023-F の 41.7MB から実質増なし）。
 - 問い合わせ先: アプリ内にメールアドレスを埋め込まない方針のまま（ストア側 `t.maks.ts@gmail.com`）。
 
+## No.026-E2 — 天狗プレビューの指摘を受けた修正（Build 8 向け）
+
+トモアキさんから「仕上がりマズイ・認識できない」と指摘のあった `BLOW-MAGIC-No026E-tengu-import-preview.png` を調査した。
+
+- **プレビュー画像側の問題（原因A）**: その画像は検証用の簡易 Python ラスタライザで、パーツごとの固定パレット色（テクスチャを読まない）・画家の算法（Zバッファなし）で描いていた。深度順が崩れて背中側の面が手前に出ており、「後ろ向き・ベタ塗り」に見えていた。
+- **アプリ本体側の実バグ（原因B）**: 天狗の素材は **Material_7 / 9 / 10 / 12 が `doubleSided: true`**（着物・羽扇・袖などの単面シート）。decoder が `doubleSided` を捨てていたため、SceneKit / Filament の既定バックフェイスカリングで **着物と羽扇が丸ごと消え、下のベタ塗りボディだけが見えていた**。さらに NORMAL を三角形の巻き順から再計算していたため、片面サーフェスの法線が内向きになり陰影も不自然だった。
+- **修正**: ①`doubleSided` をパーツに保持し iOS `SCNMaterial.isDoubleSided` / Android canonical GLB の `"doubleSided": true` へ伝搬。②`NORMAL`（float / normalized i8・i16）を読み、スキン行列・ノード行列の回転成分で変換して正規化。無い場合のみ巻き順から算出。③fixture `double-sided-normals.glb` とパリティ検査（normals / doubleSided の一致）を追加。④CI 用 `skinned-character-lab.glb` の目パーツを「カメラに背を向けた巻き順＋doubleSided」に変更し、フラグを落とすと描画から消える回帰テストにした。
+- **再レンダリング**: three.js（ヘッドレス Chromium）で **元GLB** と **アプリのデコーダ出力（canonical GLB）** を同じ照明・カメラで描画し、並べて一致を確認。`downloads/blow-magic-no026e/BLOW-MAGIC-No026E2-raw-vs-import.png`、`…-tengu-import-3q.png`（正面3/4・顔と羽扇・和柄テクスチャ）を参照。
+- なお天狗の Idle 先頭フレームは羽扇を顔の前に構えるポーズのため、真正面では顔が扇で隠れる。これは素材どおり（元GLBも同一）。3/4 では赤い顔・白髪・黒眉が確認できる。
+
 ## 残っていること
 
 - **アニメーションの再生**はしない（先頭フレームのポーズ固定）。再生するには両OSでスキニングをGPU化する別工程が必要。

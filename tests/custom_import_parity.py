@@ -72,8 +72,15 @@ def main() -> None:
             if a.get('vertices') != b.get('vertices') or a.get('triangles') != b.get('triangles'):
                 failures.append(f'{name}: vertex/triangle mismatch swift={a.get("vertices")}/{a.get("triangles")} '
                                 f'kotlin={b.get("vertices")}/{b.get("triangles")}')
+            for field in ('normals', 'doubleSided'):
+                if a.get(field) != b.get(field):
+                    failures.append(f'{name}: {field} mismatch swift={a.get(field)} kotlin={b.get(field)}')
             if rounded(a.get('bounds')) != rounded(b.get('bounds')):
                 failures.append(f'{name}: bounds mismatch swift={a.get("bounds")} kotlin={b.get("bounds")}')
+            if expected is None and manifest.get(name, {}).get('normals') is not None and a.get('normals') != manifest.get(name, {}).get('normals'):
+                failures.append(f'{name}: normals {a.get("normals")} differ from the manifest {manifest.get(name, {}).get("normals")}')
+            if expected is None and manifest.get(name, {}).get('doubleSided') is not None and a.get('doubleSided') != manifest.get(name, {}).get('doubleSided'):
+                failures.append(f'{name}: doubleSided {a.get("doubleSided")} differ from the manifest {manifest.get(name, {}).get("doubleSided")}')
             if expected is None and a.get('bounds') != manifest.get(name, {}).get('bounds'):
                 failures.append(f'{name}: bounds {a.get("bounds")} differ from the manifest {manifest.get(name, {}).get("bounds")}')
         if 'deterministic' in (values.get('swift') or {}):

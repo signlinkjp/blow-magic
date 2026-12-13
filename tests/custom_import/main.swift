@@ -13,6 +13,9 @@ struct Report: Codable {
     let vertices: Int?
     let triangles: Int?
     let bounds: [Float]?
+    /// No.026-E: parts that kept their authored normal / their double-sided flag.
+    let normals: Int?
+    let doubleSided: Int?
 }
 
 func emit(_ report: Report) {
@@ -25,7 +28,7 @@ func emit(_ report: Report) {
 func describe(_ name: String, _ data: Data) {
     let issue = CustomCreaturePreflight.diagnose(data)
     if issue != nil {
-        emit(Report(name: name, issue: issue!.rawValue, vertices: nil, triangles: nil, bounds: nil))
+        emit(Report(name: name, issue: issue!.rawValue, vertices: nil, triangles: nil, bounds: nil, normals: nil, doubleSided: nil))
         return
     }
     do {
@@ -40,13 +43,16 @@ func describe(_ name: String, _ data: Data) {
         }
         let bounds: [Float] = (mesh.positions.isEmpty ? [0, 0, 0, 0, 0, 0] : [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]])
             .map { Float((Double($0) * 1000).rounded() / 1000) }
+        let normals = mesh.parts.filter { $0.normals != nil }.reduce(0) { $0 + $1.vertexCount }
+        let doubleSided = mesh.parts.filter { $0.doubleSided }.count
         emit(Report(name: name, issue: nil, vertices: mesh.positions.count / 3,
-                    triangles: mesh.indices.count / 3, bounds: bounds))
+                    triangles: mesh.indices.count / 3, bounds: bounds,
+                    normals: normals, doubleSided: doubleSided))
     } catch {
         let issue = (error as? CustomStaticMesh.Failure)
         var code = "decodeFailed"
         if case .issue(let reason)? = issue { code = reason.rawValue }
-        emit(Report(name: name, issue: code, vertices: nil, triangles: nil, bounds: nil))
+        emit(Report(name: name, issue: code, vertices: nil, triangles: nil, bounds: nil, normals: nil, doubleSided: nil))
     }
 }
 

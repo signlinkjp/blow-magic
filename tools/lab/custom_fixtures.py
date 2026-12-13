@@ -260,6 +260,19 @@ def build_all() -> dict[str, tuple[bytes, dict]]:
     add("animated-simple.glb", b.glb(root), issue=None, vertices=3, triangles=1,
         bounds=[-1.0, 0.0, 0.0, 0.0, 1.0, 0.0], textured=False, animated=True)
 
+    # 6b. No.026-E: a cloth sheet — authored NORMAL and `doubleSided: true`. Dropping either
+    #     culls the sheet and leaves the body's flat colour showing, which is exactly how the
+    #     first Tengu import looked wrong.
+    b = Builder(); b.images = []
+    pos = b.positions(QUAD_POS); nrm = b.normals([0.0, 0.0, 1.0] * 4)
+    idx = b.indices([0, 1, 2, 1, 3, 2])
+    root = base_root(meshes=[mesh({"POSITION": pos, "NORMAL": nrm}, idx, 0)],
+                     materials=[{"doubleSided": True, "pbrMetallicRoughness": {
+                         "baseColorFactor": [0.1, 0.45, 0.2, 1], "metallicFactor": 0.0,
+                         "roughnessFactor": 0.8}}])
+    add("double-sided-normals.glb", b.glb(root), issue=None, vertices=4, triangles=2,
+        bounds=[0.0, 0.0, 0.0, 1.0, 1.0, 0.0], textured=False, normals=4, doubleSided=1)
+
     # 7. two primitives in one mesh: both are kept, side by side in the merged mesh
     b = Builder(); b.images = []
     pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
@@ -293,7 +306,7 @@ def build_all() -> dict[str, tuple[bytes, dict]]:
     body_idx = b.indices(octa_idx)
     eye = b.positions([0.0,0.15,1.02, 0.3,0.15,0.86, 0.0,0.55,0.86])
     eye_joint = b.joints([0,0,0,0]*3); eye_weight = b.weights([1,0,0,0]*3)
-    eye_idx = b.indices([0,1,2])
+    eye_idx = b.indices([0,2,1])  # wound away from the camera: only a double-sided material shows it
     img = b.image(png(8, 8, color_type=6))
     bind = b.mat4([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1])
     times = b.view(b"".join(struct.pack("<f", t) for t in (0.0, 1.0)))
@@ -314,8 +327,8 @@ def build_all() -> dict[str, tuple[bytes, dict]]:
                      ]}],
                      materials=[{"pbrMetallicRoughness": {"baseColorFactor": [1,1,1,1],
                                                           "baseColorTexture": {"index": 0}}},
-                                {"pbrMetallicRoughness": {"baseColorFactor": [1.0,0.35,0.08,1],
-                                                          "metallicFactor": 0.1, "roughnessFactor": 0.5}}],
+                                {"doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": [1.0,0.35,0.08,1],
+                                                                                "metallicFactor": 0.1, "roughnessFactor": 0.5}}],
                      images=b.images, textures=[{"source": img}],
                      skins=[{"joints": [1], "inverseBindMatrices": bind}],
                      animations=[{"channels": [{"sampler": 0, "target": {"node": 1, "path": "rotation"}}],

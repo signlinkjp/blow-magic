@@ -91,6 +91,23 @@
     "textured": false,
     "animated": true
   },
+  "double-sided-normals.glb": {
+    "bytes": 1000,
+    "issue": null,
+    "vertices": 4,
+    "triangles": 2,
+    "bounds": [
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0
+    ],
+    "textured": false,
+    "normals": 4,
+    "doubleSided": 1
+  },
   "multi-primitive.glb": {
     "bytes": 660,
     "issue": null,
@@ -122,7 +139,7 @@
     "textured": false
   },
   "skinned-character-lab.glb": {
-    "bytes": 3204,
+    "bytes": 3220,
     "issue": null,
     "vertices": 9,
     "triangles": 9,

@@ -26,6 +26,9 @@ internal class CustomMeshPart(
     val roughness: Double,
     val uv: FloatArray?,
     val png: ByteArray?,
+    /** No.026-E: the authored normal (rotated, normalised) and the material's double-sided flag. */
+    val normals: FloatArray? = null,
+    val doubleSided: Boolean = false,
 ) {
     val vertexCount get() = positions.size / 3
     val triangleCount get() = indices.size / 3
@@ -352,6 +355,31 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                         positions[i * 3 + k] = v
                     }
 
+                    // No.026-E: the authored normal, rotated with the vertices; recomputing it
+                    // from winding lit a double-sided robe from the inside.
+                    var sourceNormals: FloatArray? = null
+                    attrs["NORMAL"]?.let { normalAccessor ->
+                        val component = int(dict(accessors[int(normalAccessor)])["componentType"])
+                        if (component == 5126 || component == 5120 || component == 5122) {
+                            val normalSpan = span(normalAccessor, "VEC3", 3, listOf(5126, 5120, 5122), component != 5126)
+                            if (normalSpan.count == positionsSpan.count) {
+                                sourceNormals = FloatArray(normalSpan.count * 3) { index ->
+                                    val i = index / 3; val k = index % 3
+                                    when (component) {
+                                        5126 -> float(normalSpan.start + i * normalSpan.stride + k * 4)
+                                        5120 -> bytes[normalSpan.start + i * normalSpan.stride + k].toFloat() / 127f
+                                        else -> {
+                                            val at = normalSpan.start + i * normalSpan.stride + k * 2
+                                            val raw = ((bytes[at].toInt() and 255) or ((bytes[at + 1].toInt() and 255) shl 8))
+                                            raw.toShort().toFloat() / 32767f
+                                        }
+                                    }.also { if (!it.isFinite()) fail(CustomCreatureIssue.malformed) }
+                                }
+                            }
+                        }
+                    }
+                    val outputNormals = sourceNormals?.let { FloatArray(it.size) }
+
                     val jointIndex = attrs["JOINTS_0"]
                     val weightIndex = attrs["WEIGHTS_0"]
                     if (skinned && jointIndex != null && weightIndex != null) {
@@ -382,7 +410,11 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                             if (weights.any { !it.isFinite() || it < 0 } || !sum.isFinite()) fail(CustomCreatureIssue.malformed)
                             if (sum <= 0.000001f) continue
                             val px = positions[i * 3]; val py = positions[i * 3 + 1]; val pz = positions[i * 3 + 2]
+                            val n0 = sourceNormals?.get(i * 3) ?: 0f
+                            val n1 = sourceNormals?.get(i * 3 + 1) ?: 0f
+                            val n2 = sourceNormals?.get(i * 3 + 2) ?: 0f
                             var x = 0f; var y = 0f; var z = 0f
+                            var nx = 0f; var ny = 0f; var nz = 0f
                             for (k in 0..3) {
                                 if (weights[k] <= 0f) continue
                                 val j = jointIDs[k]
@@ -392,8 +424,12 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                                 x += w * (m[0] * px + m[4] * py + m[8] * pz + m[12])
                                 y += w * (m[1] * px + m[5] * py + m[9] * pz + m[13])
                                 z += w * (m[2] * px + m[6] * py + m[10] * pz + m[14])
+                                nx += w * (m[0] * n0 + m[4] * n1 + m[8] * n2)
+                                ny += w * (m[1] * n0 + m[5] * n1 + m[9] * n2)
+                                nz += w * (m[2] * n0 + m[6] * n1 + m[10] * n2)
                             }
                             positions[i * 3] = x; positions[i * 3 + 1] = y; positions[i * 3 + 2] = z
+                            outputNormals?.let { it[i * 3] = nx; it[i * 3 + 1] = ny; it[i * 3 + 2] = nz }
                         }
                     } else {
                         for (i in 0 until positionsSpan.count) {
@@ -401,6 +437,26 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                             positions[i * 3] = nodeWorld[0] * px + nodeWorld[4] * py + nodeWorld[8] * pz + nodeWorld[12]
                             positions[i * 3 + 1] = nodeWorld[1] * px + nodeWorld[5] * py + nodeWorld[9] * pz + nodeWorld[13]
                             positions[i * 3 + 2] = nodeWorld[2] * px + nodeWorld[6] * py + nodeWorld[10] * pz + nodeWorld[14]
+                            sourceNormals?.let { n ->
+                                val n0 = n[i * 3]; val n1 = n[i * 3 + 1]; val n2 = n[i * 3 + 2]
+                                outputNormals?.let { o ->
+                                    o[i * 3] = nodeWorld[0] * n0 + nodeWorld[4] * n1 + nodeWorld[8] * n2
+                                    o[i * 3 + 1] = nodeWorld[1] * n0 + nodeWorld[5] * n1 + nodeWorld[9] * n2
+                                    o[i * 3 + 2] = nodeWorld[2] * n0 + nodeWorld[6] * n1 + nodeWorld[10] * n2
+                                }
+                            }
+                        }
+                    }
+                    outputNormals?.let { normals ->
+                        var index = 0
+                        while (index < normals.size) {
+                            val length = kotlin.math.sqrt(normals[index] * normals[index] + normals[index + 1] * normals[index + 1] + normals[index + 2] * normals[index + 2])
+                            if (length > 0.000001f && length.isFinite()) {
+                                normals[index] /= length; normals[index + 1] /= length; normals[index + 2] /= length
+                            } else {
+                                normals[index] = 0f; normals[index + 1] = 1f; normals[index + 2] = 0f
+                            }
+                            index += 3
                         }
                     }
                     totalVertices += positionsSpan.count
@@ -434,6 +490,7 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                     var roughness = .58
                     var uv: FloatArray? = null
                     var png: ByteArray? = null
+                    var doubleSided = false
                     val materialValue = prim["material"]
                     if (materialValue != null) {
                         val index = int(materialValue)
@@ -442,6 +499,7 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                         (material["alphaMode"] as? String)?.let {
                             if (it != "OPAQUE" && it != "MASK") fail(CustomCreatureIssue.textureUnsupported)
                         }
+                        doubleSided = material["doubleSided"] as? Boolean ?: false
                         val pbr = material["pbrMetallicRoughness"]?.let { dict(it) }
                         if (pbr != null) {
                             (pbr["baseColorFactor"] as? List<*>)?.let { raw ->
@@ -472,7 +530,8 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                             value.coerceIn(0f, 1f)
                         }
                     }
-                    parts.add(CustomMeshPart(positions, indices, baseColor, metallic, roughness, uv, png))
+                    parts.add(CustomMeshPart(positions, indices, baseColor, metallic, roughness, uv, png,
+                        sourceNormals?.let { outputNormals }, doubleSided))
                 }
             }
             if (parts.isEmpty()) fail(CustomCreatureIssue.malformed)
@@ -497,15 +556,17 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
 
         for ((partIndex, part) in parts.withIndex()) {
             val count = part.vertexCount
-            val normals = FloatArray(part.positions.size)
-            for (i in part.indices.indices step 3) {
+            // No.026-E: keep the authored normal when the file had one; the winding-based build
+            // below is the fallback for meshes without NORMAL.
+            val normals = part.normals?.takeIf { it.size == part.positions.size }?.copyOf() ?: FloatArray(part.positions.size)
+            if (part.normals == null) for (i in part.indices.indices step 3) {
                 val a = part.indices[i] * 3; val b = part.indices[i + 1] * 3; val c = part.indices[i + 2] * 3
                 val ux = part.positions[b] - part.positions[a]; val uy = part.positions[b + 1] - part.positions[a + 1]; val uz = part.positions[b + 2] - part.positions[a + 2]
                 val vx = part.positions[c] - part.positions[a]; val vy = part.positions[c + 1] - part.positions[a + 1]; val vz = part.positions[c + 2] - part.positions[a + 2]
                 val x = uy * vz - uz * vy; val y = uz * vx - ux * vz; val z = ux * vy - uy * vx
                 for (j in intArrayOf(a, b, c)) { normals[j] += x; normals[j + 1] += y; normals[j + 2] += z }
             }
-            for (i in normals.indices step 3) {
+            if (part.normals == null) for (i in normals.indices step 3) {
                 val x = normals[i]; val y = normals[i + 1]; val z = normals[i + 2]
                 val d = kotlin.math.sqrt(x * x + y * y + z * z)
                 if (d > 1e-6f && d.isFinite()) { normals[i] = x / d; normals[i + 1] = y / d; normals[i + 2] = z / d }
@@ -567,7 +628,8 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                 textureJson = ",\"baseColorTexture\":{\"index\":$texture,\"texCoord\":0}"
             }
             val material = materials.size
-            materials.add("{\"pbrMetallicRoughness\":{\"baseColorFactor\":[${part.baseColor.joinToString(",")}],\"metallicFactor\":${part.metallic},\"roughnessFactor\":${part.roughness}$textureJson}}")
+            materials.add("{\"pbrMetallicRoughness\":{\"baseColorFactor\":[${part.baseColor.joinToString(",")}],\"metallicFactor\":${part.metallic},\"roughnessFactor\":${part.roughness}$textureJson}" +
+                (if (part.doubleSided) ",\"doubleSided\":true" else "") + "}")
             val attributes = "{\"POSITION\":$posAcc,\"NORMAL\":$nrmAcc" + (if (uvAcc >= 0) ",\"TEXCOORD_0\":$uvAcc" else "") + "}"
             primitives.add("{\"attributes\":$attributes,\"indices\":$idxAcc,\"material\":$material}")
         }

@@ -8,12 +8,14 @@ package jp.signlink.blowmagic
 import java.io.File
 import kotlin.math.round
 
-private fun out(name: String, issue: String?, vertices: Int?, triangles: Int?, bounds: List<Float>?) {
+private fun out(name: String, issue: String?, vertices: Int?, triangles: Int?, bounds: List<Float>?, normals: Int? = null, doubleSided: Int? = null) {
     val fields = mutableListOf("\"name\":\"$name\"")
     fields += if (issue != null) "\"issue\":\"$issue\"" else "\"issue\":null"
     if (vertices != null) fields += "\"vertices\":$vertices"
     if (triangles != null) fields += "\"triangles\":$triangles"
     if (bounds != null) fields += "\"bounds\":[" + bounds.joinToString(",") { it.toString() } + "]"
+    if (normals != null) fields += "\"normals\":$normals"
+    if (doubleSided != null) fields += "\"doubleSided\":$doubleSided"
     println("RESULT {" + fields.joinToString(",") + "}")
 }
 
@@ -34,7 +36,9 @@ private fun describe(name: String, bytes: ByteArray) {
             }
             val bounds = if (m.positions.isEmpty()) listOf(0f, 0f, 0f, 0f, 0f, 0f)
             else listOf(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]).map { (round(it * 100) / 100).toFloat() }
-            out(name, null, m.positions.size / 3, m.indices.size / 3, bounds)
+            out(name, null, m.positions.size / 3, m.indices.size / 3, bounds,
+                m.parts.filter { it.normals != null }.sumOf { it.vertexCount },
+                m.parts.count { it.doubleSided })
         },
         onFailure = { error ->
             val code = (error as? CustomImportException)?.issue?.code ?: "decodeFailed"

@@ -28,6 +28,12 @@ struct CustomMeshPart {
     let roughness: Double
     let uv: [Float]?
     let png: Data?
+    /// No.026-E fixes: the source normal (already rotated, normalised), and the material's
+    /// `doubleSided` flag. An imported character's robe and feather fan are authored as
+    /// single-surface sheets with `doubleSided: true`; dropping that flag culled the cloth and
+    /// left the flat body colour showing — the "flat coloured, unrecognisable" import.
+    let normals: [Float]?
+    let doubleSided: Bool
     var vertexCount: Int { positions.count / 3 }
     var triangleCount: Int { indices.count / 3 }
 }
@@ -389,6 +395,35 @@ struct CustomStaticMesh {
                     }
                 }
 
+                // No.026-E: the authored normal, rotated with the vertices. Recomputing it from
+                // the winding is only a fallback — a double-sided cloth sheet is authored with
+                // its own facing, and guessing it from triangle order lit the robe from inside.
+                var sourceNormals: [Float]? = nil
+                if let normalAccessor = attrs["NORMAL"] {
+                    let component = try int((try dict(accessors[try int(normalAccessor)]))["componentType"])
+                    if component == 5126 || component == 5120 || component == 5122 {
+                        let normalSpan = try span(normalAccessor, "VEC3", 3, [5126, 5120, 5122], normalized: component != 5126)
+                        if normalSpan.count == positionsSpan.count {
+                            var values = [Float](); values.reserveCapacity(normalSpan.count*3)
+                            for i in 0..<normalSpan.count {
+                                for k in 0..<3 {
+                                    let value: Float
+                                    if component == 5126 { value = float(normalSpan.start+i*normalSpan.stride+k*4) }
+                                    else if component == 5120 { value = Float(Int8(bitPattern: b[normalSpan.start+i*normalSpan.stride+k]))/127 }
+                                    else {
+                                        let at = normalSpan.start+i*normalSpan.stride+k*2
+                                        value = Float(Int16(bitPattern: UInt16(b[at]) | UInt16(b[at+1])<<8))/32767
+                                    }
+                                    guard value.isFinite else { throw fail(.malformed) }
+                                    values.append(value)
+                                }
+                            }
+                            sourceNormals = values
+                        }
+                    }
+                }
+                var outputNormals: [Float]? = sourceNormals.map { source in [Float](repeating: 0, count: source.count) }
+
                 // skin, when the node carries one and the primitive carries joints
                 if skinned, let jointIndex = attrs["JOINTS_0"], let weightIndex = attrs["WEIGHTS_0"] {
                     let weightComponent = try int((try dict(accessors[try int(weightIndex)]))["componentType"])
@@ -419,6 +454,8 @@ struct CustomStaticMesh {
                         guard sum > 0.000001 else { continue }
                         var x: Float = 0, y: Float = 0, z: Float = 0
                         let px = positions[i*3], py = positions[i*3+1], pz = positions[i*3+2]
+                        let n0 = sourceNormals?[i*3] ?? 0, n1 = sourceNormals?[i*3+1] ?? 0, n2 = sourceNormals?[i*3+2] ?? 0
+                        var nx: Float = 0, ny: Float = 0, nz: Float = 0
                         for k in 0..<4 where weights[k] > 0 {
                             let j = jointIDs[k]
                             guard j < matrices.count else { throw fail(.malformed) }
@@ -427,8 +464,12 @@ struct CustomStaticMesh {
                             x += w*(m[0]*px+m[4]*py+m[8]*pz+m[12])
                             y += w*(m[1]*px+m[5]*py+m[9]*pz+m[13])
                             z += w*(m[2]*px+m[6]*py+m[10]*pz+m[14])
+                            nx += w*(m[0]*n0+m[4]*n1+m[8]*n2)
+                            ny += w*(m[1]*n0+m[5]*n1+m[9]*n2)
+                            nz += w*(m[2]*n0+m[6]*n1+m[10]*n2)
                         }
                         positions[i*3] = x; positions[i*3+1] = y; positions[i*3+2] = z
+                        outputNormals?[i*3] = nx; outputNormals?[i*3+1] = ny; outputNormals?[i*3+2] = nz
                     }
                 } else {
                     for i in 0..<positionsSpan.count {
@@ -436,9 +477,26 @@ struct CustomStaticMesh {
                         positions[i*3] = nodeWorld[0]*px+nodeWorld[4]*py+nodeWorld[8]*pz+nodeWorld[12]
                         positions[i*3+1] = nodeWorld[1]*px+nodeWorld[5]*py+nodeWorld[9]*pz+nodeWorld[13]
                         positions[i*3+2] = nodeWorld[2]*px+nodeWorld[6]*py+nodeWorld[10]*pz+nodeWorld[14]
+                        if let n = sourceNormals {
+                            let n0 = n[i*3], n1 = n[i*3+1], n2 = n[i*3+2]
+                            outputNormals?[i*3] = nodeWorld[0]*n0+nodeWorld[4]*n1+nodeWorld[8]*n2
+                            outputNormals?[i*3+1] = nodeWorld[1]*n0+nodeWorld[5]*n1+nodeWorld[9]*n2
+                            outputNormals?[i*3+2] = nodeWorld[2]*n0+nodeWorld[6]*n1+nodeWorld[10]*n2
+                        }
                     }
                 }
                 totalVertices += positionsSpan.count
+                if var normals = outputNormals, sourceNormals != nil {
+                    for i in stride(from: 0, to: normals.count, by: 3) {
+                        let length = (normals[i]*normals[i]+normals[i+1]*normals[i+1]+normals[i+2]*normals[i+2]).squareRoot()
+                        if length > 0.000001 && length.isFinite {
+                            normals[i] /= length; normals[i+1] /= length; normals[i+2] /= length
+                        } else {
+                            normals[i] = 0; normals[i+1] = 1; normals[i+2] = 0
+                        }
+                    }
+                    outputNormals = normals
+                }
 
                 var indices = [UInt32](); indices.reserveCapacity(positionsSpan.count*3)
                 if let indexAccessor = prim["indices"] {
@@ -467,6 +525,7 @@ struct CustomStaticMesh {
                 // ------------------------------------------------------------ material
                 var baseColor = [0.04, 0.62, 0.58, 1.0], metallic = 0.08, roughness = 0.58
                 var uv: [Float]? = nil, png: Data? = nil
+                var doubleSided = false
                 if let materialValue = prim["material"] {
                     let index = try int(materialValue)
                     guard index < materials.count else { throw fail(.malformed) }
@@ -474,6 +533,7 @@ struct CustomStaticMesh {
                     if let alpha = material["alphaMode"] as? String {
                         guard alpha == "OPAQUE" || alpha == "MASK" else { throw fail(.textureUnsupported) }
                     }
+                    doubleSided = (material["doubleSided"] as? Bool) ?? false
                     if let pbrValue = material["pbrMetallicRoughness"] {
                         let pbr = try dict(pbrValue)
                         if let factor = pbr["baseColorFactor"] {
@@ -511,7 +571,9 @@ struct CustomStaticMesh {
                     uv = coords
                 }
                 parts.append(CustomMeshPart(positions: positions, indices: indices, baseColor: baseColor,
-                                            metallic: metallic, roughness: roughness, uv: uv, png: png))
+                                            metallic: metallic, roughness: roughness, uv: uv, png: png,
+                                            normals: sourceNormals == nil ? nil : outputNormals,
+                                            doubleSided: doubleSided))
             }
         }
         guard !parts.isEmpty else { throw fail(.malformed) }

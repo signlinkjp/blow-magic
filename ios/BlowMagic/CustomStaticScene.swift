@@ -40,14 +40,20 @@ enum CustomStaticScene {
     static func makePart(_ part:CustomMeshPart)->SCNNode? {
         let positions=part.positions,indices=part.indices
         let vertices=stride(from:0,to:positions.count,by:3).map { SCNVector3(positions[$0],positions[$0+1],positions[$0+2]) }
-        var normals=Array(repeating:SIMD3<Float>(repeating:0),count:vertices.count)
-        for i in stride(from:0,to:indices.count,by:3) {
-            let a=Int(indices[i]),b=Int(indices[i+1]),c=Int(indices[i+2])
-            func v(_ j:Int)->SIMD3<Float>{SIMD3(vertices[j].x,vertices[j].y,vertices[j].z)}
-            let n=simd_cross(v(b)-v(a),v(c)-v(a))
-            normals[a]+=n;normals[b]+=n;normals[c]+=n
+        let normalVectors:[SCNVector3]
+        if let source=part.normals,source.count==positions.count {
+            // No.026-E: the authored normal, already rotated by the decoder.
+            normalVectors=stride(from:0,to:source.count,by:3).map { SCNVector3(source[$0],source[$0+1],source[$0+2]) }
+        }else{
+            var normals=Array(repeating:SIMD3<Float>(repeating:0),count:vertices.count)
+            for i in stride(from:0,to:indices.count,by:3) {
+                let a=Int(indices[i]),b=Int(indices[i+1]),c=Int(indices[i+2])
+                func v(_ j:Int)->SIMD3<Float>{SIMD3(vertices[j].x,vertices[j].y,vertices[j].z)}
+                let n=simd_cross(v(b)-v(a),v(c)-v(a))
+                normals[a]+=n;normals[b]+=n;normals[c]+=n
+            }
+            normalVectors=normals.map { n -> SCNVector3 in let l=simd_length(n);let u=l>0.000001 ? n/l : SIMD3<Float>(0,1,0);return SCNVector3(u.x,u.y,u.z) }
         }
-        let normalVectors=normals.map { n -> SCNVector3 in let l=simd_length(n);let u=l>0.000001 ? n/l : SIMD3<Float>(0,1,0);return SCNVector3(u.x,u.y,u.z) }
         let indexData=indices.withUnsafeBufferPointer { Data(buffer:$0) }
         var sources=[SCNGeometrySource(vertices:vertices),SCNGeometrySource(normals:normalVectors)]
         var texture:UIImage?=nil
@@ -61,7 +67,7 @@ enum CustomStaticScene {
             sources.append(SCNGeometrySource(textureCoordinates:coords))
         }else if part.uv != nil || part.png != nil {return nil}
         let geometry=SCNGeometry(sources:sources,elements:[SCNGeometryElement(data:indexData,primitiveType:.triangles,primitiveCount:indices.count/3,bytesPerIndex:4)])
-        let material=SCNMaterial();material.lightingModel = .physicallyBased;material.diffuse.contents=UIColor(cgColor: CGColor(colorSpace:CGColorSpace(name:CGColorSpace.linearSRGB)!,components:part.baseColor.map{CGFloat($0)}) ?? UIColor.systemTeal.cgColor);material.roughness.contents=part.roughness;material.metalness.contents=part.metallic
+        let material=SCNMaterial();material.lightingModel = .physicallyBased;material.isDoubleSided=part.doubleSided;material.diffuse.contents=UIColor(cgColor: CGColor(colorSpace:CGColorSpace(name:CGColorSpace.linearSRGB)!,components:part.baseColor.map{CGFloat($0)}) ?? UIColor.systemTeal.cgColor);material.roughness.contents=part.roughness;material.metalness.contents=part.metallic
         if let texture {material.diffuse.contents=texture;material.diffuse.wrapS = .clamp;material.diffuse.wrapT = .clamp;material.diffuse.mipFilter = .linear;material.diffuse.maxAnisotropy=4}
         geometry.materials=[material]
         return SCNNode(geometry:geometry)

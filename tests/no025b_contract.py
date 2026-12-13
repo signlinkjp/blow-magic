@@ -85,6 +85,9 @@ checks = {
     'both decoders solve a skin and sample the first animation frame':
         all(token in mesh_swift for token in ('inverseBindMatrices', 'CUBICSPLINE', 'skinMatrices'))
         and all(token in mesh_kt for token in ('inverseBindMatrices', 'CUBICSPLINE', 'skinMatrices')),
+    'authored normals and doubleSided reach both renderers':
+        'material.isDoubleSided=part.doubleSided' in scene and 'part.normals' in scene
+        and 'doubleSided\\\":true' in mesh_kt and 'sourceNormals' in mesh_swift and 'sourceNormals' in mesh_kt,
     'both renderers keep one part per material / texture':
         'for part in mesh.parts' in scene and 'parts.map{part->if(part.png!=null)' in (
             android / 'CustomStaticRenderer.kt').read_text(),
