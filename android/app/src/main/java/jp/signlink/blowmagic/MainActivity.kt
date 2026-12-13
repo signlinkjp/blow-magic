@@ -571,13 +571,17 @@ private class MagicView(context:android.content.Context):View(context){
                 val grow=if(p.kind==2) (2.0f+f*2.1f)*flame else 1.5f+f*1.5f
                 val gr=p.radius*grow
                 if(p.x<-gr||p.x>width+gr||p.y<-gr||p.y>height+gr)continue
-                paint.alpha=((a*a*(if(p.kind==2) .44f else .30f))*255).toInt().coerceIn(0,255)
+                // No.026-C: per-material glow; skip imperceptible additive work.
+                val glowStrength=when(p.kind){0->.16f;1->.13f;2->.44f;3->.32f;4->.15f;else->.10f}
+                val glowAlpha=a*a*glowStrength
+                if(glowAlpha<.012f)continue
+                paint.alpha=(glowAlpha*255).toInt().coerceIn(0,255)
                 c.drawBitmap(MagicSprites.glow(p.kind),null,RectF(p.x-gr,p.y-gr,p.x+gr,p.y+gr),paint)
             }
             paint.alpha=255
             paint.xfermode=prevXfer
         }
-        for(p in items){val f=p.age/p.ttl; val a=((1-f)*255).toInt().coerceIn(0,255); val x=p.x; val y=p.y; paint.shader=null; paint.style=Paint.Style.FILL; paint.alpha=255
+        for(p in items){val f=p.age/p.ttl; val a=((1-f)*255).toInt().coerceIn(0,255); val x=p.x; val y=p.y; if(a<2)continue; paint.shader=null; paint.style=Paint.Style.FILL; paint.alpha=255
             val cr=if(p.kind==2)p.radius*(1+f*1.6f)*3f*max(1f,flame) else p.radius*5.4f
             if(p.x<-cr||p.x>width+cr||p.y<-cr||p.y>height+cr)continue
             if(advance && !batchRequested && gpuPreviewRequested && c.isHardwareAccelerated && allowHighRate?.invoke()==true && android.os.Build.VERSION.SDK_INT>=33 && !powerManager.isPowerSaveMode && powerManager.currentThermalStatus<android.os.PowerManager.THERMAL_STATUS_MODERATE){
@@ -625,17 +629,18 @@ private class MagicView(context:android.content.Context):View(context){
                         paint.alpha=255
                     }
                 }
-                0->{val r=p.radius*(.9f+f*.9f);val ph=p.age*9+p.seed;for(k in 0..2){val off=k*r*.42f;val path=effectPath;path.rewind();path.moveTo(x-r*2.2f+off,y+r-off*.8f);path.quadTo(x+sin(ph+k)*r*.6f,y-r*1.5f+off,x+r*2.2f+off,y-r+off*.8f);paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.color=Color.argb((a*.18f).toInt(),120,225,255);paint.strokeWidth=r*.42f;c.drawPath(path,paint);paint.color=Color.argb((a*.85f).toInt(),255,255,255);paint.strokeWidth=max(1f,r*.10f);c.drawPath(path,paint);if(k==1){paint.color=Color.argb((a*.30f).toInt(),255,255,255);paint.strokeWidth=max(.8f,r*.055f);paint.pathEffect=DashPathEffect(floatArrayOf(r*.32f,r*.2f),0f);c.drawPath(path,paint);paint.pathEffect=null}};paint.style=Paint.Style.FILL}
+                0->{val r=p.radius*(.9f+f*.9f);val ph=p.age*9+p.seed;val dir=if(p.vx>=0)1f else -1f;for(k in 0..2){val off=k*r*.42f;val path=effectPath;path.rewind();val sx=x-r*2.2f*dir+off*dir;val sy=y+r-off*.8f;val ex=x+r*2.2f*dir+off*dir;val ey=y-r+off*.8f;path.moveTo(sx,sy);path.quadTo(x+sin(ph+k)*r*.6f,y-r*1.5f+off,ex,ey);paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.color=Color.argb((a*.18f).toInt(),120,225,255);paint.strokeWidth=r*.42f;c.drawPath(path,paint);paint.shader=LinearGradient(sx,sy,ex,ey,intArrayOf(Color.TRANSPARENT,Color.argb((a*.88f).toInt(),255,255,255),Color.argb((a*.40f).toInt(),80,220,255),Color.TRANSPARENT),null,Shader.TileMode.CLAMP);paint.strokeWidth=max(.75f,r*.10f);c.drawPath(path,paint);paint.shader=null;if(k==1){paint.color=Color.argb((a*.30f).toInt(),255,255,255);paint.strokeWidth=max(.8f,r*.055f);paint.pathEffect=DashPathEffect(floatArrayOf(r*.32f,r*.2f),0f);c.drawPath(path,paint);paint.pathEffect=null}};paint.style=Paint.Style.FILL}
                 4->{val r=p.radius*(.7f+f*.7f);paint.shader=RadialGradient(x-r*.2f,y-r*.35f,r*1.4f,intArrayOf(Color.argb(a,255,255,255),Color.argb((a*.8f).toInt(),30,210,255),Color.argb((a*.25f).toInt(),0,80,255)),null,Shader.TileMode.CLAMP);trianglePath.rewind();trianglePath.moveTo(x,y-r);trianglePath.quadTo(x-r*1.15f,y+r*.7f,x,y+r);trianglePath.quadTo(x+r*1.15f,y+r*.7f,x,y-r);trianglePath.close();c.drawPath(trianglePath,paint);paint.shader=null;trianglePath.rewind();trianglePath.moveTo(x-r*.16f,y-r*.54f);trianglePath.quadTo(x-r*.49f,y-r*.1f,x-r*.36f,y+r*.15f);paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.strokeWidth=max(.6f,r*.075f);paint.color=Color.argb((a*.78f).toInt(),255,255,255);c.drawPath(trianglePath,paint);paint.style=Paint.Style.FILL}
-                5->{val r=p.radius*(.7f+f*.7f);c.save();c.translate(x,y);c.rotate(p.spin+f*286);val w=r*(.30f+.24f*abs(cos(p.age*5+p.seed)));trianglePath.rewind();trianglePath.moveTo(0f,r);trianglePath.quadTo(-w*1.8f,-r*.8f,0f,-r*.78f);trianglePath.quadTo(w*1.8f,-r*.8f,0f,r);trianglePath.close();paint.shader=LinearGradient(0f,-r,0f,r,intArrayOf(Color.argb(a,255,255,255),Color.argb(a,255,110,180),Color.argb((a*.72f).toInt(),255,0,60)),null,Shader.TileMode.CLAMP);c.drawPath(trianglePath,paint);paint.shader=null;trianglePath.rewind();trianglePath.moveTo(0f,r*.78f);trianglePath.quadTo(w*.18f,0f,0f,-r*.55f);paint.style=Paint.Style.STROKE;paint.strokeWidth=max(.5f,r*.045f);paint.color=Color.argb((a*.35f).toInt(),255,255,255);c.drawPath(trianglePath,paint);paint.style=Paint.Style.FILL;c.restore()}
+                5->{val r=p.radius*(.7f+f*.7f);c.save();c.translate(x,y);c.rotate(p.spin+f*286);val w=r*(.20f+.34f*abs(cos(p.age*5+p.seed)));trianglePath.rewind();trianglePath.moveTo(0f,r);trianglePath.quadTo(-w*1.8f,-r*.8f,0f,-r*.78f);trianglePath.quadTo(w*1.8f,-r*.8f,0f,r);trianglePath.close();paint.shader=LinearGradient(-w,-r,w,r,intArrayOf(Color.argb(a,255,235,242),Color.argb(a,255,110,180),Color.argb((a*.67f).toInt(),255,0,60)),null,Shader.TileMode.CLAMP);c.drawPath(trianglePath,paint);paint.shader=null;trianglePath.rewind();trianglePath.moveTo(0f,r*.78f);trianglePath.quadTo(w*.18f,0f,0f,-r*.55f);paint.style=Paint.Style.STROKE;paint.strokeWidth=max(.5f,r*.045f);paint.color=Color.argb((a*.35f).toInt(),255,255,255);c.drawPath(trianglePath,paint);paint.style=Paint.Style.FILL;c.restore()}
                 3->{ // Ice: six crystal rays, not wind
                     val r=p.radius*(.7f+f*.7f)
                     val path=effectPath;path.rewind()
                     for(i in 0 until 6){val angle=i*Math.PI/3.0+p.spin*Math.PI/180.0;val dx=cos(angle).toFloat();val dy=sin(angle).toFloat();path.moveTo(x,y);path.lineTo(x+dx*r,y+dy*r);for(side in -1..1 step 2){val b=angle+Math.PI+side*Math.PI/4;val jx=x+dx*r*.67f;val jy=y+dy*r*.67f;path.moveTo(jx,jy);path.lineTo(jx+cos(b).toFloat()*r*.32f,jy+sin(b).toFloat()*r*.32f)}}
                     paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND
                     paint.color=Color.argb((a*.22f).toInt(),80,220,255);paint.strokeWidth=5*d;c.drawPath(path,paint)
-                    paint.color=Color.argb(a,80,220,255);paint.strokeWidth=3*d;c.drawPath(path,paint)
-                    paint.color=Color.argb(a,255,255,255);paint.strokeWidth=d;c.drawPath(path,paint);paint.style=Paint.Style.FILL
+                    paint.color=Color.argb(a,80,220,255);paint.strokeWidth=max(d,r*.14f);c.drawPath(path,paint)
+                    paint.color=Color.argb(a,255,255,255);paint.strokeWidth=max(.5f*d,r*.045f);c.drawPath(path,paint);paint.style=Paint.Style.FILL
+                    val glint=.45f+.55f*abs(sin(p.age*6+p.seed));paint.color=Color.argb((a*glint).toInt(),255,255,255);c.drawCircle(x,y,r*.12f,paint)
                 }
                 else->Unit
             }
