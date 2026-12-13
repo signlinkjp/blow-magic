@@ -331,10 +331,12 @@ class CreatureStageView(context: Context) : TextureView(context) {
     }
 
     private fun addLights() {
+        // No.026-D: a brighter key and rim with the same environment (below) give the PBR scale and
+        // membrane materials more contrast; a warm bounce from below fills the belly and jaw.
         val key = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(1.0f, 0.955f, 0.90f)
-            .intensity(96_000f)
+            .intensity(108_000f)
             .direction(-0.38f, -0.82f, -0.42f)
             .castShadows(false)
             .build(engine, key)
@@ -343,12 +345,21 @@ class CreatureStageView(context: Context) : TextureView(context) {
         val rim = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(0.55f, 0.70f, 1.0f)
-            .intensity(34_000f)
+            .intensity(40_000f)
             .direction(0.55f, -0.25f, 0.75f)
             .castShadows(false)
             .build(engine, rim)
         scene.addEntities(intArrayOf(rim))
         stageLightEntities.add(rim)
+        val bounce = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(0.92f, 0.74f, 0.58f)
+            .intensity(14_000f)
+            .direction(0.15f, 0.92f, 0.30f)
+            .castShadows(false)
+            .build(engine, bounce)
+        scene.addEntities(intArrayOf(bounce))
+        stageLightEntities.add(bounce)
         magicLightEntity = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.POINT)
             .color(1f, .43f, .09f).intensity(0f).falloff(1.8f)
@@ -367,7 +378,7 @@ class CreatureStageView(context: Context) : TextureView(context) {
         }
         indirectLight = IndirectLight.Builder()
             .irradiance(3, sh)
-            .intensity(22_000f)
+            .intensity(24_000f)
             .build(engine)
         scene.indirectLight = indirectLight
     }

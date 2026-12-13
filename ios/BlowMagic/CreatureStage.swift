@@ -493,12 +493,15 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
 
     private func addLighting() {
         scene.lightingEnvironment.contents = CreatureStageLighting.environmentImage()
-        scene.lightingEnvironment.intensity = 1.35
+        // No.026-D: a slightly stronger environment plus a brighter key/rim separates the PBR
+        // scales and membranes from the background; the ambient is lowered so the same change
+        // does not wash the model out.
+        scene.lightingEnvironment.intensity = 1.45
         let key = SCNNode()
         let keyLight = SCNLight()
         keyLight.type = .directional
         keyLight.color = UIColor(red: 1.0, green: 0.955, blue: 0.90, alpha: 1)
-        keyLight.intensity = 1750
+        keyLight.intensity = 1950
         keyLight.castsShadow = false
         key.light = keyLight
         key.eulerAngles = SCNVector3(-0.75, -0.55, 0)
@@ -507,7 +510,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let rimLight = SCNLight()
         rimLight.type = .directional
         rimLight.color = UIColor(red: 0.55, green: 0.70, blue: 1.0, alpha: 1)
-        rimLight.intensity = 700
+        rimLight.intensity = 820
         rimNode.light = rimLight
         rimNode.eulerAngles = SCNVector3(-0.25, 2.4, 0)
         scene.rootNode.addChildNode(rimNode)
@@ -518,7 +521,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let bounceLight = SCNLight()
         bounceLight.type = .directional
         bounceLight.color = UIColor(red: 0.92, green: 0.74, blue: 0.58, alpha: 1)
-        bounceLight.intensity = 260
+        bounceLight.intensity = 320
         bounceLight.castsShadow = false
         bounce.light = bounceLight
         bounce.eulerAngles = SCNVector3(0.85, 0.15, 0)
@@ -528,7 +531,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let ambientLight = SCNLight()
         ambientLight.type = .ambient
         ambientLight.color = UIColor(red: 0.35, green: 0.42, blue: 0.55, alpha: 1)
-        ambientLight.intensity = 190
+        ambientLight.intensity = 175
         ambient.light = ambientLight
         scene.rootNode.addChildNode(ambient)
         let lamp = SCNLight(); lamp.type = .omni; lamp.intensity = 0
@@ -539,7 +542,9 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
 
     /// A soft contact shadow so the creature sits on the real floor without a visible plane.
     private func addContactShadow() {
-        let plane = SCNPlane(width: 1.5, height: 1.5)
+        // No.026-D: a wider, shallower ellipse with a two-lobe gradient grounds the feet; the old
+        // square 1.5 m plane read as a round dot under the body.
+        let plane = SCNPlane(width: 1.85, height: 1.35)
         let material = SCNMaterial()
         material.lightingModel = .constant
         material.diffuse.contents = CreatureStageLighting.shadowImage()
@@ -551,7 +556,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let node = SCNNode(geometry: plane)
         node.name = "contactShadow"
         node.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
-        node.position = SCNVector3(0, 0.003, 0)
+        node.position = SCNVector3(0, 0.002, 0)
         node.renderingOrder = -1
         creatureRoot.addChildNode(node)
     }
@@ -562,11 +567,11 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         camera.fieldOfView = CGFloat(cam.fovDegrees)
         camera.projectionDirection = .vertical
         camera.wantsHDR = true
-        camera.bloomIntensity = 0.42
-        camera.bloomThreshold = 0.80
+        camera.bloomIntensity = 0.38
+        camera.bloomThreshold = 0.82
         camera.bloomBlurRadius = 10
         camera.wantsExposureAdaptation = false
-        camera.screenSpaceAmbientOcclusionIntensity = 0.6
+        camera.screenSpaceAmbientOcclusionIntensity = 0.72
         camera.zNear = cam.near
         camera.zFar = cam.far
         cameraNode.camera = camera
@@ -738,14 +743,19 @@ enum CreatureStageLighting {
     }
 
     static func shadowImage() -> UIImage {
+        // No.026-D: two lobes in one texture — a dense core under the feet and a wide, faint veil.
         let size = CGSize(width: 128, height: 128)
         return UIGraphicsImageRenderer(size: size).image { context in
-            let colors = [UIColor(white: 0, alpha: 0.42).cgColor, UIColor(white: 0, alpha: 0).cgColor]
-            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1])!
-            context.cgContext.drawRadialGradient(gradient,
-                                                startCenter: CGPoint(x: size.width / 2, y: size.height / 2), startRadius: 0,
-                                                endCenter: CGPoint(x: size.width / 2, y: size.height / 2), endRadius: size.width / 2,
-                                                options: [])
+            let cg = context.cgContext
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let veil = [UIColor(white: 0, alpha: 0.26).cgColor, UIColor(white: 0, alpha: 0).cgColor]
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: veil as CFArray, locations: [0, 1]) {
+                cg.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: size.width / 2, options: [])
+            }
+            let core = [UIColor(white: 0, alpha: 0.40).cgColor, UIColor(white: 0, alpha: 0).cgColor]
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: core as CFArray, locations: [0.15, 1]) {
+                cg.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: size.width * 0.32, options: [])
+            }
         }
     }
 }
