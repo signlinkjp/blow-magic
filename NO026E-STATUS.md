@@ -65,6 +65,16 @@
 - **修正**: ①`doubleSided` をパーツに保持し iOS `SCNMaterial.isDoubleSided` / Android canonical GLB の `"doubleSided": true` へ伝搬。②`NORMAL`（float / normalized i8・i16）を読み、スキン行列・ノード行列の回転成分で変換して正規化。無い場合のみ巻き順から算出。③fixture `double-sided-normals.glb` とパリティ検査（normals / doubleSided の一致）を追加。④CI 用 `skinned-character-lab.glb` の目パーツを「カメラに背を向けた巻き順＋doubleSided」に変更し、フラグを落とすと描画から消える回帰テストにした。
 - **再レンダリング**: three.js（ヘッドレス Chromium）で **元GLB** と **アプリのデコーダ出力（canonical GLB）** を同じ照明・カメラで描画し、並べて一致を確認。`downloads/blow-magic-no026e/BLOW-MAGIC-No026E2-raw-vs-import.png`、`…-tengu-import-3q.png`（正面3/4・顔と羽扇・和柄テクスチャ）を参照。
 - なお天狗の Idle 先頭フレームは羽扇を顔の前に構えるポーズのため、真正面では顔が扇で隠れる。これは素材どおり（元GLBも同一）。3/4 では赤い顔・白髪・黒眉が確認できる。
+- 追加で iOS の `baseColorFactor` を線形→表示色（sRGB）へ変換（`CustomStaticScene.displayColor`）。従来は線形値をそのまま `UIColor` に入れており、暗くベタ寄りに見える一因だった。
+
+### No.026-E2 の実描画 CI
+
+| Run | 結果 | 内容 |
+|---|---|---|
+| 49061013696 | 両OS success | 修正初回。Android のスクショは SurfaceView が合成されず白背景（既知のエミュレータ問題）だったが、**アプリ自身が描いた stage-probe** に持ち込みモデルが写り、カメラに背を向けた巻き順の目パーツも描画＝`doubleSided` が効いていることを確認。iOS は `CUSTOM_IMPORT ok bytes=3220 … scene=1`、stage 118/118。 |
+| 49062873984 | 両OS success | iOS色変換後の最終確認。同じく `scene=1`、stage 118/118、Android の stage-probe に持ち込みモデル（`opaque=17% colours=313 frames=40`）。 |
+
+`downloads/blow-magic-no026e/BLOW-MAGIC-No026E2-android-import-stage-probe.png` が、Filament が実際に描いた持ち込みモデル（アプリ内ビットマップ）。
 
 ## 残っていること
 
