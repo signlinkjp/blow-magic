@@ -275,8 +275,10 @@ object CreatureStageCore {
 
     /** One simulation step. Deterministic for a given input sequence. */
     fun step(previous: State, input: Input, spec: CreatureLabRig.CreatureSpec): State {
-        val dt = input.dt.coerceIn(0f, 0.1f)
-        val raw = input.rawPower.coerceIn(0f, 1f)
+        // No.026-C: protect the bone solver from invalid sensor or frame timing values.
+        val dt = if(input.dt.isFinite()) input.dt.coerceIn(0f, 0.1f) else 0f
+        val raw = if(input.rawPower.isFinite()) input.rawPower.coerceIn(0f, 1f) else 0f
+        val seconds = if(input.seconds.isFinite()) input.seconds else 0f
         val power = smoothPower(previous.power, raw, dt)
 
         // A cast ends when the breath falls away; the creature then breathes back out.
@@ -284,15 +286,15 @@ object CreatureStageCore {
         if (raw > 0.08f) settle = 1f
         else if (settle > 0f) settle = (settle - dt / SETTLE_SECONDS).coerceIn(0f, 1f)
 
-        val jaw = CreatureLabRig.jawDegrees(spec, power, input.seconds)
+        val jaw = CreatureLabRig.jawDegrees(spec, power, seconds)
 
-        val aim = if (input.targeting) {
+        val aim = if (input.targeting && input.targetX.isFinite() && input.targetY.isFinite() && input.anchorX.isFinite() && input.anchorY.isFinite() && input.width.isFinite() && input.height.isFinite()) {
             aimDegrees(input.targetX, input.targetY, input.anchorX, input.anchorY, input.width, input.height)
         } else {
             // Idle life: a slow gaze drift keeps the creature from looking frozen.
             Aim(
-                yaw = sin((2.0 * PI * input.seconds / 7.3).toFloat()) * IDLE_GAZE_YAW,
-                pitch = sin((2.0 * PI * input.seconds / 9.1).toFloat() + 0.8f) * IDLE_GAZE_PITCH
+                yaw = sin((2.0 * PI * seconds / 7.3).toFloat()) * IDLE_GAZE_YAW,
+                pitch = sin((2.0 * PI * seconds / 9.1).toFloat() + 0.8f) * IDLE_GAZE_PITCH
             )
         }
         // Turning is damped so a moving face does not snap the neck around.
@@ -300,7 +302,7 @@ object CreatureStageCore {
         val headYaw = previous.headYaw + (aim.yaw - previous.headYaw) * follow
         val headPitch = previous.headPitch + (aim.pitch - previous.headPitch) * follow
 
-        val blinkCue = blinkCue(input.seconds, power)
+        val blinkCue = blinkCue(seconds, power)
         return State(
             power = power,
             settle = settle,
@@ -312,7 +314,7 @@ object CreatureStageCore {
             blink = blinkCue.amount,
             blinkDip = blinkCue.amount * 2.4f,
             wingKick = blinkCue.amount * 1.7f + power * 2.2f,
-            tailKick = blinkCue.amount * 1.1f + sin((2.0 * PI * input.seconds / 6.8).toFloat()) * 1.6f,
+            tailKick = blinkCue.amount * 1.1f + sin((2.0 * PI * seconds / 6.8).toFloat()) * 1.6f,
             eyesClosed = blinkCue.amount
         )
     }
