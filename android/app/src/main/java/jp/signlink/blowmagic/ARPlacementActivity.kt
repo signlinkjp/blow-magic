@@ -275,6 +275,8 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
     private val simulation=WorldMagicCore()
     private var bounds=WorldMagicCore.Bounds(1)
     private var lastTick=0L
+    private var filteredARLight=1f
+    private var lastLightTick=0L
     private var lastScale=1f;private var lastYaw=0f
     val tap=AtomicReference<Pair<Float,Float>?>(null)
     private var anchor:Anchor?=null
@@ -475,7 +477,7 @@ void main(){
         vertices=if(existing!=null&&existing.capacity()>=needed){existing.clear();existing.put(a,0,needed);existing.position(0);existing}else buffer(a)
         count=faces.size*3;modelKind=model
     }
-    private fun clearSimulation(){captureReady=false;soundPower=0f;simulation.clear();lastTick=0;placed=false;touch=false;fastCameraFrames=0}
+    private fun clearSimulation(){captureReady=false;soundPower=0f;simulation.clear();lastTick=0;filteredARLight=1f;lastLightTick=0L;placed=false;touch=false;fastCameraFrames=0}
     private fun drawParticles(mvp:FloatArray,projection:FloatArray,size:Float){
         if(simulation.particles.isEmpty()||particleProgram==0)return
         val b=particleBuffer;b.clear()
@@ -583,8 +585,13 @@ void main(){
             if(meshProgram==0){drawParticles(mvp,p,size);captureReady=frame.timestamp>0;return}
             GL.glEnable(GL.GL_DEPTH_TEST);GL.glDisable(GL.GL_CULL_FACE);GL.glUseProgram(meshProgram)
             GL.glUniformMatrix4fv(GL.glGetUniformLocation(meshProgram,"mvp"),1,false,mvp,0)
-            val light=if(frame.lightEstimate.state==LightEstimate.State.VALID)frame.lightEstimate.pixelIntensity.coerceIn(.45f,1.4f) else 1f
-            GL.glUniform1f(GL.glGetUniformLocation(meshProgram,"light"),light)
+            // No.026-C: prevent noisy ambient estimates from flickering the creature.
+            val measured=if(frame.lightEstimate.state==LightEstimate.State.VALID)frame.lightEstimate.pixelIntensity else 1f
+            val lightTarget=if(measured.isFinite())measured.coerceIn(.45f,1.4f) else 1f
+            val lightDt=if(lastLightTick==0L)1f/30f else ((now-lastLightTick)/1000f).coerceIn(0f,.1f)
+            lastLightTick=now
+            filteredARLight+=(lightTarget-filteredARLight)*(1f-kotlin.math.exp(-lightDt*5f))
+            GL.glUniform1f(GL.glGetUniformLocation(meshProgram,"light"),filteredARLight)
             val pos=GL.glGetAttribLocation(meshProgram,"p");val col=GL.glGetAttribLocation(meshProgram,"c")
             b.position(0);GL.glEnableVertexAttribArray(pos);GL.glVertexAttribPointer(pos,3,GL.GL_FLOAT,false,24,b)
             b.position(3);GL.glEnableVertexAttribArray(col);GL.glVertexAttribPointer(col,3,GL.GL_FLOAT,false,24,b)
