@@ -151,6 +151,33 @@ checks.update({
         'var shine=Path()' in live and 'trianglePath.moveTo(x-r*.16f,y-r*.54f)' in main,
 })
 
+# No.026-C: keep the existing rendering and audio contracts aligned across platforms.
+ar_s = (root / 'ios/BlowMagic/ARPlacement.swift').read_text()
+ar_k = (root / 'android/app/src/main/java/jp/signlink/blowmagic/ARPlacementActivity.kt').read_text()
+audio_s = (root / 'ios/BlowMagic/MagicAudio.swift').read_text()
+audio_k = (root / 'android/app/src/main/java/jp/signlink/blowmagic/MagicAudio.kt').read_text()
+checks.update({
+    'six effect glow strengths match':
+        all(v in live for v in ('glowStrength=0.16','glowStrength=0.13','glowStrength=0.44','glowStrength=0.32','glowStrength=0.15','glowStrength=0.10'))
+        and '0->.16f;1->.13f;2->.44f;3->.32f;4->.15f;else->.10f' in main,
+    'nearly invisible glow is skipped':
+        'glowAlpha >= 0.012' in live and 'glowAlpha<.012f' in main,
+    'wind respects direction on both platforms':
+        'let dir:CGFloat = p.vx >= 0 ? 1 : -1' in live and 'val dir=if(p.vx>=0)1f else -1f' in main,
+    'ice highlight and petal variation are aligned':
+        '0.45+0.55*abs(sin(p.age*6+p.seed))' in live and '.45f+.55f*abs(sin(p.age*6+p.seed))' in main
+        and '0.20+0.34*abs(cos(p.age*5+p.seed))' in live and '.20f+.34f*abs(cos(p.age*5+p.seed))' in main,
+    'bone solver sanitizes raw power, timing and target coordinates':
+        all(x in core_s for x in ('input.dt.isFinite','input.rawPower.isFinite','input.seconds.isFinite','input.targetX,input.targetY'))
+        and all(x in core_k for x in ('input.dt.isFinite()','input.rawPower.isFinite()','input.seconds.isFinite()','input.targetX.isFinite()')),
+    'AR environmental light is filtered and reset':
+        'filteredARLight +=' in ar_s and 'lastTick=0;filteredARLight=1.0' in ar_s
+        and 'filteredARLight+=' in ar_k and 'lastTick=0;filteredARLight=1f' in ar_k,
+    'layered audio reserves peak headroom':
+        'layered ? 0.50 : 1' in audio_s and 'power*0.25,loop:true' in audio_s and 'strength:0.25,cast:true' in audio_s
+        and 'if(layered).50f else 1f' in audio_k and 'power*.25f,loop=true' in audio_k and '.25f,cast=true' in audio_k,
+})
+
 for name, ok in checks.items():
     print(('PASS ' if ok else 'FAIL ') + name)
 assert all(checks.values()), [n for n, v in checks.items() if not v]
