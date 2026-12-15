@@ -5,12 +5,14 @@ import Vision
 import ImageIO
 import CoreImage
 import Photos
+import Combine
 
 struct MouthSample { let point: CGPoint; let imageSize: CGSize; let time: TimeInterval }
 
 final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     let media = MagicMedia()
+    private var mediaObservation: AnyCancellable?
     let sfx=MagicAudio()
     private let frameLock = NSLock()
     private var latestFrame: CVPixelBuffer?
@@ -71,6 +73,11 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
 
     override init() {
         super.init()
+        // SwiftUI observes Capture, not its nested MagicMedia. Forward media state so idle
+        // capture schedules, recording controls and navigation guards refresh immediately.
+        mediaObservation = media.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
         let center = NotificationCenter.default
         // No.025: a capture session that is interrupted (a call, Siri, Control Centre, an audio
         // route change), that fails with a runtime error, or whose media services are reset keeps
