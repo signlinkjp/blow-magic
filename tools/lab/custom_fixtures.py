@@ -344,6 +344,21 @@ def build_all() -> dict[str, tuple[bytes, dict]]:
     root = base_root(meshes=[mesh({"POSITION": pos}, idx)])
     add("reject-too-many-vertices.glb", b.glb(root), issue="modelTooComplex")
 
+    # No.027-A: a valid strided accessor ending exactly at its bufferView boundary.
+    # A four-byte prefix and four-byte padding between vertices must not be rejected.
+    b = Builder(); b.images = []
+    payload = bytes(4) + b"".join(
+        struct.pack("<3f", *TRI_POS[i:i+3]) + (bytes(4) if i < 6 else b"")
+        for i in range(0, 9, 3))
+    view = b.view(payload, 34962, stride=16)
+    b.accessors.append({"bufferView": view, "byteOffset": 4, "componentType": 5126,
+                        "count": 3, "type": "VEC3",
+                        "min": [0, 0, 0], "max": [1, 1, 0]})
+    idx = b.indices([0, 1, 2])
+    root = base_root(meshes=[mesh({"POSITION": 0}, idx)])
+    add("static-strided-view-boundary.glb", b.glb(root), issue=None, vertices=3, triangles=1,
+        bounds=[0.0, 0.0, 0.0, 1.0, 1.0, 0.0], textured=False)
+
     # No.027: invalid accessor references must return a reason, never trap the app.
     for field in ("POSITION", "NORMAL", "indices"):
         b = Builder(); b.images = []
