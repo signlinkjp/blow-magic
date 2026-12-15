@@ -110,12 +110,17 @@ struct CustomStaticMesh {
         let views = try array(root["bufferViews"])
         let accessors = try array(root["accessors"])
 
+        // Validate untrusted accessor references before subscripting (Swift traps on a bad index).
+        func checkedAccessor(_ index: Any?) throws -> [String: Any] {
+            let i = try int(index)
+            guard accessors.indices.contains(i) else { throw fail(.malformed) }
+            return try dict(accessors[i])
+        }
+
         struct Span { let start: Int; let count: Int; let stride: Int; let component: Int }
         func span(_ index: Any?, _ type: String, _ components: Int, _ componentsAllowed: [Int],
                   normalized: Bool = false) throws -> Span {
-            let i = try int(index)
-            guard i < accessors.count else { throw fail(.malformed) }
-            let accessor = try dict(accessors[i])
+            let accessor = try checkedAccessor(index)
             let component = try int(accessor["componentType"])
             guard componentsAllowed.contains(component) else { throw fail(.malformed) }
             guard accessor["type"] as? String == type else { throw fail(.malformed) }
@@ -136,9 +141,9 @@ struct CustomStaticMesh {
             let stride = try optInt(view, "byteStride", element)
             guard stride >= element, stride%componentSize == 0 else { throw fail(.malformed) }
             let offset = try optInt(accessor, "byteOffset", 0)
-            guard offset%componentSize == 0, offset+element <= viewLength else { throw fail(.malformed) }
+            guard offset%componentSize == 0, offset+element <= viewLength,
+                  count-1 <= (viewLength-offset-element)/stride else { throw fail(.malformed) }
             let start = binStart+viewOffset+offset
-            guard start+(count-1)*stride+element <= binEnd else { throw fail(.malformed) }
             return Span(start: start, count: count, stride: stride, component: component)
         }
         func float(_ offset: Int) -> Float { Float(bitPattern: UInt32(u32(offset))) }
@@ -374,10 +379,10 @@ struct CustomStaticMesh {
                 if attrs["JOINTS_1"] != nil || attrs["WEIGHTS_1"] != nil { throw fail(.modelTooComplex) }
                 // The accessor count is checked before the bytes are read, so a file that merely
                 // claims a huge mesh gets the size reason instead of a container error.
-                let declaredVertices = try int((try dict(accessors[try int(attrs["POSITION"])]))["count"])
+                let declaredVertices = try int((try checkedAccessor(attrs["POSITION"]))["count"])
                 guard declaredVertices <= CustomCreaturePreflight.maxVertices else { throw fail(.modelTooComplex) }
                 if let indexAccessor = prim["indices"] {
-                    let declaredIndices = try int((try dict(accessors[try int(indexAccessor)]))["count"])
+                    let declaredIndices = try int((try checkedAccessor(indexAccessor))["count"])
                     guard declaredIndices <= CustomCreaturePreflight.maxIndices else { throw fail(.modelTooComplex) }
                 }
 
@@ -400,7 +405,7 @@ struct CustomStaticMesh {
                 // its own facing, and guessing it from triangle order lit the robe from inside.
                 var sourceNormals: [Float]? = nil
                 if let normalAccessor = attrs["NORMAL"] {
-                    let component = try int((try dict(accessors[try int(normalAccessor)]))["componentType"])
+                    let component = try int((try checkedAccessor(normalAccessor))["componentType"])
                     if component == 5126 || component == 5120 || component == 5122 {
                         let normalSpan = try span(normalAccessor, "VEC3", 3, [5126, 5120, 5122], normalized: component != 5126)
                         if normalSpan.count == positionsSpan.count {
@@ -426,7 +431,7 @@ struct CustomStaticMesh {
 
                 // skin, when the node carries one and the primitive carries joints
                 if skinned, let jointIndex = attrs["JOINTS_0"], let weightIndex = attrs["WEIGHTS_0"] {
-                    let weightComponent = try int((try dict(accessors[try int(weightIndex)]))["componentType"])
+                    let weightComponent = try int((try checkedAccessor(weightIndex))["componentType"])
                     let jointsSpan = try span(jointIndex, "VEC4", 4, [5121, 5123])
                     let weightsSpan = try span(weightIndex, "VEC4", 4, [5126, 5121, 5123],
                                                normalized: weightComponent != 5126)
