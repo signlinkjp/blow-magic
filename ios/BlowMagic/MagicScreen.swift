@@ -320,7 +320,7 @@ struct MediaControls: View {
 }
 
 struct MagicParticles: View {
-    let capture:Capture
+    @ObservedObject var capture:Capture
     @ObservedObject var stage:CreatureStageHandle
     let effect: Magic; let power: Float; let origin: CGPoint; let mouth: MouthSample?; let front:Bool; let creature:Int; let touch:Bool
     var labFixture:Bool = false
