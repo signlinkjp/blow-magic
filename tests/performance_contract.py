@@ -17,7 +17,11 @@ checks={
     'iOS timer stopped on pause and clear': 'c.stopTimer();c.suspend()' in a and 'func clear(){\n            placementGeneration+=1\n            stopTimer()' in a,
 'iOS particle shared geometry': 'particleShapes[p.effect]=sphere' in a,
 'iOS audio bounded': 'DispatchSemaphore(value:1)' in c and 'audioSlot.wait(timeout:.now())' in c and 'defer{self.audioSlot.signal()}' in c,
-'iOS writer backpressure before rendering': 'input?.isReadyForMoreMediaData ?? true' in c,
+# No.027-A4 turned the optional check into a required readiness guard that also takes the
+    # pixel-buffer pool, and admits one frame at a time on the encode queue: a slow writer drops
+    # the frame instead of queueing another image (see tests/no025_contract.py).
+    'iOS writer backpressure before rendering': 'guard input.isReadyForMoreMediaData, let pool=adapter.pixelBufferPool else{return}' in c
+        and 'guard frameSlot.wait(timeout:.now()) == .success else{return}' in c,
 'Android explicit AR frame pacing': 'RENDERMODE_WHEN_DIRTY' in ar and 'surface.requestRender();handler.postDelayed(this,renderer.frameIntervalMs)' in ar,
 'Android render callback canceled': ar.count('handler.removeCallbacks(renderTick)')>=3,
 'Android particle buffer reusable': 'particleBuffer=buffer(FloatArray(96*15))' in ar and 'val b=particleBuffer;b.clear()' in ar,
