@@ -341,5 +341,22 @@ lab_probe || say "render lab probe skipped"
 adbs shell am force-stop "$PACKAGE" || true
 # The launcher was never disabled, so nothing has to be restored.
 
+# No.027-A4: isolated workflow explicitly requests a real app camera/encoder save probe.
+if [ "${MEDIA_SMOKE:-0}" = 1 ]; then
+  adbs logcat -c || true
+  launch --ez fromHome true --es stage trex --ez mediaSmoke true || exit 1
+  for _ in $(seq 1 40); do
+    sleep 3
+    adbs logcat -d -s MediaSmoke:I > "$OUT/media-smoke-log.txt" || true
+    grep -qE 'PASS camera photo and video|FAIL ' "$OUT/media-smoke-log.txt" && break
+  done
+  grep -q 'PASS camera photo and video' "$OUT/media-smoke-log.txt" || exit 1
+  jpg=$(adbs shell 'ls -t /sdcard/Pictures/BlowMagic/*.jpg' | head -1 | tr -d '\r')
+  mp4=$(adbs shell 'ls -t /sdcard/Movies/BlowMagic/*.mp4' | head -1 | tr -d '\r')
+  [ -n "$jpg" ] && [ -n "$mp4" ] || exit 1
+  adbs pull "$jpg" "$OUT/media-smoke.jpg" || exit 1
+  adbs pull "$mp4" "$OUT/media-smoke.mp4" || exit 1
+  test -s "$OUT/media-smoke.jpg" && test -s "$OUT/media-smoke.mp4" || exit 1
+fi
 ls -l "$OUT" || true
 exit 0
