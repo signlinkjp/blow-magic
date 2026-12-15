@@ -1,4 +1,4 @@
-name: No.027-A2 isolated regression and real render
+name: No.027-A4 isolated regression, real render and media verification
 
 # Branch-only validation. No signing, deployment, secrets, or main trigger.
 on:
@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: no027a2-render-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   regression:
@@ -25,8 +25,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install Kotlin
-        run: brew install kotlin
+      - name: Install Kotlin and contract dependencies
+        run: |
+          brew install kotlin
+          python -m pip install numpy==2.3.5 pillow==11.0.0
       - name: Shared importer regression
         run: bash tests/run-no025b.sh
       - name: Core and AR regression
@@ -116,7 +118,7 @@ jobs:
           # The whole capture lives in tools/lab/android-render.sh: this action runs every
           # line of `script:` in its own /bin/sh, so variables and functions written
           # inline do not survive to the next line (No.022-F died at mkdir for that).
-          script: bash tools/lab/android-render.sh
+          script: MEDIA_SMOKE=1 bash tools/lab/android-render.sh
 
       - name: Record the emulator outcome
         if: always()
@@ -137,6 +139,10 @@ jobs:
         if: always()
         run: |
           test '${{ steps.emulator.outcome }}' = success
+          test -s "$RUNNER_TEMP/render-artifacts/android/media-smoke.jpg"
+          test -s "$RUNNER_TEMP/render-artifacts/android/media-smoke.mp4"
+          python -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.verify()' "$RUNNER_TEMP/render-artifacts/android/media-smoke.jpg"
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of json "$RUNNER_TEMP/render-artifacts/android/media-smoke.mp4"
           file "$RUNNER_TEMP/render-artifacts/android/"*.png "$RUNNER_TEMP/render-artifacts/android/"*.mp4 || true
           # A file that exists is not a render: the image must not be one flat colour.
           python3 tools/lab/verify_captures.py --dir "$RUNNER_TEMP/render-artifacts/android" \
@@ -268,6 +274,18 @@ jobs:
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/04-stage-custom.png" || exit 1
           xcrun simctl terminate "$UDID" "$BUNDLE"
 
+          # Synthetic input smoke: the app must encode, publish to Photos and expose a share URL.
+          xcrun simctl privacy "$UDID" grant photos-add "$BUNDLE" || xcrun simctl privacy "$UDID" grant photos "$BUNDLE" || exit 1
+          rm -f "$DATA/Documents/media-smoke.jpg" "$DATA/Documents/media-smoke.mp4" "$DATA/Documents/media-smoke-pass.txt"
+          launch -stage trex -mediaSmoke || exit 1
+          for attempt in $(seq 1 30); do
+            test -s "$DATA/Documents/media-smoke-pass.txt" && break
+            sleep 2
+          done
+          if ! test -s "$DATA/Documents/media-smoke-pass.txt"; then save_log 3m; exit 1; fi
+          cp "$DATA/Documents/media-smoke.jpg" "$DATA/Documents/media-smoke.mp4" "$DATA/Documents/media-smoke-pass.txt" "$RUNNER_TEMP/shots/" || exit 1
+          xcrun simctl terminate "$UDID" "$BUNDLE"
+
           # Whatever happened, one last picture of the screen tells a dialog from a stuck app.
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/99-final-screen.png"
 
@@ -307,6 +325,9 @@ jobs:
         if: always()
         run: |
           test '${{ steps.ios_sim.outcome }}' = success
+          test -s "$RUNNER_TEMP/shots/media-smoke-pass.txt"
+          test -s "$RUNNER_TEMP/shots/media-smoke.mp4"
+          python -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]).convert("RGB"); w,h=im.size; r,g,b=im.getpixel((w//8,h//8)); assert r>200 and g<60 and b<60; r,g,b=im.getpixel((w//2,h//2)); assert r<60 and g>200 and b>200' "$RUNNER_TEMP/shots/media-smoke.jpg"
           file "$RUNNER_TEMP/shots/"*.png "$RUNNER_TEMP/shots/"*.mp4 || true
           # A file that exists is not a render: the image must not be one flat colour.
           python3 tools/lab/verify_captures.py --dir "$RUNNER_TEMP/shots" \
