@@ -356,6 +356,14 @@ def build_all() -> dict[str, tuple[bytes, dict]]:
         root = base_root(meshes=[mesh(attrs, idx)])
         add(f"reject-invalid-{field.lower()}-accessor.glb", b.glb(root), issue="malformed")
 
+    b = Builder(); b.images = []
+    pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
+    joints = b.joints([0, 0, 0, 0] * 3)
+    root = base_root(nodes=[{"mesh": 0, "skin": 0}, {}],
+                     meshes=[mesh({"POSITION": pos, "JOINTS_0": joints, "WEIGHTS_0": 999}, idx)],
+                     skins=[{"joints": [1]}])
+    add("reject-invalid-weights-accessor.glb", b.glb(root), issue="malformed")
+
     # The next view contains enough bytes to mask an accessor overrun if only BIN is checked.
     b = Builder(); b.images = []
     pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
