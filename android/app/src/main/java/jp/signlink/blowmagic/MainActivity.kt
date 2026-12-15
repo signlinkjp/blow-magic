@@ -296,7 +296,14 @@ class MainActivity : ComponentActivity() {
                 quickMediaStatus.text=message
             }
         }
-        photoButton.setOnClickListener {media.photo(preview.width,preview.height)};videoButton.setOnClickListener {if(media.recording)media.stop() else if(preview.previewStreamState.value==PreviewView.StreamState.STREAMING)media.start(preview.width,preview.height) else mediaStatus.text=tr("カメラ映像を取得できません")}
+        fun captureUnavailable() {
+            val message=tr("カメラ映像を取得できません")
+            mediaStatus.text=message
+            if(::quickMediaStatus.isInitialized)quickMediaStatus.text=message
+        }
+        fun cameraReadyForCapture()=preview.previewStreamState.value==PreviewView.StreamState.STREAMING && preview.width>0 && preview.height>0
+        photoButton.setOnClickListener {if(cameraReadyForCapture())media.photo(preview.width,preview.height) else captureUnavailable()}
+        videoButton.setOnClickListener {if(media.recording)media.stop() else if(cameraReadyForCapture())media.start(preview.width,preview.height) else captureUnavailable()}
         bottom.addView(text(tr("画面タッチで手動指定・顔追跡は再ON可能"),12f)); val controls=ScrollView(this).apply{isFillViewport=false;addView(bottom,FrameLayout.LayoutParams(-1,-2))};root.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));root.addOnLayoutChangeListener{_,_,topY,_,bottomY,_,_,_,_->val cap=((bottomY-topY)*.60).toInt();val h=if(bottom.measuredHeight>cap&&cap>0)cap else -2;if(controls.layoutParams.height!=h){controls.layoutParams=controls.layoutParams.apply{height=h}}}
         // Three display modes. Keep the restore button outside the panels.
         val quick=panel().apply { visibility=View.GONE }
@@ -308,7 +315,7 @@ class MainActivity : ComponentActivity() {
         } }
         quick.addView(quickCast)
         val quickRow=LinearLayout(this)
-        quickPhotoButton=button(tr("📷 写真")).apply {setOnClickListener {if(isEnabled && preview.previewStreamState.value==PreviewView.StreamState.STREAMING)photoButton.performClick()}}
+        quickPhotoButton=button(tr("📷 写真")).apply {setOnClickListener {if(isEnabled)photoButton.performClick()}}
         quickVideoButton=button(videoButton.text.toString()).apply {isEnabled=videoButton.isEnabled;setOnClickListener {if(isEnabled)videoButton.performClick()}}
         quickRow.addView(quickPhotoButton,LinearLayout.LayoutParams(0,-2,1f))
         quickRow.addView(quickVideoButton,LinearLayout.LayoutParams(0,-2,1f))
