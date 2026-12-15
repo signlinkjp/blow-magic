@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var quickPhotoButton: Button
     private lateinit var quickVideoButton: Button
     private lateinit var quickMediaStatus: TextView
+    private lateinit var quickShareButton: Button
     private lateinit var meter: ProgressBar
     private lateinit var media: MagicMedia
     private lateinit var sfx:MagicAudio
@@ -294,6 +295,7 @@ class MainActivity : ComponentActivity() {
                 quickVideoButton.isEnabled=videoButton.isEnabled
                 quickVideoButton.text=videoButton.text
                 quickMediaStatus.text=message
+                if(::quickShareButton.isInitialized)quickShareButton.isEnabled=shareButton.isEnabled
             }
         }
         fun captureUnavailable() {
@@ -321,6 +323,8 @@ class MainActivity : ComponentActivity() {
         quickRow.addView(quickVideoButton,LinearLayout.LayoutParams(0,-2,1f))
         quick.addView(quickRow)
         quickMediaStatus=text(mediaStatus.text.toString(),12f);quick.addView(quickMediaStatus)
+        quickShareButton=button(tr("共有")).apply {isEnabled=shareButton.isEnabled;setOnClickListener {if(isEnabled)media.shareLast()}}
+        quick.addView(quickShareButton)
         root.addView(quick,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
         var displayMode=0
         val modeButton=button("−").apply {
