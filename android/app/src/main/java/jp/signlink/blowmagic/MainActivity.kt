@@ -354,6 +354,44 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("stage")?.let { want-> if(stageAssetsAvailable()){ totalStage=if(want=="trex")2 else 1; stageIntent=totalStage; modelToggle.isChecked=true; modelChoice.visibility=View.VISIBLE; if(modelChoice.adapter.count>totalStage-1)modelChoice.setSelection(totalStage-1,false); setStageCreature(totalStage); if(intent.getBooleanExtra("stagecast",false)){ touch=true; refreshPower() } ; if(intent.getStringExtra("stageprobe")!=null) scheduleProbes() } }
         val missing=(if(micEnabled&&!intent.getBooleanExtra("fromHome",false))listOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO)else listOf(Manifest.permission.CAMERA)).filterNot(::allowed)
         if(missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
+        // Debug verification only: exercise the actual shipping button handlers and camera
+        // compositor on the emulator. No alternate encoder or publication path.
+        if(MagicEditionAccess.debug(this) && intent.getBooleanExtra("mediaSmoke",false)){
+            val h=android.os.Handler(android.os.Looper.getMainLooper())
+            var phase=0;var ticks=0
+            val probe=object:Runnable{
+                override fun run(){
+                    if(isFinishing || isDestroyed)return
+                    if(++ticks>160){android.util.Log.e("MediaSmoke","FAIL timeout phase=$phase");return}
+                    when(phase){
+                        0 -> if(cameraReadyForCapture() && photoButton.isEnabled){
+                            photoButton.performClick()
+                            if(!media.busy && !media.canShare()){android.util.Log.e("MediaSmoke","FAIL photo request");return}
+                            phase=1
+                        }
+                        1 -> if(!media.busy){
+                            if(!media.canShare() || mediaStatus.text.toString()!=tr("端末に保存しました")){android.util.Log.e("MediaSmoke","FAIL photo save");return}
+                            if(!videoButton.isEnabled){android.util.Log.e("MediaSmoke","FAIL video disabled");return}
+                            videoButton.performClick()
+                            if(!media.recording){android.util.Log.e("MediaSmoke","FAIL video start");return}
+                            phase=2;ticks=0
+                        }
+                        2 -> if(ticks>=16){
+                            if(!media.recording){android.util.Log.e("MediaSmoke","FAIL recording stopped early");return}
+                            videoButton.performClick();phase=3;ticks=0
+                        }
+                        3 -> if(!media.busy){
+                            if(media.canShare() && mediaStatus.text.toString()==tr("端末に保存しました"))
+                                android.util.Log.i("MediaSmoke","PASS camera photo and video published; share available")
+                            else android.util.Log.e("MediaSmoke","FAIL video save")
+                            return
+                        }
+                    }
+                    h.postDelayed(this,250)
+                }
+            }
+            h.postDelayed(probe,250)
+        }
     }
     override fun onStart(){ super.onStart(); micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this);micSwitch.isChecked=micEnabled;sensitivitySlider.progress=((sensitivity-.5f)*100).roundToInt();visible=true;sfx.start(micEnabled); media.resume(); particles.resume(); stage?.resume(); startCamera(); startMic(); refreshPower() }
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus&&::particles.isInitialized){touch=false;micPower=0f;refreshPower();sfx.cancelCast()}}
