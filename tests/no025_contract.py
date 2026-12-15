@@ -140,10 +140,12 @@ checks = {
         'private let encodeQueue=DispatchQueue(label:"magic.encode"' in capture
         and capture.count('encodeQueue.async') >= 3,
     'stop queues the finish behind the pending frames':
-        'encodeQueue.async { [weak self] in\n            guard let self=self else{return}\n            guard self.count>0' in capture,
+        'encodeQueue.async { [weak self] in\n            guard let self=self else{return}\n            guard !self.encodeFailed else{return}\n            guard self.count>0' in capture,
     'the writer is only touched on the encode queue':
-        'private func accept(_ image:UIImage,size:CGSize,now:TimeInterval,photo shot:Bool)' in capture
-        and 'DispatchQueue.main.async { self.recording=false; self.busy=false; self.photo=false; self.status=message }' in capture,
+        'private func accept(_ image:UIImage,size:CGSize,now:TimeInterval,recordingStart:TimeInterval,photo shot:Bool)' in capture
+        and 'DispatchQueue.main.async { [weak self] in\n            guard let self=self else{return}\n            self.recording=false; self.busy=false; self.photo=false; self.status=message' in capture
+        and capture.count('guard frameSlot.wait(timeout:.now()) == .success else{return}') == 2
+        and capture.count('defer {slot.signal()}') == 2,
 
     # 4. audio returns after an interruption
     'a finished audio interruption releases the mute':
