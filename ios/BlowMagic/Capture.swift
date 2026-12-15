@@ -530,3 +530,69 @@ final class MagicMedia: ObservableObject {
         }
     }
 }
+
+
+// No.027-A4: debug-only backend smoke test with generated camera/overlay images.
+// This verifies native encoding, Photos publication, and the share-file URL; it is not
+// a substitute for physical camera/AR/SceneKit capture or a share-sheet interaction.
+extension Capture {
+    func runMediaSmokeIfRequested() {
+        #if DEBUG
+        guard CommandLine.arguments.contains("-mediaSmoke") else{return}
+        Task { @MainActor in
+            let media=MagicMedia()
+            let size=CGSize(width:320,height:480)
+            let format=UIGraphicsImageRendererFormat()
+            format.scale=1;format.opaque=true
+            let camera=UIGraphicsImageRenderer(size:size,format:format).image { _ in
+                UIColor.red.setFill();UIRectFill(CGRect(origin:.zero,size:size))
+            }
+            let overlayFormat=UIGraphicsImageRendererFormat()
+            overlayFormat.scale=1;overlayFormat.opaque=false
+            let overlay=UIGraphicsImageRenderer(size:size,format:overlayFormat).image { _ in
+                UIColor.cyan.setFill();UIRectFill(CGRect(x:80,y:120,width:160,height:240))
+            }
+            let folder=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            func waitForSave() async -> Bool {
+                for _ in 0..<200 {
+                    if !media.busy {return true}
+                    try? await Task.sleep(nanoseconds:100_000_000)
+                }
+                return false
+            }
+            func copy(_ source:URL,to name:String) throws {
+                let dest=folder.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath:dest.path) {try FileManager.default.removeItem(at:dest)}
+                try FileManager.default.copyItem(at:source,to:dest)
+            }
+            do {
+                media.requestPhoto()
+                media.ingest(camera:camera,overlay:overlay,viewSize:size,now:ProcessInfo.processInfo.systemUptime)
+                guard await waitForSave(),let photo=media.lastShareURL,photo.pathExtension=="jpg" else {
+                    NSLog("MEDIA_SMOKE FAIL photo %@",media.status);return
+                }
+                try copy(photo,to:"media-smoke.jpg")
+                media.start()
+                guard media.recording else{NSLog("MEDIA_SMOKE FAIL recording unavailable");return}
+                for _ in 0..<24 {
+                    media.ingest(camera:camera,overlay:overlay,viewSize:size,now:ProcessInfo.processInfo.systemUptime)
+                    try? await Task.sleep(nanoseconds:100_000_000)
+                }
+                media.stop()
+                guard await waitForSave(),let video=media.lastShareURL,video.pathExtension=="mp4",video != photo else {
+                    NSLog("MEDIA_SMOKE FAIL video %@",media.status);return
+                }
+                let asset=AVURLAsset(url:video)
+                let duration=try await asset.load(.duration)
+                let tracks=try await asset.loadTracks(withMediaType:.video)
+                guard duration.seconds.isFinite,duration.seconds>0,!tracks.isEmpty else {
+                    NSLog("MEDIA_SMOKE FAIL invalid video");return
+                }
+                try copy(video,to:"media-smoke.mp4")
+                try Data("PASS synthetic media backend".utf8).write(to:folder.appendingPathComponent("media-smoke-pass.txt"),options:.atomic)
+                NSLog("MEDIA_SMOKE PASS photo and video published; duration=%f",duration.seconds)
+            } catch {NSLog("MEDIA_SMOKE FAIL %@",String(describing:error))}
+        }
+        #endif
+    }
+}
