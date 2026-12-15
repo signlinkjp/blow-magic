@@ -344,6 +344,57 @@ def build_all() -> dict[str, tuple[bytes, dict]]:
     root = base_root(meshes=[mesh({"POSITION": pos}, idx)])
     add("reject-too-many-vertices.glb", b.glb(root), issue="modelTooComplex")
 
+    # No.027-A: a valid strided accessor ending exactly at its bufferView boundary.
+    # A four-byte prefix and four-byte padding between vertices must not be rejected.
+    b = Builder(); b.images = []
+    payload = bytes(4) + b"".join(
+        struct.pack("<3f", *TRI_POS[i:i+3]) + (bytes(4) if i < 6 else b"")
+        for i in range(0, 9, 3))
+    view = b.view(payload, 34962, stride=16)
+    b.accessors.append({"bufferView": view, "byteOffset": 4, "componentType": 5126,
+                        "count": 3, "type": "VEC3",
+                        "min": [0, 0, 0], "max": [1, 1, 0]})
+    idx = b.indices([0, 1, 2])
+    root = base_root(meshes=[mesh({"POSITION": 0}, idx)])
+    add("static-strided-view-boundary.glb", b.glb(root), issue=None, vertices=3, triangles=1,
+        bounds=[0.0, 0.0, 0.0, 1.0, 1.0, 0.0], textured=False)
+
+    # No.027: invalid accessor references must return a reason, never trap the app.
+    for field in ("POSITION", "NORMAL", "indices"):
+        b = Builder(); b.images = []
+        pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
+        attrs = {"POSITION": pos}
+        if field == "indices":
+            idx = 999
+        else:
+            attrs[field] = 999
+        root = base_root(meshes=[mesh(attrs, idx)])
+        add(f"reject-invalid-{field.lower()}-accessor.glb", b.glb(root), issue="malformed")
+
+    b = Builder(); b.images = []
+    pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
+    joints = b.joints([0, 0, 0, 0] * 3)
+    root = base_root(nodes=[{"mesh": 0, "skin": 0}, {}],
+                     meshes=[mesh({"POSITION": pos, "JOINTS_0": joints, "WEIGHTS_0": 999}, idx)],
+                     skins=[{"joints": [1]}])
+    add("reject-invalid-weights-accessor.glb", b.glb(root), issue="malformed")
+
+    # The next view contains enough bytes to mask an accessor overrun if only BIN is checked.
+    b = Builder(); b.images = []
+    pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
+    b.view(bytes(64))
+    b.views[b.accessors[pos]["bufferView"]]["byteLength"] = 12
+    root = base_root(meshes=[mesh({"POSITION": pos}, idx)])
+    add("reject-accessor-cross-view.glb", b.glb(root), issue="malformed")
+
+    # A large declared stride/count must be rejected without a 32-bit multiplication overflow.
+    b = Builder(); b.images = []
+    pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])
+    b.views[b.accessors[pos]["bufferView"]]["byteStride"] = 16777216
+    b.accessors[pos]["count"] = 257
+    root = base_root(meshes=[mesh({"POSITION": pos}, idx)])
+    add("reject-accessor-stride-overflow.glb", b.glb(root), issue="malformed")
+
     # 9. Draco compression: the bytes are not readable by a plain glTF reader
     b = Builder(); b.images = []
     pos = b.positions(TRI_POS); idx = b.indices([0, 1, 2])

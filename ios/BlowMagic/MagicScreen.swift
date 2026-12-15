@@ -194,6 +194,7 @@ struct MagicScreen: View {
             // size control next to the cast button (it used to hide every control).
             if let labEffect {effect=labEffect;displayMode=1}
             runImportSmokeTest()
+            capture.runMediaSmokeIfRequested()
             if let path=CustomCreatureLab.path {importLabFile(path)}
             if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() }
         }
@@ -314,13 +315,13 @@ struct MediaControls: View {
             if let url=media.lastShareURL {
                 ShareLink(item:url) { Label(tr("共有"),systemImage:"square.and.arrow.up").frame(maxWidth:.infinity,minHeight:44) }.disabled(media.busy)
             }
-            Text(media.status).font(.caption)
+            Text(!cameraReady && !media.busy ? tr("カメラ映像を取得できません") : media.status).font(.caption)
         }
     }
 }
 
 struct MagicParticles: View {
-    let capture:Capture
+    @ObservedObject var capture:Capture
     @ObservedObject var stage:CreatureStageHandle
     let effect: Magic; let power: Float; let origin: CGPoint; let mouth: MouthSample?; let front:Bool; let creature:Int; let touch:Bool
     var labFixture:Bool = false

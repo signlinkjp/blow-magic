@@ -5,12 +5,14 @@ import Vision
 import ImageIO
 import CoreImage
 import Photos
+import Combine
 
 struct MouthSample { let point: CGPoint; let imageSize: CGSize; let time: TimeInterval }
 
 final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     let media = MagicMedia()
+    private var mediaObservation: AnyCancellable?
     let sfx=MagicAudio()
     private let frameLock = NSLock()
     private var latestFrame: CVPixelBuffer?
@@ -71,6 +73,11 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
 
     override init() {
         super.init()
+        // SwiftUI observes Capture, not its nested MagicMedia. Forward media state so idle
+        // capture schedules, recording controls and navigation guards refresh immediately.
+        mediaObservation = media.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
         let center = NotificationCenter.default
         // No.025: a capture session that is interrupted (a call, Siri, Control Centre, an audio
         // route change), that fails with a runtime error, or whose media services are reset keeps
@@ -390,7 +397,9 @@ final class MagicMedia: ObservableObject {
     private var started: TimeInterval=0
     private var last: TimeInterval=0
     private var count=0
-    private var dimensions=CGSize.zero
+    private var dimensions=CGSize.zero // main queue: fixed for the current recording
+    private var encodeFailed=false // encode queue only
+    private let frameSlot=DispatchSemaphore(value:1)
     private let ci=CIContext()
     // No.025: composing a full-size frame, rendering it through Core Image and appending it to
     // the asset writer costs 40-90 ms. On the main thread at 15 fps that backlog is what made the
@@ -399,18 +408,23 @@ final class MagicMedia: ObservableObject {
     // pending instead of racing them.
     private let encodeQueue=DispatchQueue(label:"magic.encode",qos:.userInitiated)
     func requestPhoto() { guard !busy else{return}; photo=true;onSound?("ui_shutter"); photoToken+=1; let token=photoToken; busy=true; status=tr("写真を準備中"); DispatchQueue.main.asyncAfter(deadline:.now()+2) { if self.photo && self.photoToken==token {self.photo=false; self.busy=false; self.status=tr("カメラ映像を取得できません")} } }
-    func start() { guard !busy,MagicEditionAccess.video else{return}; recording=true; onSound?("rec_start");busy=true; started=ProcessInfo.processInfo.systemUptime; last=0; status=tr("● 録画中（最大15秒・無音）"); encodeQueue.async { self.count=0 }; DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} } }
-    func wantsFrame(_ now:TimeInterval)->Bool { photo || (recording && now-last>=1.0/15.0 && (input?.isReadyForMoreMediaData ?? true)) }
+    func start() { guard !busy,MagicEditionAccess.video else{return}; recording=true; onSound?("rec_start");busy=true; started=ProcessInfo.processInfo.systemUptime; last=0; dimensions = .zero; status=tr("● 録画中（最大15秒・無音）"); encodeQueue.async { self.count=0; self.encodeFailed=false }; DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} } }
+    func wantsFrame(_ now:TimeInterval)->Bool { photo || (recording && now-last>=1.0/15.0) }
     func ingest(camera:UIImage, overlay:UIImage, viewSize:CGSize, now:TimeInterval) {
         guard wantsFrame(now),viewSize.width>0,viewSize.height>0 else{return}
         let size:CGSize
-        if recording && writer != nil {size=dimensions} else {
+        if recording && dimensions != .zero {size=dimensions} else {
             guard let (w,h)=MediaMath.dimensions(width:Double(viewSize.width),height:Double(viewSize.height),video:!photo) else{return}
             size=CGSize(width:w,height:h)
         }
+        // Admit one frame at a time; never accumulate large images on the encode queue.
+        guard frameSlot.wait(timeout:.now()) == .success else{return}
         let shot=photo
-        if shot {photo=false} else {last=now}
+        let recordingStart=started
+        if shot {photo=false} else {last=now; dimensions=size}
+        let slot=frameSlot
         encodeQueue.async { [weak self] in
+            defer {slot.signal()}
             guard let self=self else{return}
             let format=UIGraphicsImageRendererFormat(); format.scale=1; format.opaque=true
             let image=UIGraphicsImageRenderer(size:size,format:format).image { _ in
@@ -421,45 +435,50 @@ final class MagicMedia: ObservableObject {
                 camera.draw(in:CGRect(x:(viewSize.width-w)/2*sx,y:(viewSize.height-h)/2*sy,width:w*sx,height:h*sy))
                 overlay.draw(in:CGRect(origin:.zero,size:size))
             }
-            self.accept(image,size:size,now:now,photo:shot)
+            self.accept(image,size:size,now:now,recordingStart:recordingStart,photo:shot)
         }
     }
     // AR renders camera + virtual objects in one view. No interface or microphone track.
     func ingestComposite(_ image:UIImage,viewSize:CGSize,now:TimeInterval) {
         guard wantsFrame(now),viewSize.width>0,viewSize.height>0,image.size.width>0,image.size.height>0 else{return}
         let size:CGSize
-        if recording && writer != nil {size=dimensions} else {
+        if recording && dimensions != .zero {size=dimensions} else {
             guard let (w,h)=MediaMath.dimensions(width:Double(viewSize.width),height:Double(viewSize.height),video:!photo) else{return}
             size=CGSize(width:w,height:h)
         }
+        // Admit one frame at a time; never accumulate large images on the encode queue.
+        guard frameSlot.wait(timeout:.now()) == .success else{return}
         let shot=photo
-        if shot {photo=false} else {last=now}
+        let recordingStart=started
+        if shot {photo=false} else {last=now; dimensions=size}
+        let slot=frameSlot
         encodeQueue.async { [weak self] in
+            defer {slot.signal()}
             guard let self=self else{return}
             let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
             let scaled=UIGraphicsImageRenderer(size:size,format:format).image{_ in
                 UIColor.black.setFill();UIRectFill(CGRect(origin:.zero,size:size));image.draw(in:CGRect(origin:.zero,size:size))
             }
-            self.accept(scaled,size:size,now:now,photo:shot)
+            self.accept(scaled,size:size,now:now,recordingStart:recordingStart,photo:shot)
         }
     }
     /// encode queue only.
-    private func accept(_ image:UIImage,size:CGSize,now:TimeInterval,photo shot:Bool) {
+    private func accept(_ image:UIImage,size:CGSize,now:TimeInterval,recordingStart:TimeInterval,photo shot:Bool) {
         if shot {savePhoto(image); return}
-        guard recording else{return}
+        // Frames admitted before stop must finish before the queued writer finalization.
+        guard !encodeFailed else{return}
         do {
             if writer == nil {try setup(size)}
             guard let writer,let input,let adapter,writer.status == .writing else {throw NSError(domain:"MagicMedia",code:1)}
             guard input.isReadyForMoreMediaData, let pool=adapter.pixelBufferPool else{return}
             var buffer:CVPixelBuffer?; guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&buffer)==kCVReturnSuccess,let buffer,let cg=image.cgImage else{return}
             ci.render(CIImage(cgImage:cg),to:buffer)
-            let pts=CMTime(seconds:max(0,now-started),preferredTimescale:60000)
+            let pts=CMTime(seconds:max(0,now-recordingStart),preferredTimescale:60000)
             guard adapter.append(buffer,withPresentationTime:pts) else {throw NSError(domain:"MagicMedia",code:2)}
             count+=1
         } catch {fail(tr("録画に失敗しました"))}
     }
     private func setup(_ size:CGSize) throws {
-        dimensions=size
         let file=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mp4"); url=file
         let w=try AVAssetWriter(outputURL:file,fileType:.mp4)
         let i=AVAssetWriterInput(mediaType:.video,outputSettings:[AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:Int(size.width),AVVideoHeightKey:Int(size.height)])
@@ -475,6 +494,7 @@ final class MagicMedia: ObservableObject {
         status=tr("動画を保存中")
         encodeQueue.async { [weak self] in
             guard let self=self else{return}
+            guard !self.encodeFailed else{return}
             guard self.count>0,let writer=self.writer,let input=self.input,let url=self.url else {
                 self.fail(tr("録画できる映像がありません")); return
             }
@@ -482,13 +502,15 @@ final class MagicMedia: ObservableObject {
             writer.finishWriting { DispatchQueue.main.async { if writer.status == .completed {self.saveVideo(url)} else {try? FileManager.default.removeItem(at:url); self.busy=false;self.status=tr("動画生成に失敗しました")} } }
         }
     }
-    /// Callable from any queue: the writer belongs to the encode queue.
+    /// Encode queue only: finish cleanup before unlocking UI for a new recording.
     private func fail(_ message:String){
-        encodeQueue.async { [weak self] in
+        guard !encodeFailed else{return}
+        encodeFailed=true
+        writer?.cancelWriting(); writer=nil; input=nil; adapter=nil
+        if let url {try? FileManager.default.removeItem(at:url)}; url=nil
+        DispatchQueue.main.async { [weak self] in
             guard let self=self else{return}
-            self.writer?.cancelWriting(); self.writer=nil; self.input=nil; self.adapter=nil
-            if let url=self.url {try? FileManager.default.removeItem(at:url)}; self.url=nil
-            DispatchQueue.main.async { self.recording=false; self.busy=false; self.photo=false; self.status=message }
+            self.recording=false; self.busy=false; self.photo=false; self.status=message
         }
     }
     private func savePhoto(_ image:UIImage){
@@ -506,5 +528,71 @@ final class MagicMedia: ObservableObject {
             guard auth == .authorized || auth == .limited else { DispatchQueue.main.async {self.status=tr("写真ライブラリへの追加許可が必要です");self.busy=false;if let cleanup {try? FileManager.default.removeItem(at:cleanup)}};return }
             PHPhotoLibrary.shared().performChanges(changes){ok,_ in DispatchQueue.main.async {self.status=ok ? tr("写真アプリに保存しました") : tr("保存に失敗しました");if ok {if let old=self.lastShareURL,old != cleanup {try? FileManager.default.removeItem(at:old)};self.lastShareURL=cleanup}else if let cleanup {try? FileManager.default.removeItem(at:cleanup)};self.busy=false}}
         }
+    }
+}
+
+
+// No.027-A4: debug-only backend smoke test with generated camera/overlay images.
+// This verifies native encoding, Photos publication, and the share-file URL; it is not
+// a substitute for physical camera/AR/SceneKit capture or a share-sheet interaction.
+extension Capture {
+    func runMediaSmokeIfRequested() {
+        #if DEBUG
+        guard CommandLine.arguments.contains("-mediaSmoke") else{return}
+        Task { @MainActor in
+            let media=MagicMedia()
+            let size=CGSize(width:320,height:480)
+            let format=UIGraphicsImageRendererFormat()
+            format.scale=1;format.opaque=true
+            let camera=UIGraphicsImageRenderer(size:size,format:format).image { _ in
+                UIColor.red.setFill();UIRectFill(CGRect(origin:.zero,size:size))
+            }
+            let overlayFormat=UIGraphicsImageRendererFormat()
+            overlayFormat.scale=1;overlayFormat.opaque=false
+            let overlay=UIGraphicsImageRenderer(size:size,format:overlayFormat).image { _ in
+                UIColor.cyan.setFill();UIRectFill(CGRect(x:80,y:120,width:160,height:240))
+            }
+            let folder=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            func waitForSave() async -> Bool {
+                for _ in 0..<200 {
+                    if !media.busy {return true}
+                    try? await Task.sleep(nanoseconds:100_000_000)
+                }
+                return false
+            }
+            func copy(_ source:URL,to name:String) throws {
+                let dest=folder.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath:dest.path) {try FileManager.default.removeItem(at:dest)}
+                try FileManager.default.copyItem(at:source,to:dest)
+            }
+            do {
+                media.requestPhoto()
+                media.ingest(camera:camera,overlay:overlay,viewSize:size,now:ProcessInfo.processInfo.systemUptime)
+                guard await waitForSave(),let photo=media.lastShareURL,photo.pathExtension=="jpg" else {
+                    NSLog("MEDIA_SMOKE FAIL photo %@",media.status);return
+                }
+                try copy(photo,to:"media-smoke.jpg")
+                media.start()
+                guard media.recording else{NSLog("MEDIA_SMOKE FAIL recording unavailable");return}
+                for _ in 0..<24 {
+                    media.ingest(camera:camera,overlay:overlay,viewSize:size,now:ProcessInfo.processInfo.systemUptime)
+                    try? await Task.sleep(nanoseconds:100_000_000)
+                }
+                media.stop()
+                guard await waitForSave(),let video=media.lastShareURL,video.pathExtension=="mp4",video != photo else {
+                    NSLog("MEDIA_SMOKE FAIL video %@",media.status);return
+                }
+                let asset=AVURLAsset(url:video)
+                let duration=try await asset.load(.duration)
+                let tracks=try await asset.loadTracks(withMediaType:.video)
+                guard duration.seconds.isFinite,duration.seconds>0,!tracks.isEmpty else {
+                    NSLog("MEDIA_SMOKE FAIL invalid video");return
+                }
+                try copy(video,to:"media-smoke.mp4")
+                try Data("PASS synthetic media backend".utf8).write(to:folder.appendingPathComponent("media-smoke-pass.txt"),options:.atomic)
+                NSLog("MEDIA_SMOKE PASS photo and video published; duration=%f",duration.seconds)
+            } catch {NSLog("MEDIA_SMOKE FAIL %@",String(describing:error))}
+        }
+        #endif
     }
 }

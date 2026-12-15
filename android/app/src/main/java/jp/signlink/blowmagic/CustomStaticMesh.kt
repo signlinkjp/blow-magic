@@ -96,11 +96,16 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
             val views = array(root["bufferViews"])
             val accessors = array(root["accessors"])
 
+            // Keep malformed references on the same explicit failure path as iOS.
+            fun checkedAccessor(index: Any?): Map<*, *> {
+                val i = int(index)
+                if (i !in accessors.indices) fail(CustomCreatureIssue.malformed)
+                return dict(accessors[i])
+            }
+
             class Span(val start: Int, val count: Int, val stride: Int, val component: Int)
             fun span(index: Any?, type: String, components: Int, allowed: List<Int>, normalized: Boolean = false): Span {
-                val i = int(index)
-                if (i >= accessors.size) fail(CustomCreatureIssue.malformed)
-                val accessor = dict(accessors[i])
+                val accessor = checkedAccessor(index)
                 val component = int(accessor["componentType"])
                 if (component !in allowed) fail(CustomCreatureIssue.malformed)
                 if (accessor["type"] as? String != type) fail(CustomCreatureIssue.malformed)
@@ -119,9 +124,10 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                 val stride = optInt(view, "byteStride", element)
                 if (stride < element || stride % componentSize != 0) fail(CustomCreatureIssue.malformed)
                 val offset = optInt(accessor, "byteOffset", 0)
-                if (offset % componentSize != 0 || offset + element > viewLength) fail(CustomCreatureIssue.malformed)
+                // Division avoids Int overflow and ensures the last element stays in its own view.
+                if (offset % componentSize != 0 || offset + element > viewLength ||
+                    count - 1 > (viewLength - offset - element) / stride) fail(CustomCreatureIssue.malformed)
                 val start = binStart + viewOffset + offset
-                if (start + (count - 1) * stride + element > binEnd) fail(CustomCreatureIssue.malformed)
                 return Span(start, count, stride, component)
             }
             val ranges = ArrayList<Pair<Int, Int>>()
@@ -338,11 +344,11 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                     if (attrs["JOINTS_1"] != null || attrs["WEIGHTS_1"] != null) fail(CustomCreatureIssue.modelTooComplex)
                     // Checked from the accessor count before any bytes are read, so a file that
                     // merely claims a huge mesh gets the size reason, not a container error.
-                    if (int(dict(accessors[int(attrs["POSITION"])])["count"]) > CustomCreaturePreflight.MAX_VERTICES) {
+                    if (int(checkedAccessor(attrs["POSITION"])["count"]) > CustomCreaturePreflight.MAX_VERTICES) {
                         fail(CustomCreatureIssue.modelTooComplex)
                     }
                     prim["indices"]?.let {
-                        if (int(dict(accessors[int(it)])["count"]) > CustomCreaturePreflight.MAX_INDICES) fail(CustomCreatureIssue.modelTooComplex)
+                        if (int(checkedAccessor(it)["count"]) > CustomCreaturePreflight.MAX_INDICES) fail(CustomCreatureIssue.modelTooComplex)
                     }
 
                     val positionsSpan = span(attrs["POSITION"], "VEC3", 3, listOf(5126))
@@ -359,7 +365,7 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                     // from winding lit a double-sided robe from the inside.
                     var sourceNormals: FloatArray? = null
                     attrs["NORMAL"]?.let { normalAccessor ->
-                        val component = int(dict(accessors[int(normalAccessor)])["componentType"])
+                        val component = int(checkedAccessor(normalAccessor)["componentType"])
                         if (component == 5126 || component == 5120 || component == 5122) {
                             val normalSpan = span(normalAccessor, "VEC3", 3, listOf(5126, 5120, 5122), component != 5126)
                             if (normalSpan.count == positionsSpan.count) {
@@ -383,7 +389,7 @@ internal class CustomStaticMesh private constructor(val parts: List<CustomMeshPa
                     val jointIndex = attrs["JOINTS_0"]
                     val weightIndex = attrs["WEIGHTS_0"]
                     if (skinned && jointIndex != null && weightIndex != null) {
-                        val weightComponent = int(dict(accessors[int(weightIndex)])["componentType"])
+                        val weightComponent = int(checkedAccessor(weightIndex)["componentType"])
                         val jointsSpan = span(jointIndex, "VEC4", 4, listOf(5121, 5123))
                         val weightsSpan = span(weightIndex, "VEC4", 4, listOf(5126, 5121, 5123), weightComponent != 5126)
                         if (jointsSpan.count != positionsSpan.count || weightsSpan.count != positionsSpan.count) {

@@ -66,6 +66,12 @@ def main() -> None:
                 continue
             if report.get('issue') != expected:
                 failures.append(f'{name}: {platform} said {report.get("issue")!r}, manifest says {expected!r}')
+            if expected is None:
+                # Parity alone misses a regression shared by both implementations.
+                for field in ('vertices', 'triangles'):
+                    wanted = manifest[name].get(field)
+                    if wanted is not None and report.get(field) != wanted:
+                        failures.append(f'{name}: {platform} {field}={report.get(field)!r}, expected {wanted!r}')
         if len(platforms) == 2 and all(values.values()):
             a = values['swift']
             b = values['kotlin']
