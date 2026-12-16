@@ -182,7 +182,8 @@ class CreatureStageCoreTest {
         val framed = CreatureStageCore.framing(
             dragonBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, 1080f, 2400f, dragonGuide
         )
-        assertTrue("dragon body height ${framed.heightFraction}", framed.heightFraction >= 0.39f)
+        // No.028-D: pulled back from the 40% of No.028-B to 33.5% so the wing roots show too.
+        assertTrue("dragon body height ${framed.heightFraction}", framed.heightFraction >= 0.33f && framed.heightFraction <= 0.34f)
         assertTrue("dragon wings out ${framed.fullWidthFraction}", framed.fullWidthFraction > 1.05f)
         val trex = CreatureStageCore.framing(trexBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, 1080f, 2400f)
         assertTrue("trex keeps 85% x 53%", abs(trex.widthFraction - 0.85f) < 0.01f && abs(trex.heightFraction - 0.53f) < 0.01f)

@@ -138,8 +138,9 @@ public enum CreatureStageCore {
     public static let dragonFocusMaxZ = 2.5628
     /// Wider than the screen on purpose: only the wing tips are allowed out.
     public static let dragonMaxWidthFraction = 0.92
-    /// The body-and-head box takes this much of the height (about twice the No.028 silhouette).
-    public static let dragonMaxHeightFraction = 0.40
+    /// The body-and-head box takes this much of the height: 33.5% (No.028-D, pulled back from
+    /// the 40% of No.028-B so the wing roots and mid-wing stay in; about 1.8x the No.028 body).
+    public static let dragonMaxHeightFraction = 0.335
     public static let dragonCenterYFraction = 0.52
 
     public static let maxHeadYaw = 26.0

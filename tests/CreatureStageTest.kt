@@ -273,8 +273,11 @@ fun main() {
         val grow = after / before
         val portraitPhone = w / h < 0.6f
         check("dragon body is ${grow}x on ${w.toInt()}x${h.toInt()}",
-            grow >= (if (portraitPhone) 1.6f else 1.0f) && grow <= 2.2f, "before=$before after=$after")
+            grow >= (if (portraitPhone) 1.7f else 1.0f) && grow <= 1.85f, "before=$before after=$after")
         if (portraitPhone) {
+            check("dragon body is 33-34% of the height on ${w.toInt()}x${h.toInt()}",
+                framed.heightFraction >= 0.33f - 0.001f && framed.heightFraction <= 0.34f + 0.001f,
+                "h=${framed.heightFraction}")
             check("dragon wings leave the sides on ${w.toInt()}x${h.toInt()}", framed.fullWidthFraction > 1.05f,
                 "full=${framed.fullWidthFraction}")
         }

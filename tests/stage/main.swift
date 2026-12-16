@@ -230,11 +230,17 @@ for (name, w, h) in screens {
     let afterBody = projectedHeight(bounds: dragonBounds, box: body, camera: dragonFraming.camera,
                                     frame: dragonFraming.frame, w: w, h: h)
     let grow = afterBody / max(1e-6, beforeBody)
-    // the brief asks for 1.6-2.2x; the wing tips leaving the sides is what buys it
+    // No.028-D: the follow-up pulls the dragon back to 33-34% of the height (about 1.75-1.8x
+    // the No.028 body); the wing roots stay in and only the tips leave the sides.
     let portraitPhone = w / h < 0.6
-    let wanted = portraitPhone ? 1.6 : 1.0
-    check("dragon body is \(grow)x the No.028 size on \(name)", grow >= wanted && grow <= 2.2,
+    let wanted = portraitPhone ? 1.7 : 1.0
+    check("dragon body is \(grow)x the No.028 size on \(name)", grow >= wanted && grow <= 1.85,
           "before=\(beforeBody) after=\(afterBody)")
+    if portraitPhone {
+        check("dragon body is 33-34% of the screen height on \(name)",
+              dragonFraming.heightFraction >= 0.33 - 0.001 && dragonFraming.heightFraction <= 0.34 + 0.001,
+              "h=\(dragonFraming.heightFraction)")
+    }
     // on a tall phone the whole silhouette is wider than the screen: the wing tips are out
     if portraitPhone {
         check("dragon wings leave the sides on \(name)", dragonFraming.fullWidthFraction > 1.05,

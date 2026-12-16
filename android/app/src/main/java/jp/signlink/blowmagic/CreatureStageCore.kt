@@ -158,8 +158,11 @@ object CreatureStageCore {
     const val DRAGON_FOCUS_MAX_Z = 2.5628f
     /** Wider than the screen on purpose: only the wing tips are allowed out. */
     const val DRAGON_MAX_WIDTH_FRACTION = 0.92f
-    /** The body-and-head box takes this much of the height (about twice the No.028 silhouette). */
-    const val DRAGON_MAX_HEIGHT_FRACTION = 0.40f
+    /**
+     * The body-and-head box takes this much of the height: 33.5% (No.028-D, pulled back from the
+     * 40% of No.028-B so the wing roots and mid-wing stay in; about 1.8x the No.028 body).
+     */
+    const val DRAGON_MAX_HEIGHT_FRACTION = 0.335f
     const val DRAGON_CENTER_Y_FRACTION = 0.52f
 
     /**

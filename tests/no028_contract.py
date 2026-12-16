@@ -226,9 +226,13 @@ check('the Android stage does the same',
 check('a focused fit is never smaller than the shipped whole-silhouette fit (iPad, landscape)',
       'return focusedBody > wholeBody ? focused : whole' in stage_core
       and 'return if (focusedBody > wholeBody) focused else whole' in kotlin_core)
-check('both desktop tests pin the growth to the 1.6-2.2x the brief asked for',
-      'grow >= wanted && grow <= 2.2' in swift_test and 'grow <= 2.2f' in kotlin_test
-      and 'grow >= (if (portraitPhone) 1.6f else 1.0f)' in kotlin_test)
+dragon_height = swift_number(stage_core, 'dragonMaxHeightFraction')
+check('the dragon body box takes 33-34% of the screen height (No.028-D pull-back)',
+      0.33 - 1e-6 <= dragon_height <= 0.34 + 1e-6, 'dragonMaxHeightFraction=%s' % dragon_height)
+check('both desktop tests pin the growth to the 1.7-1.85x of the pull-back (33-34% body)',
+      'grow >= wanted && grow <= 1.85' in swift_test and 'grow <= 1.85f' in kotlin_test
+      and 'grow >= (if (portraitPhone) 1.7f else 1.0f)' in kotlin_test
+      and 'dragon body is 33-34%' in swift_test and 'dragon body is 33-34%' in kotlin_test)
 check('both desktop tests pin the T-Rex to the framing it shipped with',
       'T. rex framing is unchanged' in swift_test and 'T. rex framing is unchanged' in kotlin_test)
 
