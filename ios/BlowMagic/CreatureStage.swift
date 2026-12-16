@@ -3,6 +3,31 @@ import SceneKit
 import UIKit
 import simd
 
+// No.028: the bundled fire dragon stores its whole colour scheme in COLOR_0 over near-white
+// albedo maps. SceneKit multiplies the material's diffuse colour by a `.color` geometry source,
+// so carrying the attribute through the BMC container is what turns the chalk-white dragon into
+// the red one Android already draws through Filament. An all-white attribute (the T-Rex) is
+// skipped so its geometry stays exactly as it was.
+extension CreatureModel.Primitive {
+    func vertexColorSource() -> SCNGeometrySource? {
+        guard vertexCount > 0, colors.count == vertexCount * 4 else { return nil }
+        var tinted = false
+        var i = 0
+        while i < colors.count {
+            if abs(colors[i] - 1) > 0.002 || abs(colors[i + 1] - 1) > 0.002 || abs(colors[i + 2] - 1) > 0.002 {
+                tinted = true
+                break
+            }
+            i += 4
+        }
+        guard tinted else { return nil }
+        let data = colors.withUnsafeBufferPointer { Data(buffer: $0) }
+        return SCNGeometrySource(data: data, semantic: .color, vectorCount: vertexCount,
+                                 usesFloatComponents: true, componentsPerVector: 4,
+                                 bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0, dataStride: 16)
+    }
+}
+
 /// No.022-B: the real 3D creature inside the shipping LIVE MAGIC screen (iOS).
 ///
 /// SceneKit draws the converted GLB over the camera preview while
@@ -333,6 +358,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
                     SCNGeometrySource(normals: normals),
                     SCNGeometrySource(textureCoordinates: uvs),
                 ]
+                if let colors = primitive.vertexColorSource() { sources.append(colors) }
                 if canSkin && primitive.weights.contains(where: { $0 > 0 }) {
                     var weightValues = [Float](repeating: 0, count: vertexCount * 4)
                     // SceneKit only accepts uint8 / uint16 bone indices; a Float source is rejected

@@ -304,6 +304,7 @@ final class CreatureSceneController: NSObject, SCNSceneRendererDelegate {
                     SCNGeometrySource(normals: normals),
                     SCNGeometrySource(textureCoordinates: uvs),
                 ]
+                if let colors = primitive.vertexColorSource() { sources.append(colors) }
 
                 if canSkin && primitive.weights.contains(where: { $0 > 0 }) {
                     var weightValues = [Float](repeating: 0, count: vertexCount * 4)

@@ -16,8 +16,13 @@ Format (little endian):
     u32 jointCount, u32[jointCount] jointNode, f32[16*jointCount] inverseBind (column-major)
     u32 meshCount, per mesh: u32 name, u32 node, u32 primCount,
         per primitive: u32 material, u32 vertexCount, u32 indexCount, u8 index16,
-                       f32[3*vc] pos, f32[3*vc] nrm, f32[2*vc] uv,
+                       f32[3*vc] pos, f32[3*vc] nrm, f32[2*vc] uv, f32[4*vc] color,
                        u16[4*vc] joints, f32[4*vc] weights, indices
+
+Version 2 adds the per-vertex COLOR_0 block (RGBA, linear, default 1,1,1,1 when the source has
+no COLOR_0). The bundled fire dragon carries its whole colour scheme in COLOR_0 over near-white
+albedo maps; dropping it is why iOS drew a chalk-white dragon while Android (which reads the GLB
+through Filament) showed a red one.
     u32 materialCount, per material: u32 name, f32[4] baseColor, f32 metallic, f32 roughness,
         f32[3] emissive, f32 alpha, i32 baseTex, i32 normalTex, i32 mrTex, i32 occlusionTex,
         f32 normalScale, f32 occlusionStrength, u8 doubleSided, u8 alphaMode(0 opaque,1 mask,2 blend)
@@ -119,7 +124,7 @@ def main(src, dst):
         textures_bytes.append((mime, payload))
 
     # ------------------------------------------------------------------ header
-    out += b'BMC1' + struct.pack('<I', 1)
+    out += b'BMC1' + struct.pack('<I', 2)
 
     # reserve name table: build first, write after we know all names
     node_names = [names.add(n.get('name')) for n in nodes]
@@ -175,6 +180,12 @@ def main(src, dst):
             vc = len(pos)
             nrm = accessor(g, b, attrs['NORMAL'])[0] if 'NORMAL' in attrs else [[0.0, 1.0, 0.0]] * vc
             uv = accessor(g, b, attrs['TEXCOORD_0'])[0] if 'TEXCOORD_0' in attrs else [[0.0, 0.0]] * vc
+            if 'COLOR_0' in attrs:
+                col = accessor(g, b, attrs['COLOR_0'])[0]
+                if len(col[0]) == 3:
+                    col = [[r[0], r[1], r[2], 1.0] for r in col]
+            else:
+                col = [[1.0, 1.0, 1.0, 1.0]] * vc
             if 'JOINTS_0' in attrs:
                 jnt = [[int(x) for x in row] for row in accessor(g, b, attrs['JOINTS_0'])[0]]
             else:
@@ -203,6 +214,7 @@ def main(src, dst):
             out += struct.pack('<%df' % (3 * vc), *[c for v in pos for c in v])
             out += struct.pack('<%df' % (3 * vc), *[c for v in nrm for c in v])
             out += struct.pack('<%df' % (2 * vc), *[c for v in uv for c in v])
+            out += struct.pack('<%df' % (4 * vc), *[c for v in col for c in v])
             out += struct.pack('<%dH' % (4 * vc), *[c for v in jnt for c in v])
             out += struct.pack('<%df' % (4 * vc), *[c for v in wgt for c in v])
             if use16:

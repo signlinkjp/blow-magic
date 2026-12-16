@@ -91,6 +91,9 @@ public final class CreatureModel {
         public let positions: [Float]
         public let normals: [Float]
         public let uvs: [Float]
+        /// No.028: per-vertex COLOR_0 (linear RGBA). The bundled dragon carries its colour
+        /// scheme here over near-white albedo maps; BMC v1 dropped it and the dragon drew white.
+        public let colors: [Float]
         public let joints: [UInt16]
         public let weights: [Float]
         public let indices: [UInt32]
@@ -220,7 +223,8 @@ public final class CreatureModel {
         let magic = try c.data(4, "magic")
         guard magic == Data([0x42, 0x4D, 0x43, 0x31]) else { throw ParseError.notBMC }
         let version = try c.u32("version")
-        guard version == 1 else { throw ParseError.unsupported("version \(version)") }
+        // v1 has no COLOR_0 block; v2 appends 4 floats per vertex after the UVs.
+        guard version == 1 || version == 2 else { throw ParseError.unsupported("version \(version)") }
 
         let nameCount = Int(try c.u32("nameCount"))
         var table: [String] = []
@@ -277,6 +281,7 @@ public final class CreatureModel {
                 let positions = try c.floats(3 * vertexCount, "positions")
                 let normals = try c.floats(3 * vertexCount, "normals")
                 let uvs = try c.floats(2 * vertexCount, "uvs")
+                let colors = version >= 2 ? try c.floats(4 * vertexCount, "colors") : [Float]()
                 guard c.offset + 8 * vertexCount <= c.bytes.count else { throw ParseError.truncated("joints") }
                 var jnt = [UInt16](repeating: 0, count: 4 * vertexCount)
                 var o = c.offset
@@ -311,6 +316,7 @@ public final class CreatureModel {
                     positions: positions,
                     normals: normals,
                     uvs: uvs,
+                    colors: colors,
                     joints: jnt,
                     weights: weights,
                     indices: indices
