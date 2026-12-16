@@ -416,13 +416,21 @@ class MainActivity : ComponentActivity() {
     /** No.028: iOS gets a heartbeat in Capture; Android gets the same net here. A camera that is
      *  bound but no longer streaming (surface loss, camera service restart, MediaTek quirks) used
      *  to stay dead until the screen was left and entered again. */
+    private var cameraStalls=0
     private val cameraWatchdog=object:Runnable{
         override fun run(){
             if(!visible)return
-            if(allowed(Manifest.permission.CAMERA) && cameraStatus.text.length==0 && preview.previewStreamState.value!=PreviewView.StreamState.STREAMING){
-                Log.w("BlowMagic","CAMERA_WATCHDOG rebinding after a stalled preview")
-                cameraBound=false
-                startCamera()
+            val streaming=preview.previewStreamState.value==PreviewView.StreamState.STREAMING
+            if(streaming){cameraStalls=0}else if(allowed(Manifest.permission.CAMERA) && cameraStatus.text.length==0 && !media.busy){
+                // Three silent checks in a row (about 7.5 s) before touching a camera that may just
+                // be busy: a capture or an AR handover must never be interrupted by the watchdog.
+                cameraStalls++
+                if(cameraStalls>=3){
+                    cameraStalls=0
+                    Log.w("BlowMagic","CAMERA_WATCHDOG rebinding after a stalled preview")
+                    cameraBound=false
+                    startCamera()
+                }
             }
             ui.postDelayed(this,2500)
         }
