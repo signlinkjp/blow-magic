@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var meter: ProgressBar
     private lateinit var media: MagicMedia
     private lateinit var sfx:MagicAudio
+    /** No.028-C: T-set「バイブ」. Shares the activity's lifetime with the audio engine. */
+    private lateinit var haptics:MagicHaptics
     private var front=false
     private var micEnabled=true
     private var visible=false
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         MagicLanguage.load(this)
         sfx=MagicAudio(this)
+        haptics=MagicHaptics(this)
         micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this)
         onBackPressedDispatcher.addCallback(this,object:androidx.activity.OnBackPressedCallback(true){override fun handleOnBackPressed(){if(!media.busy)finish() else if(media.recording)media.stop()}})
         val root=FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -94,15 +97,16 @@ class MainActivity : ComponentActivity() {
         stage?.onRenderStall={ if(stageKind==99){particles.custom3D=false;stage?.visibility=View.GONE;stageKind=0}else if(stageKind!=0){ particles.setCreature(stageKind); Log.w("CreatureStage","STAGE_FALLBACK render-stall kind=$stageKind") } }
         particles.stageMouth={ stage?.mouthPoint() }
         particles.stageShadow={ stage?.takeIf { it.visibility==View.VISIBLE && it.ready }?.feetPoint() }
-        particles.onCastFrame={effect,kind,power->stage?.setEffect(effect);val ready=!particles.custom3D || stage?.mouthPoint()!=null;sfx.update(effect,kind,if(ready)power else 0f,touch && ready,ready && visible && preview.previewStreamState.value==PreviewView.StreamState.STREAMING)}
+        particles.onCastFrame={effect,kind,power->stage?.setEffect(effect);val ready=!particles.custom3D || stage?.mouthPoint()!=null;val live=ready && visible && preview.previewStreamState.value==PreviewView.StreamState.STREAMING;sfx.update(effect,kind,if(ready)power else 0f,touch && ready,live);haptics.update(if(ready)power else 0f,touch && ready,live)}
         particles.allowHighRate={ ::media.isInitialized && !media.busy }
         root.addView(particles,FrameLayout.LayoutParams(-1,-1))
+        haptics.feedbackView=particles
         val top=panel()
         val header=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
         header.addView(button("⌂").apply{contentDescription=tr("ホームへ戻る");setOnClickListener{if(!media.busy)finish()}})
         header.addView(text("LIVE MAGIC",16f),LinearLayout.LayoutParams(0,-2,1f))
         header.addView(button("AR").apply { contentDescription=tr("AR空間配置（試作）");setOnClickListener { if(!media.busy){ touch=false;sfx.pause();stopMic();cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); startActivity(android.content.Intent(this@MainActivity,ARPlacementActivity::class.java)) } } })
-        header.addView(button("🔄").apply { contentDescription=tr("カメラ切替"); setOnClickListener { if(media.busy) return@setOnClickListener; touch=false;micPower=0f;refreshPower();sfx.ui("ui_switch_camera");front=!front; particles.setFront(front); track.isChecked=true; track.text=if(front) tr("口元自動追跡") else tr("相手の顔を自動追跡"); startCamera() } })
+        header.addView(button("🔄").apply { contentDescription=tr("カメラ切替"); setOnClickListener { if(media.busy) return@setOnClickListener; touch=false;micPower=0f;refreshPower();sfx.ui("ui_switch_camera");haptics.play(HapticCore.Event.CAMERA_SWITCH);front=!front; particles.setFront(front); track.isChecked=true; track.text=if(front) tr("口元自動追跡") else tr("相手の顔を自動追跡"); startCamera() } })
         top.addView(header); cameraStatus=text(tr("カメラ準備中"),12f); top.addView(cameraStatus)
         root.addView(top,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
         val bottom=panel(); val micRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
@@ -118,8 +122,8 @@ class MainActivity : ComponentActivity() {
         val modelChoice=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,(if(MagicEditionAccess.pro(this@MainActivity))listOf(tr("🐉 ドラゴン"),tr("🦖 恐竜"))else listOf(tr("🐉 ドラゴン")))); visibility=View.GONE }
         // No.026-A: selecting a built-in model also invalidates pending custom imports.
         var onBuiltinSelected:()->Unit={}
-        val modelToggle=Switch(this).apply { text=tr("3D合成");setTextColor(Color.WHITE);isChecked=false;setOnCheckedChangeListener { _,on->modelChoice.visibility=if(on) View.VISIBLE else View.GONE;if(on){onBuiltinSelected();particles.setCustomImage(null)};if(stageIntent==0)setStageCreature(MagicEditionAccess.creature(this@MainActivity,if(on)modelChoice.selectedItemPosition.coerceAtLeast(0)+1 else 0)) } }
-        modelChoice.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{override fun onNothingSelected(parent:AdapterView<*>?){};override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){if(modelToggle.isChecked && stageIntent==0)setStageCreature(MagicEditionAccess.creature(this@MainActivity,position+1))}}
+        val modelToggle=Switch(this).apply { text=tr("3D合成");setTextColor(Color.WHITE);isChecked=false;setOnCheckedChangeListener { _,on->haptics.play(HapticCore.Event.CREATURE_TOGGLE);modelChoice.visibility=if(on) View.VISIBLE else View.GONE;if(on){onBuiltinSelected();particles.setCustomImage(null)};if(stageIntent==0)setStageCreature(MagicEditionAccess.creature(this@MainActivity,if(on)modelChoice.selectedItemPosition.coerceAtLeast(0)+1 else 0)) } }
+        modelChoice.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{override fun onNothingSelected(parent:AdapterView<*>?){};override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){if(modelToggle.isChecked && stageIntent==0){setStageCreature(MagicEditionAccess.creature(this@MainActivity,position+1));haptics.play(HapticCore.Event.CREATURE_TOGGLE)}}}
         modelRow.addView(modelToggle);modelRow.addView(modelChoice,LinearLayout.LayoutParams(0,dp(44),1f));bottom.addView(modelRow)
         run {
             // No.025-B: 「MY MAGIC CREATURE」は配布版の機能。端末内のファイルだけを読み、
@@ -278,7 +282,7 @@ class MainActivity : ComponentActivity() {
             b.setOnClickListener { particles.flameLevel=level;MagicPreferences.saveFlame(this@MainActivity,level);paintFlame(level) }
             flameRow.addView(b,LinearLayout.LayoutParams(0,-2,1f)) }
         fun paintSelection(selected:Int){ buttons.forEachIndexed { k,v -> v.alpha=if(k==selected)1f else 0.68f; v.backgroundTintList=android.content.res.ColorStateList.valueOf(if(k==selected) accents[k] else 0xFF2A3442.toInt()) }; flameRow.visibility=if(selected==2)View.VISIBLE else View.GONE }
-        for(group in 0..1){ val row=LinearLayout(this); for(i in group*3 until group*3+3){ val b=button(names[i]); buttons.add(b); b.setOnClickListener { sfx.ui("ui_tap");particles.effect=i;stage?.setEffect(i); paintSelection(i) }; b.alpha=if(i==1)1f else 0.68f; row.addView(b,LinearLayout.LayoutParams(0,-2,1f)) }; bottom.addView(row) }
+        for(group in 0..1){ val row=LinearLayout(this); for(i in group*3 until group*3+3){ val b=button(names[i]); buttons.add(b); b.setOnClickListener { sfx.ui("ui_tap");haptics.play(HapticCore.Event.MAGIC_SELECT);particles.effect=i;stage?.setEffect(i); paintSelection(i) }; b.alpha=if(i==1)1f else 0.68f; row.addView(b,LinearLayout.LayoutParams(0,-2,1f)) }; bottom.addView(row) }
         paintSelection(1)
         bottom.addView(flameRow)
         particles.flameLevel=MagicPreferences.flame(this)
@@ -288,7 +292,7 @@ class MainActivity : ComponentActivity() {
         val photoButton=button(tr("📷 写真")); val videoButton=button(if(MagicEditionAccess.video(this))tr("● 動画") else tr("● 動画")+" PRO").apply{isEnabled=MagicEditionAccess.video(this@MainActivity)}; val mediaStatus=text("",12f)
         captureRow.addView(photoButton,LinearLayout.LayoutParams(0,-2,1f));captureRow.addView(videoButton,LinearLayout.LayoutParams(0,-2,1f));bottom.addView(captureRow);bottom.addView(mediaStatus)
         val shareButton=button(tr("共有")).apply{isEnabled=false;setOnClickListener{media.shareLast()}};bottom.addView(shareButton)
-        media=MagicMedia(this,{w,h-> composite(w,h)},onSound={sfx.ui(it)}) { busy,recording,message ->
+        media=MagicMedia(this,{w,h-> composite(w,h)},onSound={sfx.ui(it);haptics.playSound(it)},onHaptic={haptics.play(it)}) { busy,recording,message ->
             photoButton.isEnabled=!busy;videoButton.isEnabled=recording || (!busy && MagicEditionAccess.video(this));videoButton.text=if(recording) tr("■ 録画停止") else if(MagicEditionAccess.video(this))tr("● 動画") else tr("● 動画")+" PRO";mediaStatus.text=message;shareButton.isEnabled=media.canShare()
             if(::quickPhotoButton.isInitialized){
                 quickPhotoButton.isEnabled=photoButton.isEnabled
@@ -394,7 +398,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun onStart(){ super.onStart(); micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this);micSwitch.isChecked=micEnabled;sensitivitySlider.progress=((sensitivity-.5f)*100).roundToInt();visible=true;sfx.start(micEnabled); media.resume(); particles.resume(); stage?.resume(); startCamera(); startMic(); refreshPower(); startCameraWatchdog() }
-    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus&&::particles.isInitialized){touch=false;micPower=0f;refreshPower();sfx.cancelCast()}}
+    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus&&::particles.isInitialized){touch=false;micPower=0f;refreshPower();sfx.cancelCast();haptics.reset()}}
     override fun onStop(){ ui.removeCallbacks(cameraWatchdog); media.pause();sfx.pause(); visible=false; touch=false; stopMic(); particles.pause(); cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); cameraBound=false; clearAim(); stage?.pause(); super.onStop() }
     override fun onDestroy(){ media.close();sfx.release();stage?.release();stage=null; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); if(faceDetectorInitialized) faceDetector.close(); super.onDestroy() }
     private fun composite(w:Int,h:Int):Bitmap? {
@@ -823,6 +827,8 @@ internal object MagicPreferences{
 class HomeActivity:ComponentActivity(){
     private var pendingAR=false
     private var showingSettings=false
+    /** No.028-C: the settings switch answers with the same tick the rest of the UI uses. */
+    private val haptics by lazy { MagicHaptics(this) }
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){result->
         if(ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)launchCamera(pendingAR)
         else Toast.makeText(this,tr("カメラ許可が必要です。設定から変更できます。"),Toast.LENGTH_LONG).show()
@@ -878,7 +884,9 @@ class HomeActivity:ComponentActivity(){
         p.addView(Switch(this).apply{text=tr("効果音");setTextColor(Color.WHITE);isChecked=prefs.getBoolean("sfx",true);setOnCheckedChangeListener{_,on->prefs.edit().putBoolean("sfx",on).apply()}})
         p.addView(label(tr("音量"),16f));p.addView(SeekBar(this).apply{max=100;progress=(prefs.getFloat("volume",.6f)*100).toInt();setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(s:SeekBar?,n:Int,u:Boolean){prefs.edit().putFloat("volume",n/100f).apply()};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){}})})
         p.addView(label(tr("息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。"),14f))
-        p.addView(action(tr("操作設定を初期値へ戻す")){MagicPreferences.saveMic(this,true);MagicPreferences.saveSensitivity(this,1f);prefs.edit().putBoolean("sfx",true).putFloat("volume",.6f).apply();showSettings()})
+        p.addView(Switch(this).apply{text=tr("バイブ");setTextColor(Color.WHITE);isChecked=prefs.getBoolean("haptic",true);setOnCheckedChangeListener{_,on->prefs.edit().putBoolean("haptic",on).apply();if(on){haptics.play(HapticCore.Event.MAGIC_SELECT)}}})
+        p.addView(label(tr("端末が振動しない設定のときは振動しません。"),14f))
+        p.addView(action(tr("操作設定を初期値へ戻す")){MagicPreferences.saveMic(this,true);MagicPreferences.saveSensitivity(this,1f);prefs.edit().putBoolean("sfx",true).putFloat("volume",.6f).putBoolean("haptic",true).apply();showSettings()})
         p.addView(label(tr("遊び方\n通常カメラ：魔法を選び、息を吹くか長押しで発射。\nAR：床をタップして配置。人物を狙うときは顔を選択。調整からサイズ・向きを変更。\n動画は最大15秒・無音。"),16f))
         p.addView(label(tr("プライバシー・権限\n顔の位置と息は端末内で処理します。顔による個人識別は行いません。音声は保存しません。作品は撮影操作で保存します。"),16f).apply{setPadding(0,dp(20),0,0)})
         p.addView(action(tr("端末のアプリ設定を開く")){startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName")))})
@@ -942,6 +950,8 @@ internal object MagicLanguage {
         "PRO：無料版の全機能＋恐竜・動画保存" to listOf("PRO：無料版の全機能＋恐竜・動画保存","PRO: all free features plus dinosaur and video saving","PRO：全部免费功能＋恐龙和视频保存","PRO：全部免費功能＋恐龍及影片儲存","PRO: 모든 무료 기능과 공룡, 영상 저장","PRO: todo lo gratis más dinosaurio y vídeos","PRO : toutes les fonctions gratuites, dinosaure et vidéos","PRO: alles Kostenlose plus Dino und Videos","PRO: tudo do grátis mais dinossauro e vídeos","PRO: tutte le funzioni gratuite più dinosauro e video","PRO: ทุกฟังก์ชันฟรี พร้อมไดโนเสาร์และบันทึกวิดีโอ","PRO: mọi tính năng miễn phí, thêm khủng long và lưu video"),
         "開発用切替です。購入・請求は発生しません。" to listOf("開発用切替です。購入・請求は発生しません。","Development preview only. No purchase or charge.","仅供开发预览，不会购买或收费。","僅供開發預覽，不會購買或收費。","개발용 전환입니다. 구매나 결제가 발생하지 않습니다.","Solo para desarrollo. Sin compras ni cargos.","Aperçu de développement. Aucun achat ni débit.","Nur Entwicklungsvorschau. Kein Kauf und keine Kosten.","Apenas prévia de desenvolvimento. Sem compra ou cobrança.","Solo anteprima di sviluppo. Nessun acquisto o addebito.","ตัวอย่างสำหรับพัฒนาเท่านั้น ไม่มีการซื้อหรือเรียกเก็บเงิน","Chỉ dùng để thử nghiệm. Không mua hàng hay tính phí."),
         "効果音" to listOf("効果音","Sound effects","音效","音效","효과음","Efectos de sonido","Effets sonores","Soundeffekte","Efeitos sonoros","Effetti sonori","เอฟเฟกต์เสียง","Hiệu ứng âm thanh"),
+"バイブ" to listOf("バイブ","Vibration","振动","震動","진동","Vibración","Vibration","Vibration","Vibração","Vibrazione","การสั่น","Rung"),
+"端末が振動しない設定のときは振動しません。" to listOf("端末が振動しない設定のときは振動しません。","Stays silent when vibration is turned off on the device.","设备关闭振动时不会振动。","裝置關閉震動時不會震動。","기기에서 진동을 끈 경우에는 울리지 않습니다.","No vibra si la vibración está desactivada en el dispositivo.","Ne vibre pas si la vibration est désactivée sur l’appareil.","Vibriert nicht, wenn die Vibration am Gerät ausgeschaltet ist.","Não vibra se a vibração estiver desligada no aparelho.","Non vibra se la vibrazione è disattivata sul dispositivo.","จะไม่สั่นหากปิดการสั่นบนอุปกรณ์","Không rung nếu thiết bị đã tắt rung."),
         "音量" to listOf("音量","Volume","音量","音量","음량","Volumen","Volume","Lautstärke","Volume","Volume","ระดับเสียง","Âm lượng"),
         "息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。" to listOf("息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。","With breath control, a short cue plays after you stop blowing to prevent feedback. Hold to hear sound during casting.","为防止误触发，吹气模式在停止吹气后短暂播放音效。长按时施法中播放。","為防止誤觸發，吹氣模式在停止吹氣後短暫播放音效。長按時施法中播放。","오작동 방지를 위해 숨결 조작은 불기를 멈춘 뒤 짧게 재생됩니다. 길게 누르면 발사 중 재생됩니다.","Con el soplo, un sonido breve suena al dejar de soplar para evitar realimentación. Mantén pulsado para oír el hechizo al lanzarlo.","Avec le souffle, un son bref joue à la fin pour éviter le retour audio. Maintenez le bouton pour entendre le sort en cours.","Bei Atemsteuerung ertönt nach dem Pusten ein kurzer Ton gegen Rückkopplung. Beim Halten ertönt der Zauber sofort.","Com o sopro, um som curto toca ao parar de soprar para evitar retorno. Ao segurar, o som toca durante a magia.","Con il soffio, un suono breve parte alla fine per evitare il ritorno audio. Tenendo premuto, il suono accompagna la magia.","โหมดเป่าจะเล่นเสียงสั้นเมื่อหยุดเป่าเพื่อป้องกันเสียงย้อนกลับ กดค้างเพื่อฟังเสียงขณะปล่อยเวท","Khi điều khiển bằng hơi thổi, âm thanh ngắn phát sau khi ngừng thổi để tránh phản hồi. Nhấn giữ để nghe âm khi tung phép."),
         "設定" to listOf("設定","Settings","设置","設定","설정","Ajustes","Réglages","Einstellungen","Configurações","Impostazioni","การตั้งค่า","Cài đặt"),

@@ -81,6 +81,8 @@ struct MagicSettings:View {
     @AppStorage("magic.previewPro") private var previewPro=true
     @AppStorage("magic.sfx") private var sfx=true
     @AppStorage("magic.volume") private var volume=0.6
+    /// No.028-C: T-set「バイブ」. On unless the player turns it off; kept across launches.
+    @AppStorage("magic.haptic") private var haptic=true
     @Environment(\.dismiss) private var dismiss
     @AppStorage("magic.mic") private var mic=true
     @AppStorage("magic.sensitivity") private var sensitivity=1.0
@@ -106,7 +108,9 @@ struct MagicSettings:View {
                     Toggle(tr("効果音"),isOn:$sfx)
                     HStack{Text(tr("音量"));Slider(value:$volume,in:0...1).disabled(!sfx);Text("\(Int(volume*100))%").monospacedDigit()}
                     Text(tr("息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。")).font(.footnote)
-                    Button(tr("操作設定を初期値へ戻す")){mic=true;sensitivity=1;sfx=true;volume=0.6}
+                    Toggle(tr("バイブ"),isOn:$haptic)
+                    Text(tr("端末が振動しない設定のときは振動しません。")).font(.footnote)
+                    Button(tr("操作設定を初期値へ戻す")){mic=true;sensitivity=1;sfx=true;volume=0.6;haptic=true}
                 }
                 Section(tr("遊び方")){
                     Text(tr("通常カメラ：カメラを切り替え、魔法を選択。息を吹くか長押しで発射。"))
@@ -174,6 +178,8 @@ enum MagicLanguage {
         "PRO：無料版の全機能＋恐竜・動画保存": ["PRO：無料版の全機能＋恐竜・動画保存","PRO: all free features plus dinosaur and video saving","PRO：全部免费功能＋恐龙和视频保存","PRO：全部免費功能＋恐龍及影片儲存","PRO: 모든 무료 기능과 공룡, 영상 저장","PRO: todo lo gratis más dinosaurio y vídeos","PRO : toutes les fonctions gratuites, dinosaure et vidéos","PRO: alles Kostenlose plus Dino und Videos","PRO: tudo do grátis mais dinossauro e vídeos","PRO: tutte le funzioni gratuite più dinosauro e video","PRO: ทุกฟังก์ชันฟรี พร้อมไดโนเสาร์และบันทึกวิดีโอ","PRO: mọi tính năng miễn phí, thêm khủng long và lưu video"],
         "開発用切替です。購入・請求は発生しません。": ["開発用切替です。購入・請求は発生しません。","Development preview only. No purchase or charge.","仅供开发预览，不会购买或收费。","僅供開發預覽，不會購買或收費。","개발용 전환입니다. 구매나 결제가 발생하지 않습니다.","Solo para desarrollo. Sin compras ni cargos.","Aperçu de développement. Aucun achat ni débit.","Nur Entwicklungsvorschau. Kein Kauf und keine Kosten.","Apenas prévia de desenvolvimento. Sem compra ou cobrança.","Solo anteprima di sviluppo. Nessun acquisto o addebito.","ตัวอย่างสำหรับพัฒนาเท่านั้น ไม่มีการซื้อหรือเรียกเก็บเงิน","Chỉ dùng để thử nghiệm. Không mua hàng hay tính phí."],
         "効果音": ["効果音","Sound effects","音效","音效","효과음","Efectos de sonido","Effets sonores","Soundeffekte","Efeitos sonoros","Effetti sonori","เอฟเฟกต์เสียง","Hiệu ứng âm thanh"],
+"バイブ": ["バイブ","Vibration","振动","震動","진동","Vibración","Vibration","Vibration","Vibração","Vibrazione","การสั่น","Rung"],
+"端末が振動しない設定のときは振動しません。": ["端末が振動しない設定のときは振動しません。","Stays silent when vibration is turned off on the device.","设备关闭振动时不会振动。","裝置關閉震動時不會震動。","기기에서 진동을 끈 경우에는 울리지 않습니다.","No vibra si la vibración está desactivada en el dispositivo.","Ne vibre pas si la vibration est désactivée sur l’appareil.","Vibriert nicht, wenn die Vibration am Gerät ausgeschaltet ist.","Não vibra se a vibração estiver desligada no aparelho.","Non vibra se la vibrazione è disattivata sul dispositivo.","จะไม่สั่นหากปิดการสั่นบนอุปกรณ์","Không rung nếu thiết bị đã tắt rung."],
         "音量": ["音量","Volume","音量","音量","음량","Volumen","Volume","Lautstärke","Volume","Volume","ระดับเสียง","Âm lượng"],
         "息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。": ["息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。","With breath control, a short cue plays after you stop blowing to prevent feedback. Hold to hear sound during casting.","为防止误触发，吹气模式在停止吹气后短暂播放音效。长按时施法中播放。","為防止誤觸發，吹氣模式在停止吹氣後短暫播放音效。長按時施法中播放。","오작동 방지를 위해 숨결 조작은 불기를 멈춘 뒤 짧게 재생됩니다. 길게 누르면 발사 중 재생됩니다.","Con el soplo, un sonido breve suena al dejar de soplar para evitar realimentación. Mantén pulsado para oír el hechizo al lanzarlo.","Avec le souffle, un son bref joue à la fin pour éviter le retour audio. Maintenez le bouton pour entendre le sort en cours.","Bei Atemsteuerung ertönt nach dem Pusten ein kurzer Ton gegen Rückkopplung. Beim Halten ertönt der Zauber sofort.","Com o sopro, um som curto toca ao parar de soprar para evitar retorno. Ao segurar, o som toca durante a magia.","Con il soffio, un suono breve parte alla fine per evitare il ritorno audio. Tenendo premuto, il suono accompagna la magia.","โหมดเป่าจะเล่นเสียงสั้นเมื่อหยุดเป่าเพื่อป้องกันเสียงย้อนกลับ กดค้างเพื่อฟังเสียงขณะปล่อยเวท","Khi điều khiển bằng hơi thổi, âm thanh ngắn phát sau khi ngừng thổi để tránh phản hồi. Nhấn giữ để nghe âm khi tung phép."],
         "設定": ["設定","Settings","设置","設定","설정","Ajustes","Réglages","Einstellungen","Configurações","Impostazioni","การตั้งค่า","Cài đặt"],

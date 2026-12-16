@@ -57,6 +57,8 @@ public enum CreatureStageCore {
     }
 
     /// The camera and placement resolved for one viewport (same numbers as the Kotlin `Framing`).
+    /// `left…heightFraction` describe the box the fit was measured on; `full…` describe the whole
+    /// silhouette, which No.028-B lets run past the sides for the dragon.
     public struct Framing {
         public var camera: Camera
         public var frame: Frame
@@ -66,7 +68,50 @@ public enum CreatureStageCore {
         public var bottom: Double
         public var widthFraction: Double
         public var heightFraction: Double
+        public var fullLeft: Double
+        public var fullTop: Double
+        public var fullWidthFraction: Double
+        public var fullHeightFraction: Double
         public var fits: Bool
+    }
+
+    /// No.028-B: which box a creature is framed on and how much of the screen it may take.
+    ///
+    /// `focus` is in the same model units as `Bounds`. With it nil the whole silhouette is
+    /// framed, which is the T. rex behaviour and the numbers every build up to No.028 shipped.
+    /// The dragon is framed on its body and head instead: the spread wings are more than twice
+    /// the height of the animal, so measuring them left the body at about a fifth of the screen
+    /// and the dragon without presence next to the T. rex. Wing tips leaving the sides is the
+    /// intended look; the head, chest and the mouth the flame leaves from stay in frame.
+    public struct FramingGuide {
+        public var focus: Bounds?
+        public var maxWidthFraction: Double
+        public var maxHeightFraction: Double
+        public var centerYFraction: Double
+        public var bottomMaxFraction: Double
+        public init(focus: Bounds? = nil,
+                    maxWidthFraction: Double = CreatureStageCore.maxWidthFraction,
+                    maxHeightFraction: Double = CreatureStageCore.maxHeightFraction,
+                    centerYFraction: Double = CreatureStageCore.centerYFraction,
+                    bottomMaxFraction: Double = CreatureStageCore.bottomMaxFraction) {
+            self.focus = focus
+            self.maxWidthFraction = maxWidthFraction
+            self.maxHeightFraction = maxHeightFraction
+            self.centerYFraction = centerYFraction
+            self.bottomMaxFraction = bottomMaxFraction
+        }
+        /// The whole silhouette inside the frame (T. rex, imported characters, every older build).
+        public static let whole = FramingGuide()
+        /// The dragon: body, neck and head, wings allowed past the sides.
+        public static let dragon = FramingGuide(
+            focus: Bounds(minX: dragonFocusMinX, minY: dragonFocusMinY, minZ: dragonFocusMinZ,
+                          maxX: dragonFocusMaxX, maxY: dragonFocusMaxY, maxZ: dragonFocusMaxZ),
+            maxWidthFraction: dragonMaxWidthFraction,
+            maxHeightFraction: dragonMaxHeightFraction,
+            centerYFraction: dragonCenterYFraction)
+        public static func forCreature(_ key: String) -> FramingGuide {
+            key == "fire-dragon" ? .dragon : .whole
+        }
     }
 
     /// Widest the creature may appear: 15% of the width stays free on both sides together.
@@ -80,6 +125,22 @@ public enum CreatureStageCore {
     public static let minCameraDistance = 1.6
     public static let maxCameraDistance = 20.0
     private static let fitTolerance = 1e-4
+
+    // No.028-B: the dragon's body-and-head box, measured from `fire-dragon.glb` (the scales, the
+    // belly plates and the head parts; wings beyond |x| = 1 and the tail behind z = -2 are left
+    // out). It is 3.49 units tall against the whole silhouette's 3.7975, so framing it is what
+    // lets the animal fill the screen while the wings run off the sides.
+    public static let dragonFocusMinX = -1.0
+    public static let dragonFocusMinY = 0.0
+    public static let dragonFocusMinZ = -2.0
+    public static let dragonFocusMaxX = 1.0
+    public static let dragonFocusMaxY = 3.49
+    public static let dragonFocusMaxZ = 2.5628
+    /// Wider than the screen on purpose: only the wing tips are allowed out.
+    public static let dragonMaxWidthFraction = 0.92
+    /// The body-and-head box takes this much of the height (about twice the No.028 silhouette).
+    public static let dragonMaxHeightFraction = 0.40
+    public static let dragonCenterYFraction = 0.52
 
     public static let maxHeadYaw = 26.0
     public static let maxHeadPitch = 12.0
@@ -316,22 +377,83 @@ public enum CreatureStageCore {
     }
 
     ///
-    /// Resolves the camera distance and the creature's placement for a viewport so the whole
-    /// silhouette (wings and tail included) fits with margin: at most [maxWidthFraction] of the
-    /// width and [maxHeightFraction] of the height, centred horizontally and about
-    /// [centerYFraction] down the screen. A tall phone is width-limited and a wide screen is
-    /// height-limited, so one set of numbers fits every screen without a per-device table.
-    /// Pure arithmetic: the renderer only applies the result and the desktop test checks it.
+    /// Resolves the camera distance and the creature's placement for a viewport so the box the
+    /// guide frames fits with margin: at most its width fraction and height fraction, centred
+    /// horizontally and about its centre-y down the screen. A tall phone is width-limited and a
+    /// wide screen is height-limited, so one set of numbers fits every screen without a
+    /// per-device table. Pure arithmetic: the renderer only applies the result and the desktop
+    /// test checks it.
+    ///
+    /// No.028-B: with a guide that names a focus box (the dragon's body and head) the creature is
+    /// never made smaller than the plain whole-silhouette fit would have made it, so an iPad or a
+    /// landscape window that already filled the frame keeps its old framing.
     public static func framing(bounds: Bounds, camera: Camera = CreatureStageCore.camera,
                                frame: Frame = CreatureStageCore.frame,
-                               width: Double, height: Double) -> Framing {
+                               width: Double, height: Double,
+                               guide: FramingGuide = FramingGuide.whole) -> Framing {
+        let focused = solve(bounds: bounds, camera: camera, frame: frame,
+                            width: width, height: height, guide: guide)
+        guard let body = guide.focus else { return focused }
+        // The same body box measured through both answers: the focused fit must actually make it
+        // bigger, otherwise the shipped whole-silhouette framing is kept (iPad, landscape).
+        let whole = solve(bounds: bounds, camera: camera, frame: frame,
+                          width: width, height: height, guide: FramingGuide.whole)
+        let focusedBody = silhouette(bounds: bounds, focus: body, camera: focused.camera,
+                                     frame: focused.frame, width: width, height: height).height
+        let wholeBody = silhouette(bounds: bounds, focus: body, camera: whole.camera,
+                                   frame: whole.frame, width: width, height: height).height
+        return focusedBody > wholeBody ? focused : whole
+    }
+
+    /// Projected box of `focus` (model units) for a resolved camera and placement.
+    private static func silhouette(bounds: Bounds, focus: Bounds, camera: Camera, frame: Frame,
+                                   width: Double, height: Double) -> Silhouette {
+        let scale = 1 / max(1e-4, bounds.maxY - bounds.minY)
+        let centreX = (bounds.minX + bounds.maxX) * 0.5
+        let centreZ = (bounds.minZ + bounds.maxZ) * 0.5
+        let yaw = frame.facingYawDegrees * Double.pi / 180
+        let cosYaw = cos(yaw)
+        let sinYaw = sin(yaw)
+        let vp = viewProjection(camera, width: max(1, width), height: max(1, height))
+        let root = rootMatrix(frame)
+        var left = Double.greatestFiniteMagnitude
+        var right = -Double.greatestFiniteMagnitude
+        var top = Double.greatestFiniteMagnitude
+        var bottom = -Double.greatestFiniteMagnitude
+        for x in [focus.minX, focus.maxX] {
+            for y in [focus.minY, focus.maxY] {
+                for z in [focus.minZ, focus.maxZ] {
+                    let local = Vec3((x - centreX) * scale, (y - bounds.minY) * scale, (z - centreZ) * scale)
+                    let p = project(root.transform(local), vp, width: max(1, width), height: max(1, height))
+                    left = min(left, p.x / max(1, width))
+                    right = max(right, p.x / max(1, width))
+                    top = min(top, p.y / max(1, height))
+                    bottom = max(bottom, p.y / max(1, height))
+                }
+            }
+        }
+        return Silhouette(x: left, y: top, width: right - left, height: bottom - top)
+    }
+
+    private static func solve(bounds: Bounds, camera: Camera, frame: Frame,
+                              width: Double, height: Double,
+                              guide: FramingGuide) -> Framing {
         let viewWidth = max(1, width)
         let viewHeight = max(1, height)
         let aspect = viewWidth / viewHeight
         let modelHeight = max(1e-4, bounds.maxY - bounds.minY)
         let scale = 1 / modelHeight
+        let centreX = (bounds.minX + bounds.maxX) * 0.5
+        let centreZ = (bounds.minZ + bounds.maxZ) * 0.5
+        let focus = guide.focus ?? bounds
         let halfW = (bounds.maxX - bounds.minX) * 0.5 * scale
         let halfD = (bounds.maxZ - bounds.minZ) * 0.5 * scale
+        let focusMinX = (focus.minX - centreX) * scale
+        let focusMaxX = (focus.maxX - centreX) * scale
+        let focusMinY = (focus.minY - bounds.minY) * scale
+        let focusMaxY = (focus.maxY - bounds.minY) * scale
+        let focusMinZ = (focus.minZ - centreZ) * scale
+        let focusMaxZ = (focus.maxZ - centreZ) * scale
         let yaw = frame.facingYawDegrees * Double.pi / 180
         let cosYaw = cos(yaw)
         let sinYaw = sin(yaw)
@@ -341,18 +463,27 @@ public enum CreatureStageCore {
         var offsetX = frame.offsetX
         var offsetY = frame.offsetY
 
-        // Corners of the normalised box, before the placement offset is added.
-        var corners: [Vec3] = []
-        corners.reserveCapacity(8)
-        for x in [-halfW, halfW] {
-            for y in [0.0, 1.0] {
-                for z in [-halfD, halfD] {
-                    corners.append(Vec3(x * cosYaw + z * sinYaw, y, -x * sinYaw + z * cosYaw))
+        func corners(minX: Double, maxX: Double, minY: Double, maxY: Double,
+                     minZ: Double, maxZ: Double) -> [Vec3] {
+            var out: [Vec3] = []
+            out.reserveCapacity(8)
+            for x in [minX, maxX] {
+                for y in [minY, maxY] {
+                    for z in [minZ, maxZ] {
+                        out.append(Vec3(x * cosYaw + z * sinYaw, y, -x * sinYaw + z * cosYaw))
+                    }
                 }
             }
+            return out
         }
 
-        func rect(atDistance d: Double) -> Silhouette {
+        // The box the fit is measured on, and the whole silhouette for the report.
+        let fitCorners = corners(minX: focusMinX, maxX: focusMaxX, minY: focusMinY, maxY: focusMaxY,
+                                 minZ: focusMinZ, maxZ: focusMaxZ)
+        let fullCorners = corners(minX: -halfW, maxX: halfW, minY: 0, maxY: 1,
+                                  minZ: -halfD, maxZ: halfD)
+
+        func box(_ points: [Vec3], atDistance d: Double) -> Silhouette {
             var cam = camera
             cam.distance = d
             let vp = viewProjection(cam, width: viewWidth, height: viewHeight)
@@ -360,7 +491,7 @@ public enum CreatureStageCore {
             var right = -Double.greatestFiniteMagnitude
             var top = Double.greatestFiniteMagnitude
             var bottom = -Double.greatestFiniteMagnitude
-            for corner in corners {
+            for corner in points {
                 let world = Vec3(corner.x * frame.sizeScale + offsetX,
                                  corner.y * frame.sizeScale + offsetY,
                                  corner.z * frame.sizeScale + frame.offsetZ)
@@ -373,8 +504,17 @@ public enum CreatureStageCore {
             return Silhouette(x: left, y: top, width: right - left, height: bottom - top)
         }
 
+        func rect(atDistance d: Double) -> Silhouette {
+            box(fitCorners, atDistance: d)
+        }
+
         func visibleWidth(_ d: Double) -> Double { 2 * d * tanHalfFov * aspect }
         func visibleHeight(_ d: Double) -> Double { 2 * d * tanHalfFov }
+
+        let maxWidth = guide.maxWidthFraction
+        let maxHeight = guide.maxHeightFraction
+        let centerY = guide.centerYFraction
+        let bottomMax = guide.bottomMaxFraction
 
         // Two rounds: fit, then recentre and re-anchor, then confirm the fit still holds after
         // the placement moved the box slightly nearer or further from the camera.
@@ -382,7 +522,7 @@ public enum CreatureStageCore {
             var i = 0
             while i < 10 {
                 let r = rect(atDistance: distance)
-                let need = max(r.width / maxWidthFraction, r.height / maxHeightFraction)
+                let need = max(r.width / maxWidth, r.height / maxHeight)
                 if abs(need - 1) <= fitTolerance { break }
                 distance = min(maxCameraDistance, max(minCameraDistance, distance * need))
                 i += 1
@@ -398,8 +538,8 @@ public enum CreatureStageCore {
             i = 0
             while i < 4 {
                 let r = rect(atDistance: distance)
-                let desired = min(max(centerYFraction, topMinFraction + r.height * 0.5),
-                                  bottomMaxFraction - r.height * 0.5)
+                let desired = min(max(centerY, topMinFraction + r.height * 0.5),
+                                  bottomMax - r.height * 0.5)
                 let delta = (r.y + r.height * 0.5 - desired) * visibleHeight(distance)
                 if abs(delta) <= 1e-4 { break }
                 offsetY += delta
@@ -408,7 +548,8 @@ public enum CreatureStageCore {
         }
 
         let r = rect(atDistance: distance)
-        let fits = r.width <= maxWidthFraction + 1e-3 && r.height <= maxHeightFraction + 1e-3 &&
+        let full = box(fullCorners, atDistance: distance)
+        let fits = r.width <= maxWidth + 1e-3 && r.height <= maxHeight + 1e-3 &&
             r.x >= -1e-3 && r.y >= -1e-3 && r.x + r.width <= 1 + 1e-3 && r.y + r.height <= 1 + 1e-3
         var resolvedCamera = camera
         resolvedCamera.distance = distance
@@ -417,7 +558,10 @@ public enum CreatureStageCore {
         resolvedFrame.offsetY = offsetY
         return Framing(camera: resolvedCamera, frame: resolvedFrame,
                        left: r.x, right: r.x + r.width, top: r.y, bottom: r.y + r.height,
-                       widthFraction: r.width, heightFraction: r.height, fits: fits)
+                       widthFraction: r.width, heightFraction: r.height,
+                       fullLeft: full.x, fullTop: full.y,
+                       fullWidthFraction: full.width, fullHeightFraction: full.height,
+                       fits: fits)
     }
 
     public static func lookAt(eye: Vec3, center: Vec3) -> Mat4 {        var f = center - eye

@@ -144,20 +144,65 @@ let screens: [(String, Double, Double)] = [
     ("768x1024", 768, 1024),   // iPad portrait
     ("2400x1080", 2400, 1080)  // landscape
 ]
-for (label, bounds) in [("trex", trexBounds), ("dragon", dragonBounds)] {
+/// Projected height, in view fractions, of one box inside the model's bounds at a given
+/// framing. Used to compare the dragon before and after No.028-B on the same box (its body).
+private func projectedHeight(bounds: CreatureStageCore.Bounds, box: CreatureStageCore.Bounds,
+                             camera: CreatureStageCore.Camera, frame: CreatureStageCore.Frame,
+                             w: Double, h: Double) -> Double {
+    let scale = 1 / max(1e-4, bounds.maxY - bounds.minY)
+    let cx = (bounds.minX + bounds.maxX) * 0.5
+    let cz = (bounds.minZ + bounds.maxZ) * 0.5
+    let vp = CreatureStageCore.viewProjection(camera, width: w, height: h)
+    let root = CreatureStageCore.rootMatrix(frame)
+    var top = Double.greatestFiniteMagnitude
+    var bottom = -Double.greatestFiniteMagnitude
+    for x in [box.minX, box.maxX] {
+        for y in [box.minY, box.maxY] {
+            for z in [box.minZ, box.maxZ] {
+                let local = Vec3((x - cx) * scale, (y - bounds.minY) * scale, (z - cz) * scale)
+                let p = CreatureStageCore.project(root.transform(local), vp, width: w, height: h)
+                top = min(top, p.y / h)
+                bottom = max(bottom, p.y / h)
+            }
+        }
+    }
+    return bottom - top
+}
+
+for (label, bounds, key) in [("trex", trexBounds, "trex"), ("dragon", dragonBounds, "fire-dragon")] {
+    let guide = CreatureStageCore.FramingGuide.forCreature(key)
     for (name, w, h) in screens {
-        let fr = CreatureStageCore.framing(bounds: bounds, width: w, height: h)
+        let fr = CreatureStageCore.framing(bounds: bounds, width: w, height: h, guide: guide)
         let tag = "\(label) \(name)"
         check("\(tag) box fits the frame", fr.fits, "w=\(fr.widthFraction) h=\(fr.heightFraction)")
-        check("\(tag) stays within 85% of the width", fr.widthFraction <= 0.86, "w=\(fr.widthFraction)")
-        check("\(tag) stays within 72% of the height", fr.heightFraction <= 0.73, "h=\(fr.heightFraction)")
+        check("\(tag) stays within the guide width", fr.widthFraction <= guide.maxWidthFraction + 0.01,
+              "w=\(fr.widthFraction)")
+        // A guide that frames a body box may fall back to the shipped whole-silhouette fit where
+        // that already fills more of the frame (iPad, landscape); then the guide's gate is not
+        // the one that decided it.
+        let fellBack = fr.heightFraction > guide.maxHeightFraction + 0.01
+        if fellBack {
+            let shipped = CreatureStageCore.framing(bounds: bounds, width: w, height: h)
+            check("\(tag) falls back to the shipped fit",
+                  abs(fr.camera.distance - shipped.camera.distance) < 1e-9 &&
+                  abs(fr.heightFraction - shipped.heightFraction) < 1e-9,
+                  "h=\(fr.heightFraction) shipped=\(shipped.heightFraction)")
+        } else {
+            check("\(tag) stays within the guide height", fr.heightFraction <= guide.maxHeightFraction + 0.01,
+                  "h=\(fr.heightFraction)")
+        }
         check("\(tag) is inside the screen",
               fr.left >= -0.01 && fr.right <= 1.01 && fr.top >= -0.01 && fr.bottom <= 1.01,
               "x=[\(fr.left),\(fr.right)] y=[\(fr.top),\(fr.bottom)]")
         check("\(tag) keeps the ground line on screen", fr.bottom <= 0.89 && fr.bottom > 0.35, "bottom=\(fr.bottom)")
-        if w / h < 0.6 { check("\(tag) still fills the width", fr.widthFraction >= 0.80, "w=\(fr.widthFraction)") }
-        print(String(format: "framing %@ %4.0fx%-4.0f distance=%.2f width=%.1f%% height=%.1f%% x=[%.0f,%.0f] y=[%.0f,%.0f]",
+        // on a tall phone the width is what binds, so the framed box must actually fill it
+        // (the dragon's fit is height-bound on purpose: its body is taller than it is wide)
+        if w / h < 0.6 && guide.focus == nil {
+            check("\(tag) still fills the width", fr.widthFraction >= 0.80, "w=\(fr.widthFraction)")
+        }
+        print(String(format: "framing %@ %4.0fx%-4.0f distance=%.2f width=%.1f%% height=%.1f%% full=%.0f%%x%.0f%% x=[%.0f,%.0f] y=[%.0f,%.0f]",
                      label, w, h, fr.camera.distance, fr.widthFraction * 100, fr.heightFraction * 100,
+                     fr.fullWidthFraction * 100, fr.fullHeightFraction * 100,
                      fr.left * w, fr.right * w, fr.top * h, fr.bottom * h))
         // the mouth the magic leaves from must stay on screen with the resolved camera
         let frVp = CreatureStageCore.viewProjection(fr.camera, width: w, height: h)
@@ -165,12 +210,65 @@ for (label, bounds) in [("trex", trexBounds), ("dragon", dragonBounds)] {
                                               frVp, width: w, height: h)
         check("\(tag) keeps the magic origin on screen", mouth.visible, "\(mouth)")
         // running the solver on its own answer must not drift (the renderers reuse one result)
-        let again = CreatureStageCore.framing(bounds: bounds, camera: fr.camera, frame: fr.frame, width: w, height: h)
+        let again = CreatureStageCore.framing(bounds: bounds, camera: fr.camera, frame: fr.frame,
+                                              width: w, height: h, guide: guide)
         check("\(tag) framing is stable",
               abs(again.widthFraction - fr.widthFraction) < 2e-3 && abs(again.heightFraction - fr.heightFraction) < 2e-3,
               "\(again.widthFraction)/\(fr.widthFraction)")
     }
 }
+
+// No.028-B: the dragon is framed on its body and head so it reads as large as the T. rex, while
+// the T. rex keeps the whole-silhouette numbers it shipped with.
+for (name, w, h) in screens {
+    let dragonGuide = CreatureStageCore.FramingGuide.forCreature("fire-dragon")
+    let dragonFraming = CreatureStageCore.framing(bounds: dragonBounds, width: w, height: h, guide: dragonGuide)
+    let before = CreatureStageCore.framing(bounds: dragonBounds, width: w, height: h)
+    let body = dragonGuide.focus!
+    let beforeBody = projectedHeight(bounds: dragonBounds, box: body, camera: before.camera,
+                                     frame: before.frame, w: w, h: h)
+    let afterBody = projectedHeight(bounds: dragonBounds, box: body, camera: dragonFraming.camera,
+                                    frame: dragonFraming.frame, w: w, h: h)
+    let grow = afterBody / max(1e-6, beforeBody)
+    // the brief asks for 1.6-2.2x; the wing tips leaving the sides is what buys it
+    let portraitPhone = w / h < 0.6
+    let wanted = portraitPhone ? 1.6 : 1.0
+    check("dragon body is \(grow)x the No.028 size on \(name)", grow >= wanted && grow <= 2.2,
+          "before=\(beforeBody) after=\(afterBody)")
+    // on a tall phone the whole silhouette is wider than the screen: the wing tips are out
+    if portraitPhone {
+        check("dragon wings leave the sides on \(name)", dragonFraming.fullWidthFraction > 1.05,
+              "full=\(dragonFraming.fullWidthFraction)")
+    }
+    // the head and the mouth stay inside: the flame must have somewhere to go
+    let vpFramed = CreatureStageCore.viewProjection(dragonFraming.camera, width: w, height: h)
+    let rootFramed = CreatureStageCore.rootMatrix(dragonFraming.frame)
+    let modelScale = 1 / (dragonBounds.maxY - dragonBounds.minY)
+    let modelCX = (dragonBounds.minX + dragonBounds.maxX) * 0.5
+    let modelCZ = (dragonBounds.minZ + dragonBounds.maxZ) * 0.5
+    func onScreen(_ point: Vec3) -> CreatureStageCore.Projected {
+        let local = Vec3((point.x - modelCX) * modelScale,
+                         (point.y - dragonBounds.minY) * modelScale,
+                         (point.z - modelCZ) * modelScale)
+        return CreatureStageCore.project(rootFramed.transform(local), vpFramed, width: w, height: h)
+    }
+    let headTop = onScreen(Vec3(0, 3.49, 2.3))
+    let headMouth = onScreen(Vec3(0, 2.847, 2.477))
+    check("dragon head stays in frame on \(name)", headTop.visible && headTop.y >= 0 && headTop.y <= h,
+          "top=\(headTop)")
+    check("dragon mouth stays in frame on \(name)", headMouth.visible && headMouth.y >= 0 && headMouth.y <= h,
+          "mouth=\(headMouth)")
+    // the T. rex is untouched: same distance and box as before the guide existed
+    let trexNow = CreatureStageCore.framing(bounds: trexBounds, width: w, height: h)
+    let trexWhole = CreatureStageCore.framing(bounds: trexBounds, width: w, height: h,
+                                              guide: CreatureStageCore.FramingGuide.whole)
+    check("T. rex framing is unchanged on \(name)",
+          abs(trexNow.camera.distance - trexWhole.camera.distance) < 1e-9 &&
+          abs(trexNow.widthFraction - trexWhole.widthFraction) < 1e-9 &&
+          abs(trexNow.heightFraction - trexWhole.heightFraction) < 1e-9,
+          "\(trexNow.camera.distance)/\(trexWhole.camera.distance)")
+}
+
 // a wide dragon on a tall phone needs a longer lens than the long, narrow T. rex
 let trexPortrait = CreatureStageCore.framing(bounds: trexBounds, width: 1080, height: 2400)
 let dragonPortrait = CreatureStageCore.framing(bounds: dragonBounds, width: 1080, height: 2400)

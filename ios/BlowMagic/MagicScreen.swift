@@ -106,7 +106,7 @@ struct MagicScreen: View {
                         arOpening = true;touch=false
                         capture.stop { showAR = true; arOpening = false }
                     }.disabled(capture.media.busy || arOpening).accessibilityLabel(tr("AR空間配置（試作）"))
-                    Button { guard !capture.media.busy else{return}; touch=false;autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
+                    Button { guard !capture.media.busy else{return}; touch=false;autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.haptics.play(.cameraSwitch);capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
                 }.padding(12).glassPanel(18) }
                 if displayMode == 0 && !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
                 Spacer()
@@ -116,6 +116,7 @@ struct MagicScreen: View {
                         guard !capture.media.busy else { return }
                         touch = false
                         displayMode = (displayMode + 1) % 3
+                        capture.haptics.play(.panelToggle)
                     } label: {
                         Image(systemName: displayMode == 2 ? "eye" : "eye.slash")
                             .frame(width: 44, height: 44)
@@ -141,7 +142,7 @@ struct MagicScreen: View {
                     HStack { Text(tr("感度")).font(.caption); Slider(value:$sensitivity,in:0.5...2).onChange(of:sensitivity){ capture.setSensitivity(Float($0)) } }
                     Toggle(capture.front ? tr("口元自動追跡") : tr("相手の顔を自動追跡"), isOn:$autoTrack).font(.caption)
                     }.font(.caption)
-                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{creature = $0 ? MagicEditionAccess.creature(creatureChoice) : 0})).font(.caption); if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=MagicEditionAccess.creature($0)} } }
+                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{creature = $0 ? MagicEditionAccess.creature(creatureChoice) : 0})).font(.caption).onChange(of:creature){_ in capture.haptics.play(.creatureToggle)}; if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=MagicEditionAccess.creature($0);capture.haptics.play(.creatureToggle)} } }
                     DisclosureGroup(tr("MY MAGIC CREATURE（持ち込み3D）")) {
                         Text(tr("端末内のGLB・PNG・JPEGを読み込みます。外部に送信しません。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
                         Text(tr("対応：GLB（30MBまで）。静的・骨格付き・アニメーション付き・複数パーツに対応。アニメーションは先頭フレームのポーズで表示します。テクスチャは埋め込みPNG（各2048pxまで）。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
@@ -168,7 +169,7 @@ struct MagicScreen: View {
                     }.font(.caption)
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Magic.allCases,id:\.self) { m in
                         let chosen = effect == m
-                        Button { capture.sfx.ui("ui_tap");effect=m } label: { Text(tr(m.rawValue)).font(.subheadline.weight(chosen ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(chosen ? AnyShapeStyle(m.accent.opacity(0.85)) : AnyShapeStyle(Color.white.opacity(0.10)),in:RoundedRectangle(cornerRadius:12,style:.continuous)).overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(chosen ? Color.white.opacity(0.55) : Color.white.opacity(0.12),lineWidth:1)).shadow(color:chosen ? m.accent.opacity(0.55) : .clear,radius:8) }
+                        Button { capture.sfx.ui("ui_tap");capture.haptics.play(.magicSelect);effect=m } label: { Text(tr(m.rawValue)).font(.subheadline.weight(chosen ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(chosen ? AnyShapeStyle(m.accent.opacity(0.85)) : AnyShapeStyle(Color.white.opacity(0.10)),in:RoundedRectangle(cornerRadius:12,style:.continuous)).overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(chosen ? Color.white.opacity(0.55) : Color.white.opacity(0.12),lineWidth:1)).shadow(color:chosen ? m.accent.opacity(0.55) : .clear,radius:8) }
                     }}.animation(.easeOut(duration:0.16),value:effect)
                     flamePicker
                     HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR && !arOpening,held:$touch)
@@ -386,6 +387,8 @@ struct MagicParticles: View {
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
         let sourceReady = !custom3D || stage.mouthPoint() != nil
         capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:sourceReady ? power : 0,touch:touch && sourceReady,ready:sourceReady && size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
+        // No.028-C: the same moment that makes the sound makes the buzz (T-set「バイブ」).
+        capture.haptics.update(power:Double(sourceReady ? power : 0),touch:touch && sourceReady,ready:sourceReady && size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
         stage.setEffect(Magic.allCases.firstIndex(of:effect) ?? 0)
         stage.setPower(capture.cameraStatus.isEmpty || labFixture ? power : 0)
         guard capture.cameraStatus.isEmpty || labFixture,power > 0.025, size.width > 0, size.height > 0 else { emissionCarry=0; return }

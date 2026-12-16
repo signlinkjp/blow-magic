@@ -14,6 +14,8 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     let media = MagicMedia()
     private var mediaObservation: AnyCancellable?
     let sfx=MagicAudio()
+    /// No.028-C: the T-set「バイブ」 player shares this object's lifetime with the audio engine.
+    let haptics=MagicHaptics()
     private let frameLock = NSLock()
     private var latestFrame: CVPixelBuffer?
     private var latestTime: TimeInterval = 0
@@ -171,14 +173,14 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     func start() {
         guard !isActive else { return }
         setActive(true); generation += 1
-        sfx.start("live",mic:micEnabled);media.onSound={[weak self] name in self?.sfx.ui(name)};requestCamera(); requestMic()
+        sfx.start("live",mic:micEnabled);media.onSound={[weak self] name in self?.sfx.ui(name);self?.haptics.play(sound:name)};media.onHaptic={[weak self] event in self?.haptics.play(event)};requestCamera(); requestMic()
     }
     func startAudioOnly() {
         guard !isActive else { return }
         setActive(true); generation += 1; sfx.start("ar",mic:micEnabled);requestMic()
     }
     func stop(completion: (() -> Void)? = nil) {
-        media.stop(); sfx.stop();clearFrame(); setActive(false); power = 0; mouth = nil
+        media.stop(); sfx.stop();haptics.reset();clearFrame(); setActive(false); power = 0; mouth = nil
         sessionQueue.async { [weak self] in
             guard let self=self else{return}
             if self.session.isRunning { self.session.stopRunning() }
@@ -443,6 +445,8 @@ struct CameraPreview: UIViewRepresentable {
 // Only camera + effect layers are exported; no UI and no audio track.
 final class MagicMedia: ObservableObject {
     var onSound:((String)->Void)?
+    /// No.028-C: the outcome of a capture, so 設定「バイブ」 can confirm or warn.
+    var onHaptic:((HapticCore.Event)->Void)?
     @Published private(set) var recording=false
     @Published private(set) var busy=false
     @Published private(set) var status=""
@@ -562,7 +566,7 @@ final class MagicMedia: ObservableObject {
             let pts=CMTime(seconds:max(0,now-recordingStart),preferredTimescale:60000)
             guard adapter.append(buffer,withPresentationTime:pts) else {throw NSError(domain:"MagicMedia",code:2)}
             count+=1
-        } catch {fail(tr("録画に失敗しました"))}
+        } catch {onHaptic?(.failed);fail(tr("録画に失敗しました"))}
     }
     private func setup(_ size:CGSize) throws {
         let file=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mp4"); url=file
@@ -585,7 +589,7 @@ final class MagicMedia: ObservableObject {
                 self.fail(tr("録画できる映像がありません")); return
             }
             input.markAsFinished(); self.writer=nil; self.input=nil; self.adapter=nil; self.url=nil
-            writer.finishWriting { DispatchQueue.main.async { if writer.status == .completed {self.saveVideo(url)} else {try? FileManager.default.removeItem(at:url); self.busy=false;self.status=tr("動画生成に失敗しました")} } }
+            writer.finishWriting { DispatchQueue.main.async { if writer.status == .completed {self.saveVideo(url)} else {try? FileManager.default.removeItem(at:url); self.busy=false;self.status=tr("動画生成に失敗しました");self.onHaptic?(.failed)} } }
         }
     }
     /// Encode queue only: finish cleanup before unlocking UI for a new recording.
@@ -612,7 +616,7 @@ final class MagicMedia: ObservableObject {
     private func save(cleanup:URL?=nil, changes:@escaping ()->Void){
         PHPhotoLibrary.requestAuthorization(for:.addOnly){ auth in
             guard auth == .authorized || auth == .limited else { DispatchQueue.main.async {self.status=tr("写真ライブラリへの追加許可が必要です");self.busy=false;if let cleanup {try? FileManager.default.removeItem(at:cleanup)}};return }
-            PHPhotoLibrary.shared().performChanges(changes){ok,_ in DispatchQueue.main.async {self.status=ok ? tr("写真アプリに保存しました") : tr("保存に失敗しました");if ok {if let old=self.lastShareURL,old != cleanup {try? FileManager.default.removeItem(at:old)};self.lastShareURL=cleanup}else if let cleanup {try? FileManager.default.removeItem(at:cleanup)};self.busy=false}}
+            PHPhotoLibrary.shared().performChanges(changes){ok,_ in DispatchQueue.main.async {self.status=ok ? tr("写真アプリに保存しました") : tr("保存に失敗しました");self.onHaptic?(ok ? .saved : .failed);if ok {if let old=self.lastShareURL,old != cleanup {try? FileManager.default.removeItem(at:old)};self.lastShareURL=cleanup}else if let cleanup {try? FileManager.default.removeItem(at:cleanup)};self.busy=false}}
         }
     }
 }

@@ -241,24 +241,40 @@ def skinned(g, b, world, time):
 # --------------------------------------------------------------------------- camera
 
 def framing_camera(bounds_lo, bounds_hi, width, height, fov=42.0, yaw_deg=22.0, pitch_deg=8.0,
-                   max_w=0.85, max_h=0.72, center_y=0.55, size_scale=1.0):
+                   max_w=0.85, max_h=0.72, center_y=0.55, size_scale=1.0,
+                   focus_lo=None, focus_hi=None):
     """Faithful port of `CreatureStageCore.framing` (Swift) / `CreatureStageCore.kt`.
 
     Input is the rest-pose box in *model* units; the solver only uses extents, so it is
     scale-invariant and matches whatever the phone computes for the same box.
+
+    `focus_lo` / `focus_hi` are the box the fit is measured on (No.028: the dragon is framed on
+    its body and head, so its wing tips may leave the sides). When they are omitted the whole
+    bounds box is framed, which is the T. rex behaviour and the old numbers.
     """
     tan_half = math.tan(math.radians(fov) / 2)
     aspect = width / height
     model_h = max(1e-4, float(bounds_hi[1] - bounds_lo[1]))
     scale = 1.0 / model_h
-    half_w = (bounds_hi[0] - bounds_lo[0]) * 0.5 * scale
-    half_d = (bounds_hi[2] - bounds_lo[2]) * 0.5 * scale
+    cx_full = (bounds_lo[0] + bounds_hi[0]) * 0.5
+    cz_full = (bounds_lo[2] + bounds_hi[2]) * 0.5
+    if focus_lo is None or focus_hi is None:
+        focus_lo, focus_hi = bounds_lo, bounds_hi
+        half_w = (bounds_hi[0] - bounds_lo[0]) * 0.5 * scale
+        half_d = (bounds_hi[2] - bounds_lo[2]) * 0.5 * scale
+        f_lo = (-half_w, 0.0, -half_d)
+        f_hi = (half_w, 1.0, half_d)
+    else:
+        f_lo = (float(focus_lo[0] - cx_full) * scale, float(focus_lo[1] - bounds_lo[1]) * scale,
+                float(focus_lo[2] - cz_full) * scale)
+        f_hi = (float(focus_hi[0] - cx_full) * scale, float(focus_hi[1] - bounds_lo[1]) * scale,
+                float(focus_hi[2] - cz_full) * scale)
     yaw = math.radians(yaw_deg)
     cy, sy = math.cos(yaw), math.sin(yaw)
     corners = []
-    for x in (-half_w, half_w):
-        for y in (0.0, 1.0):
-            for z in (-half_d, half_d):
+    for x in (f_lo[0], f_hi[0]):
+        for y in (f_lo[1], f_hi[1]):
+            for z in (f_lo[2], f_hi[2]):
                 corners.append((x * cy + z * sy, y, -x * sy + z * cy))
     corners = np.array(corners, dtype=np.float64)
 
@@ -443,7 +459,7 @@ def srgb_to_linear(x):
 
 def render(glb, out, size, anim=None, time=0.35, jaw=0.0, yaw=22.0, pitch=8.0, fov=42.0,
            bg=(0.035, 0.045, 0.06), fit=True, dist=4.2, label=None, expose=1.0, zoom=1.0,
-           focus=None):
+           focus=None, fit_w=0.85, fit_h=0.72, fit_focus=None):
     import moderngl
     g, b = load_glb(glb)
     key = 'fire-dragon' if 'fire' in str(glb).lower() or 'dragon' in str(glb).lower() else 'trex'
@@ -475,7 +491,10 @@ def render(glb, out, size, anim=None, time=0.35, jaw=0.0, yaw=22.0, pitch=8.0, f
     allpos = np.concatenate([p['pos'] for p in prims])
     if fit:
         eye, target, fov_used, dist_used, (ox, oy) = framing_camera(lo, hi, width, height, fov=fov,
-                                                                   yaw_deg=yaw, pitch_deg=pitch)
+                                                                   yaw_deg=yaw, pitch_deg=pitch,
+                                                                   max_w=fit_w, max_h=fit_h,
+                                                                   focus_lo=(fit_focus[0:3] if fit_focus else None),
+                                                                   focus_hi=(fit_focus[3:6] if fit_focus else None))
         if focus:
             node = next((n for n in g['nodes'] if n.get('name') == focus), None)
             if node is not None:
@@ -520,7 +539,15 @@ def render(glb, out, size, anim=None, time=0.35, jaw=0.0, yaw=22.0, pitch=8.0, f
     proj[3, 2] = -1
     proj = proj.T.astype('f4')
 
-    prog['u_model'].write(np.eye(4, dtype='f4').T.tobytes())
+    # No.028: the stage places the model with `rootMatrix` — a yaw that turns the model's own
+    # +Z forward toward the camera, then the solver's centring offsets. Applying the same
+    # matrix here keeps the preview on the same view (head-on, symmetric wings) as the app.
+    rot = np.eye(4)
+    yr_ = math.radians(yaw)
+    rot[0, 0], rot[0, 2], rot[2, 0], rot[2, 2] = math.cos(yr_), math.sin(yr_), -math.sin(yr_), math.cos(yr_)
+    model = np.eye(4)
+    model[:3, 3] = np.array([ox, oy, 0.0]) if fit else np.array([0.0, 0.0, 0.0])
+    prog['u_model'].write((model @ rot).T.astype('f4').tobytes())
     prog['u_view'].write(view.tobytes())
     prog['u_proj'].write(proj.tobytes())
     prog['u_eye'].value = tuple(float(v) for v in eye)
@@ -674,10 +701,18 @@ def main():
     ap.add_argument('--focus', default=None, help='node name to aim at, e.g. Head')
     ap.add_argument('--no-fit', action='store_true')
     ap.add_argument('--dist', type=float, default=4.2)
+    # No.028: the frame gates. The dragon is framed on body and head with its wing tips allowed
+    # past the sides, which is simply a wider width gate (1.0 = exactly the screen width).
+    ap.add_argument('--fit-w', type=float, default=0.85)
+    ap.add_argument('--fit-h', type=float, default=0.72)
+    ap.add_argument('--fit-focus', default=None,
+                    help='x0,y0,z0,x1,y1,z1 box the fit is measured on (dragon body and head)')
     a = ap.parse_args()
     w, h = (int(x) for x in a.size.lower().split('x'))
     render(a.glb, a.out, (w, h), anim=a.anim, time=a.time, jaw=a.jaw, yaw=a.yaw, pitch=a.pitch,
-           fov=a.fov, fit=not a.no_fit, dist=a.dist, expose=a.expose, zoom=a.zoom, focus=a.focus)
+           fov=a.fov, fit=not a.no_fit, dist=a.dist, expose=a.expose, zoom=a.zoom, focus=a.focus,
+           fit_w=a.fit_w, fit_h=a.fit_h,
+           fit_focus=([float(v) for v in a.fit_focus.split(',')] if a.fit_focus else None))
 
 
 if __name__ == '__main__':

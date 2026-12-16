@@ -147,14 +147,28 @@ class CreatureStageCoreTest {
             floatArrayOf(2400f, 1080f)  // landscape
         )
         for ((name, bounds) in listOf("trex" to trexBounds, "dragon" to dragonBounds)) {
+            val guide = CreatureStageCore.FramingGuide.forCreature(name)
             for (screen in screens) {
                 val w = screen[0]
                 val h = screen[1]
-                val framing = CreatureStageCore.framing(bounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h)
+                val framing = CreatureStageCore.framing(
+                    bounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h, guide
+                )
                 val tag = "$name ${w.toInt()}x${h.toInt()}"
                 assertTrue("$tag fits", framing.fits)
-                assertTrue("$tag width ${framing.widthFraction}", framing.widthFraction <= 0.86f)
-                assertTrue("$tag height ${framing.heightFraction}", framing.heightFraction <= 0.73f)
+                // the guide's gates decide the fit, or the shipped whole-silhouette framing does
+                val shipped = CreatureStageCore.framing(
+                    bounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h
+                )
+                val byGuide = framing.widthFraction <= guide.maxWidthFraction + 0.01f &&
+                    framing.heightFraction <= guide.maxHeightFraction + 0.01f
+                assertTrue(
+                    "$tag width ${framing.widthFraction} height ${framing.heightFraction}",
+                    byGuide || (
+                        abs(framing.widthFraction - shipped.widthFraction) < 1e-6f &&
+                            abs(framing.heightFraction - shipped.heightFraction) < 1e-6f
+                        )
+                )
                 assertTrue(
                     "$tag inside x=[${framing.left},${framing.right}] y=[${framing.top},${framing.bottom}]",
                     framing.left >= -0.01f && framing.right <= 1.01f &&
@@ -162,10 +176,16 @@ class CreatureStageCoreTest {
                 )
             }
         }
-        // the dragon's wingspan is twice its height, so it needs a longer lens than the T. rex
+        // No.028-B: the dragon's body reads about twice as large on a phone and its wing tips
+        // leave the sides; the T. rex keeps the numbers it shipped with.
+        val dragonGuide = CreatureStageCore.FramingGuide.DRAGON
+        val framed = CreatureStageCore.framing(
+            dragonBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, 1080f, 2400f, dragonGuide
+        )
+        assertTrue("dragon body height ${framed.heightFraction}", framed.heightFraction >= 0.39f)
+        assertTrue("dragon wings out ${framed.fullWidthFraction}", framed.fullWidthFraction > 1.05f)
         val trex = CreatureStageCore.framing(trexBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, 1080f, 2400f)
-        val dragon = CreatureStageCore.framing(dragonBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, 1080f, 2400f)
-        assertTrue("trex=${trex.camera.distance} dragon=${dragon.camera.distance}", dragon.camera.distance > trex.camera.distance + 1f)
+        assertTrue("trex keeps 85% x 53%", abs(trex.widthFraction - 0.85f) < 0.01f && abs(trex.heightFraction - 0.53f) < 0.01f)
     }
 
     @Test

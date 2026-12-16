@@ -2561,6 +2561,34 @@
       "Impossibile condividere",
       "แชร์ไม่สำเร็จ",
       "Không thể chia sẻ"
+    ],
+    "バイブ": [
+      "バイブ",
+      "Vibration",
+      "振动",
+      "震動",
+      "진동",
+      "Vibración",
+      "Vibration",
+      "Vibration",
+      "Vibração",
+      "Vibrazione",
+      "การสั่น",
+      "Rung"
+    ],
+    "端末が振動しない設定のときは振動しません。": [
+      "端末が振動しない設定のときは振動しません。",
+      "Stays silent when vibration is turned off on the device.",
+      "设备关闭振动时不会振动。",
+      "裝置關閉震動時不會震動。",
+      "기기에서 진동을 끈 경우에는 울리지 않습니다.",
+      "No vibra si la vibración está desactivada en el dispositivo.",
+      "Ne vibre pas si la vibration est désactivée sur l’appareil.",
+      "Vibriert nicht, wenn die Vibration am Gerät ausgeschaltet ist.",
+      "Não vibra se a vibração estiver desligada no aparelho.",
+      "Non vibra se la vibrazione è disattivata sul dispositivo.",
+      "จะไม่สั่นหากปิดการสั่นบนอุปกรณ์",
+      "Không rung nếu thiết bị đã tắt rung."
     ]
   }
 }

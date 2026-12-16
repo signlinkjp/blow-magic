@@ -473,8 +473,11 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let size = stageSize
         guard size.width > 1, size.height > 1 else { return }
         let bounds = CreatureStageCore.Bounds.of(pose.boundsMin, pose.boundsMax)
+        // No.028-B: the dragon is framed on its body and head (wing tips may leave the sides);
+        // the T. rex and imported characters keep the whole-silhouette fit they shipped with.
         let resolved = CreatureStageCore.framing(bounds: bounds,
-                                                 width: Double(size.width), height: Double(size.height))
+                                                 width: Double(size.width), height: Double(size.height),
+                                                 guide: CreatureStageCore.FramingGuide.forCreature(spec.key))
         framing = resolved
         creatureRoot.simdTransform = CreatureStageLighting.simd(
             CreatureStageCore.rootMatrix(resolved.frame) * normaliseMatrix
