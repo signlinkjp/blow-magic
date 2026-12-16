@@ -133,9 +133,65 @@ Vision がフレームキューを塞ぐ・録画合成が main）は直して�
 最初の版は1回のサンプルで即再バインドしたため media smoke の録画を中断させた（16KB）。
 3回待ち＋撮影中スキップに変更して CI が通ることを確認した。
 
-## 7. 残り・次の判断
+## 8. No.028-B ドラゴンのフレーミング（トモアキさん指示 12-17「ドラゴンをもっと大きく」）
 
-1. 実機で「3D ON→カメラ」「録画中の操作」「通話割り込み後の復帰」を確認。
-2. ハプティクス（バイブ）は未実装。Tセット準拠で入れるなら別途（12言語文言・両OS・設定トグル）。
-3. ドラゴンの画面内サイズは設計ゲート（翼を切らない）を守った結果。大きく見せたい場合は
-   ゲート変更の判断が必要（比較画像を `downloads/blow-magic-preview/` に用意）。
+### 何が問題だったか
+`CreatureStageCore.framing` は「翼を切らずに全体を収める」ゲート（幅85%・高さ72%）で解いていた。
+ドラゴンのシルエットは **幅 7.98 × 高さ 3.80 × 奥行 8.18**（翼幅が体高の約2.3倍）なので、
+翼幅が先にゲートに当たり、胴体は画面高の **約18%（設計上の箱で22%）** しか出ていなかった。
+T-REX（54%）と並べると明確に見劣りする。
+
+### 変更（`FramingGuide`）
+- クリーチャーごとに「測る箱（focus）」とゲートを持たせた。既定 `WHOLE` は従来どおり全体。
+- ドラゴン（`DRAGON`）は **胴体＋首＋頭の箱** `x[-1.0,1.0] y[0,3.49] z[-2.0,2.5628]` で測り、
+  幅92%・高さ **40%**・中心y 0.52。翼端（|x|>1）と尻尾（z<-2）は枠外に出る。
+  数値は `fire-dragon.glb` の頂点から測り、`tests/no028_contract.py` が GLB と突き合わせる。
+- **「以前より小さくはしない」**：focus で解いた胴体の投影高が、従来の全体フィットのそれより
+  小さいときは従来解を返す。iPad（768x1024）・横画面（2400x1080）は従来と完全一致。
+- 適用は iOS `CreatureStage.applyFraming`（`FramingGuide.forCreature(spec.key)`）と
+  Android `CreatureStageView.framingFor`（`if (kind == DRAGON) DRAGON else WHOLE`）。
+- `Framing` に `fullLeft/fullTop/fullWidthFraction/fullHeightFraction`（全体シルエットの実測）を追加。
+
+### 数値（390x844、iOS と同じ数式）
+| | 変更前 | 変更後 |
+| --- | --- | --- |
+| camera distance | 7.08 | 3.05 |
+| 胴体＋頭（focus箱）の画面高 | 18.7% | **40.0%（約2.1倍）** |
+| 全体シルエット幅 | 85% | 205%（翼端が左右へ） |
+| 口元の画面y | 0.52 | 0.48（炎の余白あり） |
+| 足元の画面y | 0.63 | 0.72（操作パネルのすぐ上） |
+| T-REX | distance 2.56 / 85% / 54.4% | **完全一致（不変）** |
+
+横画面・タブレットは従来解（2400x1080: 1.87 / 71.6% / 71.9%）。
+
+### テスト
+- `tests/stage/main.swift`（Swift 138/138）と `tests/CreatureStageTest.kt`（Kotlin 128/128）：
+  拡大率が **1.6〜2.2倍**に入ること、縦画面で翼が画面外に出ること、頭と口元が枠内であること、
+  T-REX のフレーミングが従来と1e-9で一致すること、iPad/横画面で従来解に戻ること。
+- `android/.../CreatureStageCoreTest.kt`（gradle）も同じ前提に更新。
+- `tools/lab/check_stage_parity.py` にドラゴンのガイド定数を追加（iOS/Android のドリフト検出）。
+
+## 9. No.028-C バイブ（Tセット準拠、トモアキさん指示）
+
+- `HapticCore`（Swift/Kotlin 同一実装）：イベント表 `cue(event, power)` と、
+  息の連続値を「開始→ピーク1回→終了」に落とす `Session`（開始0.12・終了0.05・
+  ピーク0.80・再発火0.35秒）。強さは息の強さに比例。
+- プレイヤー：iOS `MagicHaptics`（`UIImpactFeedbackGenerator` を強さで使い分け、
+  success/warning/error は `UINotificationFeedbackGenerator`、`UISelectionFeedbackGenerator` は選択）。
+  Android `MagicHaptics`（`Vibrator` の `VibrationEffect.createOneShot` を振幅＝強さで、
+  Vibrator の無い端末は `HapticFeedbackConstants`）。
+- 設定：`@AppStorage("magic.haptic")` / `prefs "haptic"`、12言語「バイブ」＋
+  「端末が振動しない設定のときは振動しません。」、「操作設定を初期値へ戻す」でONへ復帰。
+- 振動する瞬間：発動（start/peak/end）／魔法切替／カメラ切替／3D合成ON・OFF／
+  操作パネル切替／シャッター／録画開始・停止（音名→ハプティクスの共通変換）／保存成功・失敗。
+- 息の連続入力では鳴り続けない（エッジ検出＋再発火制限）。3D表示中や撮影中も同じ。
+
+## 10. 残り・次の判断
+
+1. 実機で「3D ON→カメラ」「録画中の操作」「通話割り込み後の復帰」を確認（No.028 から継続）。
+2. バイブの体感（強さ・長さ）は実機でしか決められない。数値は共有コアで固定してあるので、
+   実機の感想に合わせて `HapticCore.cue` の1表を直せば両OSに同時に効く。
+3. ドラゴンの大きさは 1.6〜2.2倍の上限側（約2.1倍）。さらに大きくするなら
+   `DRAGON_MAX_HEIGHT_FRACTION`（現在0.40）を上げるだけで、テストの範囲も一緒に動かす。
+4. `no028_contract` を CI の契約リストに足す1行が GitHub App の workflows 権限で push できない。
+   トモアキさん側の追記が必要（`.github/workflows/no027-a2-verification.yml`）。
