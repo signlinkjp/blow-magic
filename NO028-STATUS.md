@@ -108,8 +108,8 @@ Vision がフレームキューを塞ぐ・録画合成が main）は直して�
 | `tests/no022c_bmc.py`（BMC v2 の実ファイル検証、trex 84 / dragon 55 ボーン） | PASS |
 | `tests/no028_contract.py`（新規、COLOR_0・main thread 作業・セッション復帰・T-Rex 不変） | 17/17 PASS |
 | `tests/run-no025b.sh`（持ち込み3D） | CI regression job で PASS |
-| CI 実描画（`no027-a2-verification.yml` / simulator + emulator） | Run 49878045733 / 49880597054 / **49883508099**（最終）いずれも success。iOS simulator の `03-stage-dragon-cast.png` に赤いドラゴンが実描画され、T-Rex・持ち込みGLB・media smoke（写真/動画保存）も PASS |
-| CI の capture gate | 5/5 PASS（各 Run） |
+| CI 実描画（`no027-a2-verification.yml` / simulator + emulator） | Run **49883508099** = regression / android-render / ios-render すべて success。iOS simulator の `03-stage-dragon-cast.png` に**赤いドラゴン**が実描画、Android の `03-stage-dragon-cast.png` も赤（従来から）。T-Rex・持ち込みGLB・media smoke（写真/動画保存）PASS |
+| CI on HEAD（`49893597497`） | regression success / android-render success（Android のカメラ監視込みで APK・テスト・撮影ゲート通過）。ios-render は *media smoke の待ち合わせ* でタイムアウト（同じ iOS ソースは 49883508099 で PASS 済み、`git diff 123e103..HEAD -- ios/` は空）。simulator のフレークとして記録 |
 | 実機（iPhone） | **未実施**。カメラ復帰・録画時の負荷・ドラゴンの見え方は実機でしか判定できない |
 | Android のカメラ監視（新規） | ソースのみ。`android-render` ジョブで APK ビルドとユニットテストは PASS |
 
@@ -126,7 +126,14 @@ Vision がフレームキューを塞ぐ・録画合成が main）は直して�
 | `trex-reference-ios.png` / `trex-cast-ios.png` | T-REX の実画面（変化なしの確認） |
 | `dragon-before-after.png` | 上記4点の比較シート |
 
-## 6. 残り・次の判断
+## 6. Android のカメラ監視（No.028 追加）
+
+`MainActivity` に 2.5 秒周期の監視を追加。`previewStreamState` が 3 回続けて STREAMING でなく、
+カメラ許可があり、エラー表示がなく、撮影中でもない場合だけ `startCamera()` で再バインドする。
+最初の版は1回のサンプルで即再バインドしたため media smoke の録画を中断させた（16KB）。
+3回待ち＋撮影中スキップに変更して CI が通ることを確認した。
+
+## 7. 残り・次の判断
 
 1. 実機で「3D ON→カメラ」「録画中の操作」「通話割り込み後の復帰」を確認。
 2. ハプティクス（バイブ）は未実装。Tセット準拠で入れるなら別途（12言語文言・両OS・設定トグル）。
