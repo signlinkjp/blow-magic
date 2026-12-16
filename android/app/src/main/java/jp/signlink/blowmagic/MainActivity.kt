@@ -393,9 +393,9 @@ class MainActivity : ComponentActivity() {
             h.postDelayed(probe,250)
         }
     }
-    override fun onStart(){ super.onStart(); micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this);micSwitch.isChecked=micEnabled;sensitivitySlider.progress=((sensitivity-.5f)*100).roundToInt();visible=true;sfx.start(micEnabled); media.resume(); particles.resume(); stage?.resume(); startCamera(); startMic(); refreshPower() }
+    override fun onStart(){ super.onStart(); micEnabled=MagicPreferences.mic(this);sensitivity=MagicPreferences.sensitivity(this);micSwitch.isChecked=micEnabled;sensitivitySlider.progress=((sensitivity-.5f)*100).roundToInt();visible=true;sfx.start(micEnabled); media.resume(); particles.resume(); stage?.resume(); startCamera(); startMic(); refreshPower(); startCameraWatchdog() }
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(!hasFocus&&::particles.isInitialized){touch=false;micPower=0f;refreshPower();sfx.cancelCast()}}
-    override fun onStop(){ media.pause();sfx.pause(); visible=false; touch=false; stopMic(); particles.pause(); cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); cameraBound=false; clearAim(); stage?.pause(); super.onStop() }
+    override fun onStop(){ ui.removeCallbacks(cameraWatchdog); media.pause();sfx.pause(); visible=false; touch=false; stopMic(); particles.pause(); cameraToken++; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); cameraBound=false; clearAim(); stage?.pause(); super.onStop() }
     override fun onDestroy(){ media.close();sfx.release();stage?.release();stage=null; controller?.clearImageAnalysisAnalyzer(); controller?.unbind(); if(faceDetectorInitialized) faceDetector.close(); super.onDestroy() }
     private fun composite(w:Int,h:Int):Bitmap? {
         if(!visible || preview.previewStreamState.value != PreviewView.StreamState.STREAMING || preview.width<=0 || preview.height<=0 || particles.width<=0 || particles.height<=0)return null
@@ -412,6 +412,22 @@ class MainActivity : ComponentActivity() {
         } finally {camera.recycle()}
     }
     private var faceDetectorInitialized=false
+    private val ui=android.os.Handler(android.os.Looper.getMainLooper())
+    /** No.028: iOS gets a heartbeat in Capture; Android gets the same net here. A camera that is
+     *  bound but no longer streaming (surface loss, camera service restart, MediaTek quirks) used
+     *  to stay dead until the screen was left and entered again. */
+    private val cameraWatchdog=object:Runnable{
+        override fun run(){
+            if(!visible)return
+            if(allowed(Manifest.permission.CAMERA) && cameraStatus.text.length==0 && preview.previewStreamState.value!=PreviewView.StreamState.STREAMING){
+                Log.w("BlowMagic","CAMERA_WATCHDOG rebinding after a stalled preview")
+                cameraBound=false
+                startCamera()
+            }
+            ui.postDelayed(this,2500)
+        }
+    }
+    private fun startCameraWatchdog(){ ui.removeCallbacks(cameraWatchdog); ui.postDelayed(cameraWatchdog,2500) }
     private fun startCamera(){
         if(!allowed(Manifest.permission.CAMERA)){ cameraStatus.text=tr("カメラ許可なし（設定で変更）"); return }
         val token=++cameraToken
