@@ -442,7 +442,7 @@ def srgb_to_linear(x):
 
 
 def render(glb, out, size, anim=None, time=0.35, jaw=0.0, yaw=22.0, pitch=8.0, fov=42.0,
-           bg=(0.035, 0.045, 0.06), fit=True, dist=4.2, label=None, expose=1.0):
+           bg=(0.035, 0.045, 0.06), fit=True, dist=4.2, label=None, expose=1.0, zoom=1.0):
     import moderngl
     g, b = load_glb(glb)
     key = 'fire-dragon' if 'fire' in str(glb).lower() or 'dragon' in str(glb).lower() else 'trex'
@@ -475,6 +475,10 @@ def render(glb, out, size, anim=None, time=0.35, jaw=0.0, yaw=22.0, pitch=8.0, f
     if fit:
         eye, target, fov_used, dist_used, (ox, oy) = framing_camera(lo, hi, width, height, fov=fov,
                                                                    yaw_deg=yaw, pitch_deg=pitch)
+        if zoom != 1.0:
+            # A detail crop of the same camera line: distance scaled toward the creature.
+            eye = target + (eye - target) * zoom
+            fov_used = fov
     else:
         lo, hi = allpos.min(0), allpos.max(0)
         center = (lo + hi) * 0.5
@@ -656,12 +660,13 @@ def main():
     ap.add_argument('--pitch', type=float, default=8.0)
     ap.add_argument('--fov', type=float, default=42.0)
     ap.add_argument('--expose', type=float, default=1.0)
+    ap.add_argument('--zoom', type=float, default=1.0)
     ap.add_argument('--no-fit', action='store_true')
     ap.add_argument('--dist', type=float, default=4.2)
     a = ap.parse_args()
     w, h = (int(x) for x in a.size.lower().split('x'))
     render(a.glb, a.out, (w, h), anim=a.anim, time=a.time, jaw=a.jaw, yaw=a.yaw, pitch=a.pitch,
-           fov=a.fov, fit=not a.no_fit, dist=a.dist, expose=a.expose)
+           fov=a.fov, fit=not a.no_fit, dist=a.dist, expose=a.expose, zoom=a.zoom)
 
 
 if __name__ == '__main__':

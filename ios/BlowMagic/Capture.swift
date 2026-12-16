@@ -19,6 +19,15 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     private var latestTime: TimeInterval = 0
     private let ci = CIContext()
     private func clearFrame() { frameLock.lock(); latestFrame=nil; frameLock.unlock() }
+    /// No.028: the capture pipeline takes the pixel buffer and converts it on its own queue.
+    /// Building a CGImage from a 1080p buffer on the main thread cost 10-20 ms per recorded
+    /// frame, on top of the overlay render, and that stack is what stuttered the preview while
+    /// recording.
+    func cameraBuffer(maxAge: TimeInterval = 0.5) -> CVPixelBuffer? {
+        frameLock.lock(); let frame=latestFrame; let time=latestTime; frameLock.unlock()
+        guard ProcessInfo.processInfo.systemUptime-time < maxAge else { return nil }
+        return frame
+    }
     func cameraImage() -> UIImage? {
         frameLock.lock(); let frame=latestFrame; let time=latestTime; frameLock.unlock()
         guard ProcessInfo.processInfo.systemUptime-time < 0.5, let frame=frame else { return nil }
@@ -49,6 +58,10 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     private var analysisIsFront = false
     private var lastFrameAt: TimeInterval = 0
     private var lastAnalysis: TimeInterval = 0
+    /// No.028: face passes per second. 10 Hz keeps mouth tracking responsive; 5 Hz is enough
+    /// while a 3D creature is composited, and the extra headroom is what keeps the preview smooth
+    /// on older phones (Vision on a 1080p frame is ~40-60 ms).
+    private var analysisRate: Double = 10
     private var visionBusy = false
     private var interrupted = false
     private var lastRecovery: TimeInterval = 0
@@ -151,6 +164,10 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     private let videoOutput = AVCaptureVideoDataOutput()
 
     func setSensitivity(_ value: Float) { audioQueue.async { self.sensitivity = value } }
+    /// No.028: the screen lowers the face-pass rate when a 3D creature is on stage.
+    func setAnalysisRate(_ hz: Double) {
+        stateLock.lock(); analysisRate = min(10, max(3, hz)); stateLock.unlock()
+    }
     func start() {
         guard !isActive else { return }
         setActive(true); generation += 1
@@ -254,15 +271,52 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         let live=active, enabled=analysisEnabled, blocked=interrupted
         let since=ProcessInfo.processInfo.systemUptime-lastFrameAt
         stateLock.unlock()
-        guard live, enabled, !blocked, session.isRunning, since > 2.0 else { return }
+        guard live, enabled, !blocked else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now-lastRecovery > 2 else { return }
+        if !session.isRunning {
+            // No.028: the session can stop without an interruption (a media-services reset, a
+            // thermal trip, an input that failed mid-swap). The old heartbeat only looked at a
+            // session that still claimed to be running, so this state was terminal: the preview
+            // stayed black until the screen was left and entered again.
+            lastRecovery = now
+            NSLog("Capture: session stopped while active (%.1f s since last frame), restarting", since)
+            DispatchQueue.main.async { if self.isActive { self.cameraStatus = tr("カメラ準備中") } }
+            requestCamera()
+            return
+        }
+        guard since > 2.0 else { return }
         lastRecovery = now
-        NSLog("Capture: no frame for %.1f s, restarting the session", since)
+        stateLock.lock(); sinceRestart += 1; let attempts = sinceRestart; stateLock.unlock()
+        NSLog("Capture: no frame for %.1f s (restart %d), restarting the session", since, attempts)
         session.stopRunning()
         if isActive, !isInterrupted { session.startRunning() }
-        stateLock.lock(); lastFrameAt = ProcessInfo.processInfo.systemUptime; sinceRestart += 1; let attempts = sinceRestart; stateLock.unlock()
-        if attempts >= 3 { DispatchQueue.main.async { if self.isActive { self.cameraStatus = tr("カメラ利用不可") } } }
+        stateLock.lock(); lastFrameAt = ProcessInfo.processInfo.systemUptime; stateLock.unlock()
+        if attempts >= 3 {
+            // Three silent restarts in a row: stop trusting the session and rebuild it from the
+            // device up. Still no frame after that reports 「カメラ利用不可」 instead of pretending.
+            DispatchQueue.main.async { if self.isActive { self.cameraStatus = tr("カメラ準備中") } }
+            rebuildSession()
+        }
+    }
+
+    /// session queue only. No.028: last-resort recovery. Removes every input and output, builds
+    /// the session again and starts it, so a session left in a bad state by the system can
+    /// recover without the user leaving the screen.
+    private func rebuildSession() {
+        NSLog("Capture: rebuilding the capture session after repeated silence")
+        if session.isRunning { session.stopRunning() }
+        session.beginConfiguration()
+        session.inputs.forEach { session.removeInput($0) }
+        session.outputs.forEach { session.removeOutput($0) }
+        session.commitConfiguration()
+        stateLock.lock(); let frontSide = analysisIsFront; stateLock.unlock()
+        let position: AVCaptureDevice.Position = frontSide ? .front : .back
+        stateLock.lock(); let token = cameraToken; stateLock.unlock()
+        configure(position: position, token: token)
+        if !session.isRunning {
+            DispatchQueue.main.async { if self.isActive { self.cameraStatus = tr("カメラ利用不可") } }
+        }
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -272,7 +326,8 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         stateLock.lock()
         lastFrameAt = now; sinceRestart = 0
         let enabled=analysisEnabled, token=cameraToken, frontSide=analysisIsFront
-        let due = enabled && !visionBusy && now-lastAnalysis >= 0.10
+        let perSecond = analysisRate
+        let due = enabled && !visionBusy && now-lastAnalysis >= 1.0/perSecond
         if due { lastAnalysis = now; visionBusy = true }
         stateLock.unlock()
         guard due else {return}
@@ -410,22 +465,49 @@ final class MagicMedia: ObservableObject {
     func requestPhoto() { guard !busy else{return}; photo=true;onSound?("ui_shutter"); photoToken+=1; let token=photoToken; busy=true; status=tr("写真を準備中"); DispatchQueue.main.asyncAfter(deadline:.now()+2) { if self.photo && self.photoToken==token {self.photo=false; self.busy=false; self.status=tr("カメラ映像を取得できません")} } }
     func start() { guard !busy,MagicEditionAccess.video else{return}; recording=true; onSound?("rec_start");busy=true; started=ProcessInfo.processInfo.systemUptime; last=0; dimensions = .zero; status=tr("● 録画中（最大15秒・無音）"); encodeQueue.async { self.count=0; self.encodeFailed=false }; DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} } }
     func wantsFrame(_ now:TimeInterval)->Bool { photo || (recording && now-last>=1.0/15.0) }
-    func ingest(camera:UIImage, overlay:UIImage, viewSize:CGSize, now:TimeInterval) {
-        guard wantsFrame(now),viewSize.width>0,viewSize.height>0 else{return}
+    /// Main thread: one frame of admission, shared by both ingest paths.
+    private func admit(_ viewSize:CGSize, now:TimeInterval)->(CGSize,Bool,TimeInterval)? {
+        guard wantsFrame(now),viewSize.width>0,viewSize.height>0 else{return nil}
         let size:CGSize
         if recording && dimensions != .zero {size=dimensions} else {
-            guard let (w,h)=MediaMath.dimensions(width:Double(viewSize.width),height:Double(viewSize.height),video:!photo) else{return}
+            guard let (w,h)=MediaMath.dimensions(width:Double(viewSize.width),height:Double(viewSize.height),video:!photo) else{return nil}
             size=CGSize(width:w,height:h)
         }
         // Admit one frame at a time; never accumulate large images on the encode queue.
-        guard frameSlot.wait(timeout:.now()) == .success else{return}
+        guard frameSlot.wait(timeout:.now()) == .success else{return nil}
         let shot=photo
-        let recordingStart=started
         if shot {photo=false} else {last=now; dimensions=size}
+        return (size,shot,started)
+    }
+    func ingest(camera:UIImage, overlay:UIImage, viewSize:CGSize, now:TimeInterval) {
+        guard let (size,shot,recordingStart)=admit(viewSize,now:now) else{return}
         let slot=frameSlot
         encodeQueue.async { [weak self] in
             defer {slot.signal()}
             guard let self=self else{return}
+            let format=UIGraphicsImageRendererFormat(); format.scale=1; format.opaque=true
+            let image=UIGraphicsImageRenderer(size:size,format:format).image { _ in
+                UIColor.black.setFill(); UIRectFill(CGRect(origin:.zero,size:size))
+                let scale=max(viewSize.width/camera.size.width,viewSize.height/camera.size.height)
+                let w=camera.size.width*scale,h=camera.size.height*scale
+                let sx=size.width/viewSize.width,sy=size.height/viewSize.height
+                camera.draw(in:CGRect(x:(viewSize.width-w)/2*sx,y:(viewSize.height-h)/2*sy,width:w*sx,height:h*sy))
+                overlay.draw(in:CGRect(origin:.zero,size:size))
+            }
+            self.accept(image,size:size,now:now,recordingStart:recordingStart,photo:shot)
+        }
+    }
+    /// No.028: the camera pixel buffer is handed over as-is and turned into an image on the encode
+    /// queue, so the main thread never pays for a 1080p Core Image render per recorded frame.
+    func ingest(buffer:CVPixelBuffer, overlay:UIImage, viewSize:CGSize, now:TimeInterval) {
+        guard let (size,shot,recordingStart)=admit(viewSize,now:now) else{return}
+        let slot=frameSlot
+        encodeQueue.async { [weak self] in
+            defer {slot.signal()}
+            guard let self=self else{return}
+            let source=CIImage(cvPixelBuffer:buffer)
+            guard let cg=self.ci.createCGImage(source,from:source.extent) else{return}
+            let camera=UIImage(cgImage:cg)
             let format=UIGraphicsImageRendererFormat(); format.scale=1; format.opaque=true
             let image=UIGraphicsImageRenderer(size:size,format:format).image { _ in
                 UIColor.black.setFill(); UIRectFill(CGRect(origin:.zero,size:size))

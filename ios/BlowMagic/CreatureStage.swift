@@ -78,6 +78,8 @@ final class CreatureStageUIView: UIView {
     private let customLamp=SCNNode()
     private var customLightIntensity:Double=0
     private var customLightTime:Double=0
+    /// No.028: bumps on every 3D selection so a slower worker result cannot replace a newer one.
+    private var stageGeneration = 0
     private let customColors:[UIColor]=[.systemCyan,.systemTeal,.systemOrange,.systemCyan,.systemBlue,.systemPink]
 
     init(handle: CreatureStageHandle) {
@@ -167,25 +169,38 @@ final class CreatureStageUIView: UIView {
     func setKind(_ value: Int) {
         guard value != kind else { return }
         kind = value
+        stageGeneration &+= 1
         controller?.stop()
         controller = nil
         handle.ready = false
         guard value != 0 else { sceneView.scene = nil; sceneView.isPlaying = false; return }
         let spec = value == 2 ? CreatureLabSpec.trex : CreatureLabSpec.fireDragon
-        guard let (model, pose) = CreatureStageAssets.load(spec: spec) else {
-            NSLog("CreatureStage: model missing for %@", spec.key)
-            return
+        // No.028: reading the BMC (4 MB of geometry) and building 68k skinned vertices used to
+        // happen on the main thread on the first toggle, which froze the live camera for about a
+        // second. The model is parsed and the SceneKit scene built on a worker, then adopted here
+        // in one step; a newer selection discards the older result.
+        let generation = stageGeneration
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            guard let (model, pose) = CreatureStageAssets.load(spec: spec) else {
+                NSLog("CreatureStage: model missing for %@", spec.key)
+                return
+            }
+            let built = CreatureStageController(model: model, pose: pose, spec: spec,
+                                                sceneView: self.sceneView)
+            DispatchQueue.main.async {
+                guard self.stageGeneration == generation, self.kind == (spec.key == CreatureLabSpec.trex.key ? 2 : 1) else { return }
+                self.controller = built
+                built.stageSize = self.bounds.size
+                self.sceneView.scene = built.scene
+                self.sceneView.delegate = built
+                self.sceneView.pointOfView = built.cameraNode
+                self.sceneView.isPlaying = true
+                built.start()
+                self.handle.controller = built
+                self.handle.ready = true
+            }
         }
-        let controller = CreatureStageController(model: model, pose: pose, spec: spec,
-                                                 sceneView: sceneView)
-        self.controller = controller
-        sceneView.scene = controller.scene
-        sceneView.delegate = controller
-        sceneView.pointOfView = controller.cameraNode
-        sceneView.isPlaying = true
-        controller.start()
-        handle.controller = controller
-        handle.ready = true
     }
 
     override func layoutSubviews() {
@@ -199,9 +214,20 @@ final class CreatureStageUIView: UIView {
 
 enum CreatureStageAssets {
     private static var cache: [String: (CreatureModel, CreatureLabPose)] = [:]
+    private static let lock = NSLock()
+
+    /// No.028: parse both bundled creatures ahead of the first toggle so switching to a 3D
+    /// creature does not start from a cold 4 MB decode while the camera is running.
+    static func preload() {
+        DispatchQueue.global(qos: .utility).async {
+            for spec in CreatureLabSpec.all { _ = load(spec: spec) }
+        }
+    }
 
     static func load(spec: CreatureLabSpec) -> (CreatureModel, CreatureLabPose)? {
-        if let hit = cache[spec.key] { return hit }
+        lock.lock()
+        if let hit = cache[spec.key] { lock.unlock(); return hit }
+        lock.unlock()
         let name = (spec.assetName as NSString).deletingPathExtension
         let directory = (spec.assetName as NSString).deletingLastPathComponent
         guard let url = Bundle.main.url(forResource: name, withExtension: "bmc", subdirectory: directory)
@@ -209,7 +235,7 @@ enum CreatureStageAssets {
         do {
             let model = try CreatureModel(data: Data(contentsOf: url))
             let pose = CreatureLabPose(model: model, spec: spec)
-            cache[spec.key] = (model, pose)
+            lock.lock(); cache[spec.key] = (model, pose); lock.unlock()
             return (model, pose)
         } catch {
             NSLog("CreatureStage: failed to read %@: %@", url.lastPathComponent, "\(error)")
@@ -442,7 +468,9 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     /// inside the frame. Both the transform and the camera come from the shared solver, so the
     /// mouth projection, the magic origin and Android's Filament camera agree.
     private func applyFraming() {
-        let size = stageSize.width > 1 ? stageSize : sceneView.bounds.size
+        // No.028: never read the view here — the controller is built on a worker. The view hands
+        // its size over through `stageSize` when it adopts the controller or lays out.
+        let size = stageSize
         guard size.width > 1, size.height > 1 else { return }
         let bounds = CreatureStageCore.Bounds.of(pose.boundsMin, pose.boundsMax)
         let resolved = CreatureStageCore.framing(bounds: bounds,
@@ -624,7 +652,10 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let dt = lastTime == 0 ? 1.0 / 60.0 : time - lastTime
         lastTime = time
 
-        let size = stageSize.width > 1 ? stageSize : sceneView.bounds.size
+        // No.028: the view's size arrives through `stageSize`; this callback runs on the render
+        // thread, so it must not read UIKit.
+        guard stageSize.width > 1, stageSize.height > 1 else { return }
+        let size = stageSize
         let width = Double(size.width)
         let height = Double(size.height)
         let stageCamera = framing?.camera ?? CreatureStageCore.camera
@@ -717,7 +748,15 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     /// The scene alone, transparent, at the requested size (for photo/video compositing).
     func snapshot(size: CGSize) -> UIImage? {
         guard size.width > 1, size.height > 1 else { return nil }
+        // No.028: `snapshot()` renders the drawable at the screen's 3x scale, which costs tens of
+        // milliseconds on the main thread — at 15 fps that is what made recording stutter. A video
+        // frame only needs about 480x960, so the drawable scale is lowered to match, then restored.
+        let boundsWidth = max(1, sceneView.bounds.width)
+        let needed = max(1, min(3, size.width / boundsWidth))
+        let previous = sceneView.contentScaleFactor
+        if needed < previous - 0.01 { sceneView.contentScaleFactor = needed }
         let image = sceneView.snapshot()
+        if sceneView.contentScaleFactor != previous { sceneView.contentScaleFactor = previous }
         if abs(image.size.width - size.width) < 1 && abs(image.size.height - size.height) < 1 { return image }
         let renderer = UIGraphicsImageRenderer(size: size)
         return renderer.image { _ in

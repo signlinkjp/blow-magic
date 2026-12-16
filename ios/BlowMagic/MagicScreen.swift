@@ -186,7 +186,11 @@ struct MagicScreen: View {
                 importURL(url,glb:url.pathExtension.lowercased()=="glb")
             }catch {customIssue = .corruptContainer;customMessage=""}
         }
-        .onChange(of:creature){value in if value != 0 {invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID()}}
+        .onChange(of:creature){value in if value != 0 {invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID()}
+            // No.028: a 3D creature already costs a SceneKit pass per frame; the face pass drops
+            // to 6 Hz so the camera keeps its headroom on older phones.
+            capture.setAnalysisRate(value != 0 ? 6 : 10)
+        }
         .onAppear {
             if initialCreature != 0 { creature = initialCreature; creatureChoice = initialCreature }
             if forceCast { touch = true }
@@ -196,6 +200,7 @@ struct MagicScreen: View {
             runImportSmokeTest()
             capture.runMediaSmokeIfRequested()
             if let path=CustomCreatureLab.path {importLabFile(path)}
+            capture.setAnalysisRate(creature != 0 ? 6 : 10)
             if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() }
         }
         .onDisappear { invalidateImport(); if !showAR && !arOpening {capture.stop()}; touch=false }
@@ -693,7 +698,7 @@ struct MagicParticles: View {
                     let frame=renderBatch(size:geo.size)
                     batchFrame=frame
                     let now=ProcessInfo.processInfo.systemUptime
-                    if phase == .active,capture.cameraStatus.isEmpty,capture.media.wantsFrame(now),let camera=capture.cameraImage(),geo.size.width>0,geo.size.height>0 {
+                    if phase == .active,capture.cameraStatus.isEmpty,capture.media.wantsFrame(now),let buffer=capture.cameraBuffer(),geo.size.width>0,geo.size.height>0 {
                         let renderer=ImageRenderer(content:Canvas { ctx,size in draw(ctx,size:size,now:date,batch:frame) }.frame(width:geo.size.width,height:geo.size.height))
                         renderer.scale=capture.media.recording ? 1 : min(1080/geo.size.width,1920/geo.size.height)
                         if let canvas=renderer.uiImage {
@@ -704,7 +709,7 @@ struct MagicParticles: View {
                                     canvas.draw(in:CGRect(origin:.zero,size:geo.size))
                                 }
                             } else { overlay=canvas }
-                            capture.media.ingest(camera:camera,overlay:overlay,viewSize:geo.size,now:now)
+                            capture.media.ingest(buffer:buffer,overlay:overlay,viewSize:geo.size,now:now)
                         }
                     }
                 }

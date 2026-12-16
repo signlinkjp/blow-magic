@@ -144,8 +144,11 @@ checks = {
     'the writer is only touched on the encode queue':
         'private func accept(_ image:UIImage,size:CGSize,now:TimeInterval,recordingStart:TimeInterval,photo shot:Bool)' in capture
         and 'DispatchQueue.main.async { [weak self] in\n            guard let self=self else{return}\n            self.recording=false; self.busy=false; self.photo=false; self.status=message' in capture
-        and capture.count('guard frameSlot.wait(timeout:.now()) == .success else{return}') == 2
-        and capture.count('defer {slot.signal()}') == 2,
+        # No.028: admission moved into one helper (`admit`) so the three paths — still/video from
+        # a UIImage, the same from the camera pixel buffer, and the AR composite — cannot drift.
+        and 'guard frameSlot.wait(timeout:.now()) == .success else{return}' in capture
+        and 'private func admit(_ viewSize:CGSize, now:TimeInterval)' in capture
+        and capture.count('defer {slot.signal()}') == 3,
 
     # 4. audio returns after an interruption
     'a finished audio interruption releases the mute':

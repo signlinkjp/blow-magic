@@ -3,6 +3,11 @@ import ARKit
 import AVFoundation
 
 @main struct BlowMagicApp: App {
+    init() {
+        // No.028: warm the two bundled creature models while the home screen is up, so the first
+        // 「3D合成」 toggle does not decode 4 MB of geometry in front of a running camera.
+        CreatureStageAssets.preload()
+    }
     var body: some Scene { WindowGroup { MagicHome() } }
 }
 

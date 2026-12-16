@@ -24,7 +24,10 @@ class Reader:
 
 def check(name, expected_joints, expected_rigid):
     r = Reader(ROOT / 'ios' / 'BlowMagic' / 'models' / (name + '.bmc'))
-    assert r.take('4sI') == (b'BMC1', 1)
+    magic, version = r.take('4sI')
+    assert magic == b'BMC1'
+    # No.028: v2 appends a per-vertex COLOR_0 block (4 floats) after the UVs.
+    assert version in (1, 2), version
     names = r.take('I')[0]
     for _ in range(names):
         r.skip(r.take('H')[0])
@@ -49,6 +52,8 @@ def check(name, expected_joints, expected_rigid):
             material, vertices, indices = r.take('III')
             index16 = r.take('B')[0]
             r.skip(vertices * (3 + 3 + 2) * 4)
+            if version >= 2:
+                r.skip(vertices * 4 * 4)
             joint_indices = r.take(str(vertices * 4) + 'H')
             weights = r.take(str(vertices * 4) + 'f')
             r.skip(indices * (2 if index16 else 4))
