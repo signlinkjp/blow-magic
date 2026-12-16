@@ -442,7 +442,8 @@ def srgb_to_linear(x):
 
 
 def render(glb, out, size, anim=None, time=0.35, jaw=0.0, yaw=22.0, pitch=8.0, fov=42.0,
-           bg=(0.035, 0.045, 0.06), fit=True, dist=4.2, label=None, expose=1.0, zoom=1.0):
+           bg=(0.035, 0.045, 0.06), fit=True, dist=4.2, label=None, expose=1.0, zoom=1.0,
+           focus=None):
     import moderngl
     g, b = load_glb(glb)
     key = 'fire-dragon' if 'fire' in str(glb).lower() or 'dragon' in str(glb).lower() else 'trex'
@@ -475,6 +476,15 @@ def render(glb, out, size, anim=None, time=0.35, jaw=0.0, yaw=22.0, pitch=8.0, f
     if fit:
         eye, target, fov_used, dist_used, (ox, oy) = framing_camera(lo, hi, width, height, fov=fov,
                                                                    yaw_deg=yaw, pitch_deg=pitch)
+        if focus:
+            node = next((n for n in g['nodes'] if n.get('name') == focus), None)
+            if node is not None:
+                index = g['nodes'].index(node)
+                head = world[index][:3, 3]
+                target_pos = (head - origin) * s_norm
+                shift = target_pos - np.array([0.0, target[1], 0.0])
+                eye = eye + shift
+                target = target + shift
         if zoom != 1.0:
             # A detail crop of the same camera line: distance scaled toward the creature.
             eye = target + (eye - target) * zoom
@@ -661,12 +671,13 @@ def main():
     ap.add_argument('--fov', type=float, default=42.0)
     ap.add_argument('--expose', type=float, default=1.0)
     ap.add_argument('--zoom', type=float, default=1.0)
+    ap.add_argument('--focus', default=None, help='node name to aim at, e.g. Head')
     ap.add_argument('--no-fit', action='store_true')
     ap.add_argument('--dist', type=float, default=4.2)
     a = ap.parse_args()
     w, h = (int(x) for x in a.size.lower().split('x'))
     render(a.glb, a.out, (w, h), anim=a.anim, time=a.time, jaw=a.jaw, yaw=a.yaw, pitch=a.pitch,
-           fov=a.fov, fit=not a.no_fit, dist=a.dist, expose=a.expose, zoom=a.zoom)
+           fov=a.fov, fit=not a.no_fit, dist=a.dist, expose=a.expose, zoom=a.zoom, focus=a.focus)
 
 
 if __name__ == '__main__':

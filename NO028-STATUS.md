@@ -1,0 +1,111 @@
+# BLOW MAGIC!! No.028 — ドラゴンの発色・カメラの停止・設計書との差分
+
+2026-12-17 / 基点 `fix/blow-magic-no027-import-guard`（`9db4188`、TestFlight 0.5.0 Build 9 と同内容）
+作業ブランチ `no028-camera-dragon-quality`。**TestFlight 発火・main マージはしていない。**
+
+トモアキさんの指摘（12-17 03:30 受領）は3点:
+1. カメラが作動しない／フリーズする
+2. 恐竜の3D品質は良いが、ドラゴンの品質を上げる
+3. 設計書どおりに動くよう仕上げる
+
+---
+
+## 1. ドラゴンが白かった原因（最重要）
+
+`assets/creaturelab/models/fire-dragon.glb` は、**色をすべて頂点カラー（COLOR_0）で持っている**。
+アルベド画像はほぼ白（平均 200,200,200）で、本来の色は頂点に:
+
+| 部位 | COLOR_0（線形） | 見た目 |
+| --- | --- | --- |
+| 鱗 Scales | 0.233, 0.038, 0.010 | 深紅 |
+| 腹板 Plates | 0.625, 0.282, 0.073 | 琥珀 |
+| 翼膜 Membrane | 0.323, 0.051, 0.007 | 赤 |
+| 棘 Spike | 0.025, 0.003, 0.003 | ほぼ黒 |
+
+- Android は GLB を Filament で直接読むので、この色が出る（茶色に見えていたのはこれ）。
+- iOS は `tools/lab/convert_model.py` で BMC 形式に変換するが、**COLOR_0 を書き出していなかった**ため
+  SceneKit では真っ白に描画されていた。No.026-E の記録にある「iOS だけ白飛び／テクスチャ欠け」の正体。
+
+### 直したこと
+- `tools/lab/convert_model.py` — BMC **v2** として頂点あたり RGBA float4 の色ブロックを追加。
+- `ios/BlowMagic/CreatureLabModel.swift` — v1/v2 両対応で読み込み、`Primitive.colors` に保持。
+- `ios/BlowMagic/CreatureStage.swift` / `CreatureLabScreen.swift` — 頂点色があるときだけ
+  `SCNGeometrySource(semantic: .color)` を付与（SceneKit は diffuse に乗算する）。
+  真っ白（T-Rex は COLOR_0 なし）のときは付与しないので、**恐竜の見た目は1ピクセルも変わらない**。
+- 併せて、ドラゴンの材質（鱗・腹板・翼膜・角）は authoring どおりの PBR をそのまま使用。
+
+### 見た目（デスクトップPBRプレビュー、アプリと同じ framing 数式）
+- 変更前（Build 9 の iOS 実画面）: `downloads/blow-magic-preview/dragon-before-ios-build9.png`
+- 変更後: `downloads/blow-magic-preview/dragon-after-desktop.png`
+- 頭部の質感: `downloads/blow-magic-preview/dragon-head-desktop.png`（角・眼光・歯・舌・腹板）
+- 比較シート: `downloads/blow-magic-preview/dragon-before-after.png`
+
+プレビューは `tools/lab/glb_pbr_preview.py`（Mesa/llvmpipe の OpenGL で、GLB の
+テクスチャ・法線・スキン・アニメ・頂点色をそのまま描く）。SceneKit の実描画ではない。
+
+---
+
+## 2. カメラが止まる／固まる原因と対策（iOS）
+
+No.025 で5原因（キューの取り合い・割り込み監視なし・動作中セッションの入力差し替え・
+Vision がフレームキューを塞ぐ・録画合成が main）は直していたが、Build 9 の実機でまだ
+「カメラが動かない・フリーズする」が出たため、残りを潰した。
+
+| # | 原因 | 対策 |
+| --- | --- | --- |
+| 1 | **3Dキャラを初めてONにした瞬間、BMC 4MB の解析と6.8万頂点の SceneKit 構築を main thread で実行**（実測感で約1秒の停止） | 解析と構築を worker queue へ。main では結果を adopt するだけ。世代トークンで古い結果を破棄。起動時に両キャラを `preload()` |
+| 2 | **`heartbeat` が「session.isRunning が true のまま無音」しか救えなかった** → 実際に止まったセッション（メディアサービスリセット・熱・入力差し替え失敗）は復帰不能だった | 「active なのに stopped」を検知して `requestCamera()`。3回連続で無音なら `rebuildSession()` で device から作り直す |
+| 3 | 録画・写真のたびに main thread で **1080p の CIImage→CGImage 変換**と**画面3倍スケールの `sceneView.snapshot()`** を実行（毎フレーム 50〜90ms） | カメラの `CVPixelBuffer` をそのまま encode queue へ渡し、変換はそこで実施。snapshot は出力サイズ相当まで drawable scale を落として復元 |
+| 4 | 3D表示中も Vision（1回 40〜60ms）を 10Hz で回していた | 3D表示中は 6Hz に。`setAnalysisRate` で明示 |
+| 5 | レンダースレッドが `sceneView.bounds`（UIKit）を読んでいた | `stageSize` 経由に統一 |
+
+`Capture.swift` / `CreatureStage.swift` / `MagicScreen.swift` / `BlowMagicApp.swift`。
+
+> 実機での再現確認はまだ。CI（simulator）ではカメラ自体が無いため、セッション復帰の
+> 実地確認は実機のみ。ソース契約 `tests/no028_contract.py` で構造は固定した。
+
+---
+
+## 3. 設計書との突き合わせ（`docs/NO023-MAGIC-AND-CUSTOM-CREATURES.md` と No.018-A 指示）
+
+| 項目 | 状態 | 備考 |
+| --- | --- | --- |
+| 6魔法（風・泡・炎・氷・水・花）共有ID 0–5 | 適合 | `no026d_contract` 22/22 |
+| 息で量・速度・大きさ・強さが変わり、止めると減衰 | 適合 | No.025/026 から不変 |
+| 顔追跡・口元追跡・タップ照準・前後カメラ | 適合 | 顔パスは3D表示中 6Hz に（No.028） |
+| ドラゴン／T-REX の PBR・顎リグ・口内発射原点 | 適合 | No.024 で口元投影を修正済み。No.028 でドラゴンの発色を復旧 |
+| ドラゴンの目・歯・舌・角 | 適合 | 画像確認済み（`dragon-head-desktop.png`） |
+| まばたき | 一部 | ドラゴンに瞼ボーンが無いため、頭の沈みのみ。目の閉止は不可（素材仕様） |
+| 接地影（二層） | 適合 | `no026d_contract` |
+| FREE/PRO（無料=ドラゴン・写真、PRO=恐竜・動画） | 適合 | `EditionPolicy` |
+| 12言語 | 適合 | `localization_contract` 全キー解決 |
+| 音源15種・音量・無音15秒動画 | 適合 | `no026d_audio` |
+| 持ち込み3D（GLB 30MB、スキン・アニメ先頭フレーム・複数パーツ・向き） | 適合 | `no025b_contract` |
+| AR 配置・ピンチ/回転/移動・保存後の共有 | 適合 | `no026d_contract`／`ar_capture_contract` |
+| 撮影に UI・顔枠を入れない | 適合 | 合成はカメラ＋魔法＋3Dのみ |
+| **ハプティクス（発射時の振動）** | **未実装** | 設計チェックリストで OPEN のまま。Tセットの「バイブ」にも未対応 |
+| 持ち込み3Dの AR 配置 | 未対応 | 既知の残件（No.026-E から継続） |
+| 持ち込み3Dのアニメ再生 | 未対応 | 先頭フレーム固定（仕様として明記） |
+| ドラゴンの画面内サイズ | 仕様どおり | 翼を切らずに全体を収める枠（幅85%・高さ72%）のため画面高の約2割。**翼端を画面外に出せば大きくできるが設計ゲートに反する**ため、比較画像のみ用意 |
+
+---
+
+## 4. 検証
+
+| 種別 | 結果 |
+| --- | --- |
+| Python 契約 15本（no022b / no023k / no023k_icon / no024 / no025 / no026d / no026d_audio / performance / edition / localization / home_settings / ar_capture / dev_metrics / no025b / custom_import_parity） | 全 PASS（no025 は No.028 の3経路に合わせて更新） |
+| `tests/no022c_bmc.py`（BMC v2 の実ファイル検証、trex 84 / dragon 55 ボーン） | PASS |
+| `tests/no028_contract.py`（新規、COLOR_0・main thread 作業・セッション復帰・T-Rex 不変） | 17/17 PASS |
+| `tests/run-no025b.sh`（持ち込み3D） | CI regression job で PASS |
+| CI 実描画（`no027-a2-verification.yml` / simulator + emulator） | Run 49878045733（COLOR_0）/ 49880597054（カメラ）で確認 |
+| 実機（iPhone） | **未実施**。カメラ復帰・録画時の負荷・ドラゴンの見え方は実機でしか判定できない |
+
+---
+
+## 5. 残り・次の判断
+
+1. 実機で「3D ON→カメラ」「録画中の操作」「通話割り込み後の復帰」を確認。
+2. ハプティクス（バイブ）は未実装。Tセット準拠で入れるなら別途（12言語文言・両OS・設定トグル）。
+3. ドラゴンの画面内サイズは設計ゲート（翼を切らない）を守った結果。大きく見せたい場合は
+   ゲート変更の判断が必要（比較画像を `downloads/blow-magic-preview/` に用意）。
