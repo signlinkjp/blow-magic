@@ -281,8 +281,12 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
             // stayed black until the screen was left and entered again.
             lastRecovery = now
             NSLog("Capture: session stopped while active (%.1f s since last frame), restarting", since)
-            DispatchQueue.main.async { if self.isActive { self.cameraStatus = tr("カメラ準備中") } }
-            requestCamera()
+            // `requestCamera` publishes state, so it must run on the main queue.
+            DispatchQueue.main.async {
+                guard self.isActive else { return }
+                self.cameraStatus = tr("カメラ準備中")
+                self.requestCamera()
+            }
             return
         }
         guard since > 2.0 else { return }

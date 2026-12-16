@@ -182,6 +182,16 @@ def main(src, dst):
             uv = accessor(g, b, attrs['TEXCOORD_0'])[0] if 'TEXCOORD_0' in attrs else [[0.0, 0.0]] * vc
             if 'COLOR_0' in attrs:
                 col = accessor(g, b, attrs['COLOR_0'])[0]
+                color_accessor = g['accessors'][attrs['COLOR_0']]
+                if color_accessor.get('normalized'):
+                    # The bundled dragon stores COLOR_0 as normalized UInt16 (65535 = 1.0).
+                    # Writing the raw integers gives SceneKit colours far outside 0...1, which is
+                    # what made the dragon's painted primitives vanish from the iOS stage.
+                    divisor = {5121: 255.0, 5123: 65535.0, 5120: 127.0, 5122: 32767.0}.get(
+                        color_accessor['componentType'])
+                    if divisor is None:
+                        raise ValueError('unsupported normalized COLOR_0 component type')
+                    col = [[value / divisor for value in row] for row in col]
                 if len(col[0]) == 3:
                     col = [[r[0], r[1], r[2], 1.0] for r in col]
             else:

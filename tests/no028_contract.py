@@ -73,10 +73,14 @@ check('the bundled dragon paints scales, plates, membrane and spikes with COLOR_
 trex_colors = any('COLOR_0' in p['attributes'] for m in trex['meshes'] for p in m['primitives'])
 check('the T-Rex has no COLOR_0, so its look cannot change', not trex_colors)
 
-check('the BMC writer stores COLOR_0 (version 2)',
+check('the BMC writer stores COLOR_0 (version 2) normalized to 0..1',
       "out += b'BMC1' + struct.pack('<I', 2)" in converter
       and "attrs['COLOR_0']" in converter
-      and 'f32[4*vc] color' in converter)
+      and 'f32[4*vc] color' in converter
+      # The attribute is normalized UInt16 in the asset; writing the raw integers gave SceneKit
+      # colours far outside 0..1 and the painted primitives disappeared from the stage.
+      and "color_accessor.get('normalized')" in converter
+      and 'value / divisor' in converter)
 check('the BMC reader accepts v1 and v2 and reads the colour block',
       'guard version == 1 || version == 2' in model
       and 'version >= 2 ? try c.floats(4 * vertexCount, "colors")' in model
