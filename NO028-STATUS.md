@@ -34,6 +34,16 @@
   真っ白（T-Rex は COLOR_0 なし）のときは付与しないので、**恐竜の見た目は1ピクセルも変わらない**。
 - 併せて、ドラゴンの材質（鱗・腹板・翼膜・角）は authoring どおりの PBR をそのまま使用。
 
+### 途中で踏んだ罠（記録）
+COLOR_0 は **normalized UInt16**（65535 = 1.0）で入っている。最初の実装は生の整数値をそのまま
+BMC に書いたため、SceneKit には 0〜1 を大きく超える頂点色が渡り、**塗り分けのある4プリミティブ
+（鱗・腹板・翼膜・棘）が iOS のステージから丸ごと消えた**（COLOR_0 を持たない T-Rex は無傷）。
+`tools/lab/convert_model.py` で WEIGHTS_0 と同じく成分の最大値で割るよう修正し、simulator の
+実描画（Run 49883508099）で赤いドラゴンが出ることを確認した。
+
+なお「UV 空間に色を焼き込む」案は不可: ドラゴンの UV はタイル状（最大 69 倍）で 0〜1 に収まらず、
+継ぎ目なく焼けない。
+
 ### 見た目（デスクトップPBRプレビュー、アプリと同じ framing 数式）
 - 変更前（Build 9 の iOS 実画面）: `downloads/blow-magic-preview/dragon-before-ios-build9.png`
 - 変更後: `downloads/blow-magic-preview/dragon-after-desktop.png`
@@ -98,12 +108,25 @@ Vision がフレームキューを塞ぐ・録画合成が main）は直して�
 | `tests/no022c_bmc.py`（BMC v2 の実ファイル検証、trex 84 / dragon 55 ボーン） | PASS |
 | `tests/no028_contract.py`（新規、COLOR_0・main thread 作業・セッション復帰・T-Rex 不変） | 17/17 PASS |
 | `tests/run-no025b.sh`（持ち込み3D） | CI regression job で PASS |
-| CI 実描画（`no027-a2-verification.yml` / simulator + emulator） | Run 49878045733（COLOR_0）/ 49880597054（カメラ）で確認 |
+| CI 実描画（`no027-a2-verification.yml` / simulator + emulator） | Run 49878045733 / 49880597054 / **49883508099**（最終）いずれも success。iOS simulator の `03-stage-dragon-cast.png` に赤いドラゴンが実描画され、T-Rex・持ち込みGLB・media smoke（写真/動画保存）も PASS |
+| CI の capture gate | 5/5 PASS（各 Run） |
 | 実機（iPhone） | **未実施**。カメラ復帰・録画時の負荷・ドラゴンの見え方は実機でしか判定できない |
+| Android のカメラ監視（新規） | ソースのみ。`android-render` ジョブで APK ビルドとユニットテストは PASS |
 
 ---
 
-## 5. 残り・次の判断
+## 5. 成果物（`downloads/blow-magic-preview/`）
+
+| ファイル | 内容 |
+| --- | --- |
+| `dragon-before-ios-build9.png` | 変更前: Build 9 の iOS 実画面（白いドラゴン） |
+| `dragon-after-ios.png` | 変更後: iOS simulator の実描画（赤いドラゴン＋炎） |
+| `dragon-head-desktop.png` | 変更後の頭部（角・眼光・歯・舌・腹板）。PBR プレビュー |
+| `dragon-after-desktop.png` / `dragon-detail-desktop.png` | 変更後の全身・翼膜ディテール。PBR プレビュー |
+| `trex-reference-ios.png` / `trex-cast-ios.png` | T-REX の実画面（変化なしの確認） |
+| `dragon-before-after.png` | 上記4点の比較シート |
+
+## 6. 残り・次の判断
 
 1. 実機で「3D ON→カメラ」「録画中の操作」「通話割り込み後の復帰」を確認。
 2. ハプティクス（バイブ）は未実装。Tセット準拠で入れるなら別途（12言語文言・両OS・設定トグル）。
