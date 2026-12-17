@@ -160,7 +160,7 @@ CI（simulator の media smoke）は `simctl privacy grant photos-add` 済みの
 | `tests/run-no007.sh`（既存の全ローカル回帰＋No.029） | 全 PASS（Swift/Kotlin/parity/AR/契約/12言語） |
 | `tests/localization_contract.py` | 184文言 × 12言語 PASS |
 | CI `no027-a2-verification.yml` Run **50053244257** | regression: 旧契約3項目の文言で fail（修正済み）／ android-render **success**（APK・単体テスト・実描画）／ ios-render **success**（simulator ビルド・5枚のスクショ・media smoke PASS・unsigned IPA ビルド） |
-| CI 最終 Run（`0457e6a`） | regression / ios-render / android-render（結果は報告） |
+| CI 最終 Run **50057378062**（`0457e6a`） | **regression success / android-render success / ios-render success**。simulator の実描画で `04-stage-custom.png` に持ち込みGLBが新配置で描画、`03-stage-dragon-cast.png` は赤いドラゴン＋炎、media smoke（写真・動画の保存）PASS、unsigned IPA ビルド success |
 | 実機（iPhone） | **未実施**。カメラ復帰・許可ダイアログ・インカメの向き・持ち込み3Dの見え方は実機でのみ判定できる |
 
 ## 追加で直したもの（検証中に見つかった実バグ）
