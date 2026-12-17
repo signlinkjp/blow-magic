@@ -34,7 +34,8 @@ struct MagicScreen: View {
     @State private var autoTrack = true
     @State private var origin = CGPoint(x:0.5,y:0.32)
     @State private var creature = 0
-    @State private var creatureChoice = 1
+    @State private var creatureChoice = 2
+    @State private var proSheet = false
     @State private var advanced = false
     @State private var showAR = false
     @State private var arOpening = false
@@ -142,8 +143,13 @@ struct MagicScreen: View {
                     HStack { Text(tr("感度")).font(.caption); Slider(value:$sensitivity,in:0.5...2).onChange(of:sensitivity){ capture.setSensitivity(Float($0)) } }
                     Toggle(capture.front ? tr("口元自動追跡") : tr("相手の顔を自動追跡"), isOn:$autoTrack).font(.caption)
                     }.font(.caption)
-                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{creature = $0 ? MagicEditionAccess.creature(creatureChoice) : 0})).font(.caption).onChange(of:creature){_ in capture.haptics.play(.creatureToggle)}; if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=MagicEditionAccess.creature($0);capture.haptics.play(.creatureToggle)} } }
+                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{ on in creature = on ? MagicEditionAccess.creature(creatureChoice) : 0 })).font(.caption).onChange(of:creature){_ in capture.haptics.play(.creatureToggle)}; if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { if MagicEditionAccess.pro {Text(tr("🐉 ドラゴン")).tag(1)} else {Text(tr("🐉 ドラゴン")+" PRO").tag(1)}; Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented).onChange(of:creatureChoice){choice in
+                        // No.030: the dragon is the PRO creature. Tapping it without a purchase opens
+                        // the purchase screen and leaves the free T-Rex in place.
+                        if !MagicEditionAccess.pro && choice == 1 { creatureChoice = 2; creature = MagicEditionAccess.creature(2); proSheet = true; return }
+                        creature = MagicEditionAccess.creature(choice); capture.haptics.play(.creatureToggle) } } }
                     DisclosureGroup(tr("MY MAGIC CREATURE（持ち込み3D）")) {
+                        if MagicEditionAccess.custom {
                         Text(tr("端末内のGLB・PNG・JPEGを読み込みます。外部に送信しません。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
                         Text(tr("対応：GLB（30MBまで）。静的・骨格付き・アニメーション付き・複数パーツに対応。アニメーションは先頭フレームのポーズで表示します。テクスチャは埋め込みPNG（各2048pxまで）。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
                         Button(tr("ファイルを選ぶ（GLB / PNG / JPEG）")){touch=false;customPicker=true}.disabled(capture.media.busy)
@@ -166,10 +172,15 @@ struct MagicScreen: View {
                         }.font(.caption)
                         if let issue=customIssue{Text(tr(issue.message)).font(.caption2).foregroundColor(.orange).fixedSize(horizontal:false,vertical:true)}
                         if !customMessage.isEmpty{Text(customMessage).font(.caption2).fixedSize(horizontal:false,vertical:true)}
+                        } else {
+                            Text(tr("MY MAGIC CREATUREはPROで使えます。手持ちのGLBや画像を読み込み、口から魔法を放たせられます。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
+                            Button(tr("PROで解放する")){touch=false;proSheet=true}.disabled(capture.media.busy)
+                        }
                     }.font(.caption)
-                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Magic.allCases,id:\.self) { m in
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Array(Magic.allCases.enumerated()),id:\.element) { item in
+                        let m=item.element; let index=item.offset; let unlocked=MagicEditionAccess.magic(index)
                         let chosen = effect == m
-                        Button { capture.sfx.ui("ui_tap");capture.haptics.play(.magicSelect);effect=m } label: { Text(tr(m.rawValue)).font(.subheadline.weight(chosen ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(chosen ? AnyShapeStyle(m.accent.opacity(0.85)) : AnyShapeStyle(Color.white.opacity(0.10)),in:RoundedRectangle(cornerRadius:12,style:.continuous)).overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(chosen ? Color.white.opacity(0.55) : Color.white.opacity(0.12),lineWidth:1)).shadow(color:chosen ? m.accent.opacity(0.55) : .clear,radius:8) }
+                        Button { if unlocked { capture.sfx.ui("ui_tap");capture.haptics.play(.magicSelect);effect=m } else { touch=false;proSheet=true } } label: { VStack(spacing:2) { Text(tr(m.rawValue)).font(.subheadline.weight(chosen ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.75); if !unlocked { Text("PRO").font(.system(size:9,weight:.bold)).opacity(0.85) } }.frame(maxWidth:.infinity,minHeight:48).background(chosen ? AnyShapeStyle(m.accent.opacity(0.85)) : AnyShapeStyle(Color.white.opacity(unlocked ? 0.10 : 0.05)),in:RoundedRectangle(cornerRadius:12,style:.continuous)).overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(chosen ? Color.white.opacity(0.55) : Color.white.opacity(0.12),lineWidth:1)).shadow(color:chosen ? m.accent.opacity(0.55) : .clear,radius:8) }
                     }}.animation(.easeOut(duration:0.16),value:effect)
                     flamePicker
                     HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR && !arOpening,held:$touch)
@@ -180,6 +191,7 @@ struct MagicScreen: View {
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
         .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.resumeAfterAR() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }
+        .sheet(isPresented:$proSheet){ ProScreen() }
         .fileImporter(isPresented:$customPicker,allowedContentTypes:[.png,.jpeg,UTType(filenameExtension:"glb") ?? .data]) { result in
             guard !capture.media.busy else{return}
             do {
@@ -193,8 +205,12 @@ struct MagicScreen: View {
             capture.setAnalysisRate(value != 0 ? 6 : 10)
         }
         .onAppear {
-            if initialCreature != 0 { creature = initialCreature; creatureChoice = initialCreature }
+            if initialCreature != 0 { creatureChoice = initialCreature; creature = MagicEditionAccess.creature(initialCreature) }
             if forceCast { touch = true }
+            // No.030: a magic left selected from a previous PRO state must not stay on the bar while
+            // locked; the free default (🫧 泡) takes its place.
+            if !MagicEditionAccess.magic(Magic.allCases.firstIndex(of: effect) ?? 0) { effect = .bubble }
+            if CommandLine.arguments.contains("-proSheet") { proSheet = true }
             // No.025: the render lab keeps the compact cast panel, so the capture shows the flame
             // size control next to the cast button (it used to hide every control).
             if let labEffect {effect=labEffect;displayMode=1}
@@ -335,7 +351,7 @@ struct MediaControls: View {
         VStack(spacing:4){
             HStack {
                 Button {media.requestPhoto()} label:{Label(tr("写真"),systemImage:"camera").frame(maxWidth:.infinity,minHeight:44)}.disabled(media.busy || !cameraReady)
-                Button {if media.recording {media.stop()} else {media.start()}} label:{Label(media.recording ? tr("録画停止") : (MagicEditionAccess.video ? tr("動画") : tr("動画")+" PRO"),systemImage:media.recording ? "stop.circle.fill" : "record.circle").frame(maxWidth:.infinity,minHeight:44)}.disabled(!media.recording && (media.busy || !cameraReady || !MagicEditionAccess.video))
+                Button {if media.recording {media.stop()} else {media.start()}} label:{Label(media.recording ? tr("録画停止") : tr("動画"),systemImage:media.recording ? "stop.circle.fill" : "record.circle").frame(maxWidth:.infinity,minHeight:44)}.disabled(!media.recording && (media.busy || !cameraReady || !MagicEditionAccess.video))
             }.buttonStyle(.borderedProminent)
             if let url=media.lastShareURL {
                 ShareLink(item:url) { Label(tr("共有"),systemImage:"square.and.arrow.up").frame(maxWidth:.infinity,minHeight:44) }.disabled(media.busy)
