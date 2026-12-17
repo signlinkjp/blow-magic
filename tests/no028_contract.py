@@ -122,9 +122,12 @@ check('the capture drawable is rendered at the output scale, not the screen scal
       and 'if sceneView.contentScaleFactor != previous { sceneView.contentScaleFactor = previous }' in stage)
 
 # ---------------------------------------------------------------- 4. camera recovery
-check('a session that stopped while active is restarted',
-      'if !session.isRunning {' in capture
-      and 'session stopped while active' in capture)
+# No.029 replaced the "running but silent" branch with one watchdog and one policy: a stopped
+# session is started, a silent one restarted, and a session that keeps failing is rebuilt.
+check('a session that stopped or went silent while wanted is recovered',
+      'CameraRecovery.decide(mode:desired, running:session.isRunning, state:&recovery, now:now)' in capture
+      and 'private func heartbeat()' in capture
+      and 'private func rebuildSession()' in capture)
 check('three silent restarts rebuild the session from the device up',
       'private func rebuildSession()' in capture
       and 'session.inputs.forEach { session.removeInput($0) }' in capture
@@ -296,7 +299,7 @@ check('the main operations buzz: magic, camera, 3D, panel',
       and 'HapticCore.Event.MAGIC_SELECT' in main_kotlin and 'HapticCore.Event.CAMERA_SWITCH' in main_kotlin
       and 'HapticCore.Event.CREATURE_TOGGLE' in main_kotlin)
 check('the capture, recording and save outcomes buzz (both platforms)',
-      'haptics.play(sound:name)' in capture and 'onHaptic?(.failed)' in capture and 'onHaptic?(ok ? .saved : .failed)' in capture
+      'haptics.play(sound:name)' in capture and 'onHaptic?(.failed)' in capture and 'onHaptic?(.saved)' in capture
       and 'haptics.playSound(it)' in main_kotlin and 'HapticCore.Event.SAVED' in media_kotlin
       and 'HapticCore.Event.FAILED' in media_kotlin)
 check('the sound names translate to the same haptic on both platforms',

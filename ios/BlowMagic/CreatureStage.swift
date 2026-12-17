@@ -43,7 +43,7 @@ final class CreatureStageHandle: ObservableObject {
     func mouthPoint() -> CGPoint? { customView?.customMouth() ?? controller?.mouthPoint() }
     func feetPoint() -> CGPoint? { controller?.feetPoint() }
     func customAnchor(at point:CGPoint)->[Double]? { customView?.customAnchor(at:point) }
-    func snapshot(size: CGSize) -> UIImage? { customView?.customSnapshot() ?? controller?.snapshot(size: size) }
+    func snapshot(size: CGSize) -> UIImage? { customView?.customSnapshot(size: size) ?? controller?.snapshot(size: size) }
     func setPower(_ value: Float) { controller?.setPower(value); customView?.setCustomPower(value) }
     func setEffect(_ index: Int) { controller?.setEffect(index); customView?.setCustomEffect(index) }
     func setAim(_ point: CGPoint?, in size: CGSize) { controller?.setAim(point, in: size) }
@@ -78,6 +78,13 @@ final class CreatureStageUIView: UIView {
     private let customLamp=SCNNode()
     private var customLightIntensity:Double=0
     private var customLightTime:Double=0
+    /// No.029: the imported character gets its own rig, camera and contact shadow, so it is not
+    /// drawn with the preview framing that came inside the GLB's scene.
+    private var customRig:SCNNode?
+    private var customMesh:SCNNode?
+    private var customCamera:SCNNode?
+    private var customShadow:SCNNode?
+    private var customYawValue:Double=0
     /// No.028: bumps on every 3D selection so a slower worker result cannot replace a newer one.
     private var stageGeneration = 0
     private let customColors:[UIColor]=[.systemCyan,.systemTeal,.systemOrange,.systemCyan,.systemBlue,.systemPink]
@@ -103,30 +110,111 @@ final class CreatureStageUIView: UIView {
 
     func configure(kind:Int,custom:SCNScene?,anchor:[Double],yaw:Double=0){
         self.anchor=anchor
-        // No.026-E: turning the imported character does not move its mouth anchor with it by
-        // hand — the node carries the rotation and `convertPosition` follows it.
-        if let custom,let mesh=custom.rootNode.childNode(withName:"custom-mesh",recursively:true),
-           yaw.isFinite,(yaw >= -180 && yaw <= 180){
-            mesh.eulerAngles=SCNVector3(0,Float(yaw)*Float.pi/180,0)
-        }
         if let custom {
-            if customScene !== custom {
-                controller?.stop();controller=nil;handle.controller=nil;handle.ready=false
-                sceneView.delegate=nil;self.kind=0;customScene=custom
-                customLamp.removeFromParentNode()
-                let lamp=SCNLight();lamp.type = .omni;lamp.intensity=0;lamp.castsShadow=false
-                customLamp.light=lamp;custom.rootNode.addChildNode(customLamp)
-                customLightIntensity=0;customLightTime=0
-                custom.background.contents=UIColor.clear
-                sceneView.scene=custom
-                sceneView.pointOfView=custom.rootNode.childNodes.first(where:{$0.camera != nil})
-                sceneView.isPlaying=true
-                handle.customView=self
-            }
+            if customScene !== custom { adoptCustom(custom) }
+            customYawValue=(yaw.isFinite && yaw >= -180 && yaw <= 180) ? yaw : 0
+            applyCustomStage()
         }else{
-            if customScene != nil {customLamp.removeFromParentNode();customScene=nil;handle.customView=nil;sceneView.scene=nil;sceneView.isPlaying=false}
+            if customScene != nil {releaseCustom()}
             setKind(kind)
         }
+    }
+
+    /// No.029: the imported scene arrives with the importer's own preview framing — a camera four
+    /// units in front, a parent node tilted back and yawed, the model centred on the origin and
+    /// scaled by its widest axis. On the live camera that is the 「画面内不具合」: a character
+    /// floating mid-screen, leaning away, half behind the panel, with no contact shadow and a
+    /// mouth anchor that misses the surface the user taps. The mesh is therefore taken out of
+    /// that scene and put under this view's own rig, camera and shadow.
+    private func adoptCustom(_ custom:SCNScene) {
+        controller?.stop();controller=nil;handle.controller=nil;handle.ready=false
+        sceneView.delegate=nil;self.kind=0
+        customRig?.removeFromParentNode();customMesh=nil;customRig=nil
+        customCamera?.removeFromParentNode();customCamera=nil
+        customShadow?.removeFromParentNode();customShadow=nil
+        customScene=custom
+        customLamp.removeFromParentNode()
+        custom.background.contents=UIColor.clear
+        sceneView.backgroundColor = .clear
+        customLightIntensity=0;customLightTime=0
+        handle.customView=self
+        guard let mesh=custom.rootNode.childNode(withName:"custom-mesh",recursively:true) else {
+            sceneView.scene=nil;sceneView.isPlaying=false;customScene=nil
+            return
+        }
+        mesh.removeFromParentNode()
+        mesh.eulerAngles=SCNVector3Zero
+        mesh.scale=SCNVector3(1,1,1)
+        mesh.position=SCNVector3Zero
+        let rig=SCNNode();rig.name="custom-rig"
+        custom.rootNode.addChildNode(rig)
+        rig.addChildNode(mesh)
+        customRig=rig;customMesh=mesh
+        let camera=SCNNode();camera.name="custom-stage-camera";camera.camera=SCNCamera()
+        camera.camera?.projectionDirection = .vertical
+        custom.rootNode.addChildNode(camera)
+        customCamera=camera
+        let lamp=SCNLight();lamp.type = .omni;lamp.intensity=0;lamp.castsShadow=false
+        lamp.attenuationStartDistance=0.05;lamp.attenuationEndDistance=1.4
+        customLamp.light=lamp;custom.rootNode.addChildNode(customLamp)
+        let plane=SCNPlane(width:1,height:0.72)
+        let material=SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents=CreatureStageLighting.shadowImage()
+        material.blendMode = .alpha
+        material.writesToDepthBuffer=false
+        material.readsFromDepthBuffer=false
+        material.isDoubleSided=true
+        plane.materials=[material]
+        let shadow=SCNNode(geometry:plane)
+        shadow.name="custom-shadow"
+        shadow.eulerAngles=SCNVector3(-Float.pi/2,0,0)
+        shadow.renderingOrder = -1
+        custom.rootNode.addChildNode(shadow)
+        customShadow=shadow
+        sceneView.scene=custom
+        sceneView.pointOfView=camera
+        sceneView.isPlaying=true
+    }
+
+    private func releaseCustom() {
+        customLamp.removeFromParentNode()
+        customRig?.removeFromParentNode();customRig=nil;customMesh=nil
+        customCamera?.removeFromParentNode();customCamera=nil
+        customShadow?.removeFromParentNode();customShadow=nil
+        customScene=nil;handle.customView=nil
+        sceneView.scene=nil;sceneView.isPlaying=false
+    }
+
+    /// No.029: place the imported character through the shared solver: one world unit tall, feet
+    /// on the ground line above the panel, pulled back until the widest silhouette and a quarter
+    /// turn fit, camera square on to it, soft shadow under its feet.
+    private func applyCustomStage() {
+        guard let scene=customScene,let mesh=customMesh,let rig=customRig,let camera=customCamera,
+              bounds.width>1,bounds.height>1,
+              let (lo,hi)=CustomStaticScene.bounds(of:mesh),
+              let placed=CustomStagePlacement.solve(lo:(Double(lo.x),Double(lo.y),Double(lo.z)),
+                                                   hi:(Double(hi.x),Double(hi.y),Double(hi.z)),
+                                                   viewWidth:Double(bounds.width),viewHeight:Double(bounds.height)) else{return}
+        mesh.position=SCNVector3(-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-(lo.z+hi.z)/2)
+        rig.scale=SCNVector3(Float(placed.scale),Float(placed.scale),Float(placed.scale))
+        rig.position=SCNVector3(0,Float(placed.rigY),0)
+        rig.eulerAngles=SCNVector3(0,Float(customYawValue)*Float.pi/180,0)
+        if let camera=camera.camera {
+            camera.fieldOfView=CGFloat(placed.fovDegrees)
+            camera.projectionDirection = .vertical
+            camera.zNear=0.02
+            camera.zFar=200
+            camera.wantsHDR=true
+        }
+        camera.position=SCNVector3(0,0,Float(placed.cameraDistance))
+        camera.look(at:SCNVector3(0,0,0),up:SCNVector3(0,1,0),localFront:SCNVector3(0,0,-1))
+        if let shadow=customShadow,let plane=shadow.geometry as? SCNPlane {
+            plane.width=CGFloat(placed.shadowWidth)
+            plane.height=CGFloat(placed.shadowWidth*0.72)
+            shadow.position=SCNVector3(0,Float(placed.feetY),0)
+        }
+        _ = scene
     }
     // No.026-B: static imported meshes also receive the selected magic's local light.
     func setCustomEffect(_ index:Int) { customLamp.light?.color=customColors[min(5,max(0,index))] }
@@ -165,7 +253,19 @@ final class CreatureStageUIView: UIView {
         func coord(_ v:Float,_ a:Float,_ b:Float)->Double{b-a>0.000001 ? Double(min(1,max(0,(v-a)/(b-a)))):0.5}
         return [coord(p.x,lo.x,hi.x),coord(p.y,lo.y,hi.y),coord(p.z,lo.z,hi.z)]
     }
-    func customSnapshot()->UIImage? {guard customScene != nil,bounds.width>0,bounds.height>0 else{return nil};return sceneView.snapshot()}
+    /// No.029: the imported scene used to be snapshotted at the screen's 3x scale for every
+    /// recorded or photographed frame (tens of milliseconds on the main thread, the same stutter
+    /// No.028 removed from the bundled creature). The drawable scale is lowered to what the
+    /// output needs and restored afterwards.
+    func customSnapshot(size:CGSize)->UIImage? {
+        guard customScene != nil,bounds.width>0,bounds.height>0 else{return nil}
+        let needed=max(1,min(3,Double(size.width)/Double(bounds.width)))
+        let previous=sceneView.contentScaleFactor
+        if needed < Double(previous)-0.01 { sceneView.contentScaleFactor=CGFloat(needed) }
+        let image=sceneView.snapshot()
+        if sceneView.contentScaleFactor != previous { sceneView.contentScaleFactor=previous }
+        return image
+    }
     func setKind(_ value: Int) {
         guard value != kind else { return }
         kind = value
@@ -207,6 +307,7 @@ final class CreatureStageUIView: UIView {
         super.layoutSubviews()
         sceneView.frame = bounds
         controller?.stageSize = bounds.size
+        if customScene != nil { applyCustomStage() }
     }
 }
 

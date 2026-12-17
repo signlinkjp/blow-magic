@@ -7,10 +7,22 @@ import CoreImage
 import Photos
 import Combine
 
-struct MouthSample { let point: CGPoint; let imageSize: CGSize; let time: TimeInterval }
+struct MouthSample {
+    let point: CGPoint
+    let imageSize: CGSize
+    let time: TimeInterval
+    /// No.029: where the mouth points, as a unit vector in image space (x right, y down).
+    /// nil until a face with a nose is seen.
+    var direction: CGPoint? = nil
+    var aimConfidence: Double = 0
+}
 
 final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
-    let session = AVCaptureSession()
+    // No.029: the session object lives on the capture queue and is published as `previewSession`
+    // for the preview layer. A session the system left in a bad state is replaced by a fresh
+    // object instead of being patched, because restarting it was the part that never worked.
+    private var session = AVCaptureSession()
+    @Published private(set) var previewSession = AVCaptureSession()
     let media = MagicMedia()
     private var mediaObservation: AnyCancellable?
     let sfx=MagicAudio()
@@ -55,22 +67,27 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     // State shared by the main queue, the session queue, the frame queue and Vision.
     private let stateLock = NSLock()
     private var active = false
+    private var desiredMode = CameraRecovery.Mode.off
     private var cameraToken = 0
     private var analysisEnabled = false
     private var analysisIsFront = false
     private var lastFrameAt: TimeInterval = 0
     private var lastAnalysis: TimeInterval = 0
+    /// True once a frame has been published since the last start, so the「準備中」note is cleared
+    /// exactly when the camera is really delivering. A session that claims to run but never
+    /// delivers a frame must not look ready — that is what the frozen Build 10 screen showed.
+    private var statusReady = false
+    private var cameraDenied = false
     /// No.028: face passes per second. 10 Hz keeps mouth tracking responsive; 5 Hz is enough
     /// while a 3D creature is composited, and the extra headroom is what keeps the preview smooth
     /// on older phones (Vision on a 1080p frame is ~40-60 ms).
     private var analysisRate: Double = 10
     private var visionBusy = false
-    private var interrupted = false
-    private var lastRecovery: TimeInterval = 0
-    private var sinceRestart = 0
     private var watchdog: DispatchSourceTimer?
     private var observers: [NSObjectProtocol] = []
+    private var sessionObservers: [NSObjectProtocol] = []
     private var generation = 0 // main queue only
+    private var pendingStart: DispatchWorkItem? // main queue only
     @Published private(set) var front = false
     @Published private(set) var mouth: MouthSample?
     private var faces: [(id: UUID, center: CGPoint, size: CGSize)] = [] // main queue only
@@ -80,52 +97,34 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     @Published private(set) var cameraStatus = tr("カメラを準備中")
     @Published private(set) var micStatus = tr("マイクを準備中")
     private var sensitivity: Float = 1 // audio queue only
+    // Session queue only.
+    private var recovery = CameraRecovery.State()
+    private var configured = false
+    private var configuredPosition = AVCaptureDevice.Position.back
+    private var rebuildsWithoutFrame = 0
+    // Vision queue only: the last aim, so the direction is smoothed between face passes.
+    private var lastAim: (x: Double, y: Double)?
+    private var lastAimAt: TimeInterval = 0
 
     private var isActive: Bool { stateLock.lock(); defer{stateLock.unlock()}; return active }
+    private var desired: CameraRecovery.Mode { stateLock.lock(); defer{stateLock.unlock()}; return desiredMode }
     private var tokenNow: Int { stateLock.lock(); defer{stateLock.unlock()}; return cameraToken }
-    private var isInterrupted: Bool { stateLock.lock(); defer{stateLock.unlock()}; return interrupted }
     private var lastFrameAge: TimeInterval { stateLock.lock(); defer{stateLock.unlock()}; return ProcessInfo.processInfo.systemUptime-lastFrameAt }
 
     override init() {
         super.init()
+        previewSession = session
         // SwiftUI observes Capture, not its nested MagicMedia. Forward media state so idle
         // capture schedules, recording controls and navigation guards refresh immediately.
         mediaObservation = media.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        installSessionObservers()
         let center = NotificationCenter.default
-        // No.025: a capture session that is interrupted (a call, Siri, Control Centre, an audio
-        // route change), that fails with a runtime error, or whose media services are reset keeps
-        // `isRunning == true` and simply stops delivering frames. Without these observers the
-        // preview froze until the screen was left and entered again; each of them now recovers.
-        observers.append(center.addObserver(forName:.AVCaptureSessionWasInterrupted,object:session,queue:.main){[weak self] _ in
-            guard let self=self else{return}
-            self.stateLock.lock(); self.interrupted=true; self.stateLock.unlock()
-            self.clearFrame(); self.cameraStatus = tr("カメラ切替中")
-        })
-        observers.append(center.addObserver(forName:.AVCaptureSessionInterruptionEnded,object:session,queue:.main){[weak self] _ in
-            guard let self=self else{return}
-            self.stateLock.lock(); self.interrupted=false; self.stateLock.unlock()
-            self.cameraStatus = tr("カメラ準備中")
-            self.requestCamera()
-        })
-        observers.append(center.addObserver(forName:.AVCaptureSessionRuntimeError,object:session,queue:.main){[weak self] _ in
-            self?.recover("runtime error")
-        })
-        observers.append(center.addObserver(forName:.AVCaptureSessionDidStartRunning,object:session,queue:.main){[weak self] _ in
-            guard let self=self else{return}
-            self.stateLock.lock(); self.lastFrameAt=ProcessInfo.processInfo.systemUptime; self.sinceRestart=0; self.stateLock.unlock()
-            self.cameraStatus = ""
-        })
         observers.append(center.addObserver(forName:UIApplication.willEnterForegroundNotification,object:nil,queue:.main){[weak self] _ in
             guard let self=self, self.isActive else{return}
-            // The session can come back from the background running but silent. Only a session
-            // that really stopped (or has gone quiet) is reconfigured, so returning to the app
-            // does not restart a camera that is already fine.
-            self.sessionQueue.async {
-                let quiet = self.lastFrameAge > 1.0
-                if !self.session.isRunning || quiet { DispatchQueue.main.async { self.requestCamera() } }
-            }
+            self.reconcileNow()
+            if self.micEnabled, !self.engine.isRunning { self.requestMic() }
         })
         observers.append(center.addObserver(forName:AVAudioSession.interruptionNotification,object:nil,queue:.main){[weak self] note in
             guard let self=self,
@@ -134,22 +133,76 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
             // The breath detector's engine is stopped by the interruption and never restarted it.
             if self.isActive, self.micEnabled, !self.engine.isRunning { self.requestMic() }
         })
+        // No.029: one watchdog for the whole lifecycle. It runs on the capture queue and asks the
+        // shared policy what to do, so there is exactly one place that starts a camera and no
+        // path can leave it stopped.
         let timer = DispatchSource.makeTimerSource(queue:sessionQueue)
-        timer.schedule(deadline:.now()+3,repeating:1)
+        timer.schedule(deadline:.now()+1,repeating:1)
         timer.setEventHandler{[weak self] in self?.heartbeat()}
         timer.resume(); watchdog = timer
     }
     deinit {
         observers.forEach{NotificationCenter.default.removeObserver($0)}
+        sessionObservers.forEach{NotificationCenter.default.removeObserver($0)}
         watchdog?.cancel()
+    }
+
+    /// No.029: the session observers belong to whichever session object is current, so they are
+    /// reinstalled when the session is rebuilt (a stale observer on a retired session would keep
+    /// reporting an interruption the app can no longer act on).
+    private func installSessionObservers() {
+        let center = NotificationCenter.default
+        for observer in sessionObservers { center.removeObserver(observer) }
+        sessionObservers.removeAll()
+        let target = session
+        let queue = sessionQueue
+        sessionObservers.append(center.addObserver(forName:.AVCaptureSessionWasInterrupted,object:target,queue:nil){[weak self] note in
+            let raw = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int) ?? CameraRecovery.otherReason
+            queue.async {
+                guard let self=self else{return}
+                CameraRecovery.noteInterruption(state:&self.recovery, reason:raw, now:ProcessInfo.processInfo.systemUptime)
+                // An interruption is a wait the watchdog ends, not a state the user can act on.
+                self.publishStatus(tr("カメラ切替中"))
+            }
+        })
+        sessionObservers.append(center.addObserver(forName:.AVCaptureSessionInterruptionEnded,object:target,queue:nil){[weak self] _ in
+            queue.async {
+                guard let self=self else{return}
+                CameraRecovery.noteInterruptionEnded(state:&self.recovery, now:ProcessInfo.processInfo.systemUptime)
+                self.reconcile()
+            }
+        })
+        sessionObservers.append(center.addObserver(forName:.AVCaptureSessionRuntimeError,object:target,queue:nil){[weak self] _ in
+            queue.async {
+                guard let self=self else{return}
+                NSLog("Capture: runtime error, the session is rebuilt")
+                CameraRecovery.noteSwitch(state:&self.recovery, now:ProcessInfo.processInfo.systemUptime)
+                self.configured = false
+                self.rebuildSession()
+            }
+        })
+        sessionObservers.append(center.addObserver(forName:.AVCaptureSessionDidStartRunning,object:target,queue:nil){[weak self] _ in
+            queue.async {
+                guard let self=self else{return}
+                self.recovery.running = true
+                self.recovery.requestedAt = ProcessInfo.processInfo.systemUptime
+            }
+        })
     }
 
     private func setActive(_ value: Bool) {
         stateLock.lock()
         active = value
-        if !value { analysisEnabled = false; visionBusy = false; interrupted = false }
+        if !value { analysisEnabled = false; visionBusy = false; statusReady = false }
         cameraToken += 1
         stateLock.unlock()
+    }
+
+    private func publishStatus(_ text: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self=self, self.isActive else{return}
+            if self.cameraStatus != text { self.cameraStatus = text }
+        }
     }
 
     func selectFace(at point: CGPoint, in view: CGSize) -> Bool {
@@ -170,17 +223,35 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     func setAnalysisRate(_ hz: Double) {
         stateLock.lock(); analysisRate = min(10, max(3, hz)); stateLock.unlock()
     }
+
+    /// No.029: the LIVE screen owns the camera. Entering it asks for a live camera; leaving (or
+    /// opening AR) asks for it off, and AR keeps the microphone with `audioOnly`. No other screen
+    /// starts or stops the session, so a late call cannot leave a screen frozen on its last frame.
     func start() {
-        guard !isActive else { return }
-        setActive(true); generation += 1
-        sfx.start("live",mic:micEnabled);media.onSound={[weak self] name in self?.sfx.ui(name);self?.haptics.play(sound:name)};media.onHaptic={[weak self] event in self?.haptics.play(event)};requestCamera(); requestMic()
+        if isActive && desired == .live { return }
+        setActive(true)
+        stateLock.lock(); cameraDenied = false; stateLock.unlock()
+        generation += 1
+        sfx.start("live",mic:micEnabled)
+        media.onSound={[weak self] name in self?.sfx.ui(name);self?.haptics.play(sound:name)}
+        media.onHaptic={[weak self] event in self?.haptics.play(event)}
+        requestCamera()
+        requestMic()
     }
+    /// AR uses the microphone and lets ARKit own the camera.
     func startAudioOnly() {
-        guard !isActive else { return }
-        setActive(true); generation += 1; sfx.start("ar",mic:micEnabled);requestMic()
+        if isActive && desired == .audioOnly { return }
+        setActive(true)
+        stateLock.lock(); cameraDenied = false; stateLock.unlock()
+        generation += 1
+        sfx.start("ar",mic:micEnabled)
+        setMode(.audioOnly)
+        requestMic()
     }
     func stop(completion: (() -> Void)? = nil) {
-        media.stop(); sfx.stop();haptics.reset();clearFrame(); setActive(false); power = 0; mouth = nil
+        media.stop(); sfx.stop();haptics.reset();clearFrame()
+        setMode(.off); setActive(false)
+        power = 0; mouth = nil
         sessionQueue.async { [weak self] in
             guard let self=self else{return}
             if self.session.isRunning { self.session.stopRunning() }
@@ -190,8 +261,14 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     }
     func switchCamera() {
         guard !media.busy else {return}
-        power=0;sfx.cancelCast();cameraStatus=tr("カメラ切替中"); clearFrame(); front.toggle(); mouth = nil; faces=[]
-        stateLock.lock(); selectedFacePoint=nil; stateLock.unlock()
+        power=0;sfx.cancelCast();clearFrame(); front.toggle(); mouth = nil; faces=[]
+        stateLock.lock(); selectedFacePoint=nil; cameraToken += 1; statusReady=false; stateLock.unlock()
+        sessionQueue.async { [weak self] in
+            guard let self=self else{return}
+            CameraRecovery.noteSwitch(state:&self.recovery, now:ProcessInfo.processInfo.systemUptime)
+            self.configured = false
+        }
+        cameraStatus=tr("カメラ切替中")
         if isActive { requestCamera() }
     }
     func setMic(_ enabled: Bool) {
@@ -200,26 +277,106 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         if enabled && isActive { requestMic() } else { stopMic(); micStatus = tr("息検知 OFF") }
     }
 
-    /// Main queue: ask for permission, then hand the whole session change to `sessionQueue`.
-    private func requestCamera() {
-        cameraStatus=tr("カメラ準備中")
-        stateLock.lock(); cameraToken += 1; let token=cameraToken; stateLock.unlock()
+    /// Main queue: the owner asked for a mode. Everything else is left to the capture queue.
+    private func setMode(_ mode: CameraRecovery.Mode) {
+        stateLock.lock(); desiredMode = mode; cameraToken += 1; stateLock.unlock()
+        reconcileNow()
+    }
+
+    /// Main queue: hand the current position to the capture queue and reconcile there.
+    private func reconcileNow() {
+        let position: AVCaptureDevice.Position = front ? .front : .back
+        sessionQueue.async { [weak self] in
+            guard let self=self else{return}
+            self.configuredPosition = position
+            self.reconcile()
+        }
+    }
+
+    /// Main queue: ask for permission, then let the watchdog drive the session.
+    private func requestCamera(handoff: TimeInterval = 0) {
         let position: AVCaptureDevice.Position = front ? .front : .back
         AVCaptureDevice.requestAccess(for:.video) { granted in
             DispatchQueue.main.async {
-                guard self.isActive, self.tokenNow == token, (self.front ? AVCaptureDevice.Position.front : .back) == position else { return }
-                guard granted else { self.cameraStatus = tr("カメラ許可が必要（設定で変更）"); return }
-                self.sessionQueue.async { self.configure(position:position,token:token) }
+                guard self.isActive else { return }
+                guard granted else {
+                    self.stateLock.lock(); self.cameraDenied = true; self.statusReady = false; self.stateLock.unlock()
+                    self.cameraStatus = tr("カメラ許可が必要（設定で変更）")
+                    return
+                }
+                self.stateLock.lock(); self.cameraDenied = false; self.desiredMode = .live; self.statusReady = false; self.stateLock.unlock()
+                if self.cameraStatus.isEmpty { self.cameraStatus = tr("カメラを準備中") }
+                let apply = { [weak self] in
+                    guard let self=self else{return}
+                    self.sessionQueue.async {
+                        self.configuredPosition = position
+                        CameraRecovery.noteSwitch(state:&self.recovery, now:ProcessInfo.processInfo.systemUptime)
+                        self.configured = false
+                        self.reconcile()
+                    }
+                }
+                if handoff > 0 {
+                    let item = DispatchWorkItem(block: apply)
+                    self.pendingStart?.cancel()
+                    self.pendingStart = item
+                    DispatchQueue.main.asyncAfter(deadline:.now()+handoff, execute:item)
+                } else {
+                    apply()
+                }
             }
         }
     }
 
-    /// session queue only. Everything that touches the session happens here.
-    private func configure(position: AVCaptureDevice.Position, token: Int) {
-        guard isActive, tokenNow == token else { return }
+    /// Called by the AR screen when it closes: the camera comes back only after ARKit has really
+    /// let the device go, so the first start is not answered with「他のアプリが使用中」.
+    func resumeAfterAR() {
+        guard isActive else { return }
+        requestCamera(handoff: CameraRecovery.arHandoff)
+    }
+
+    /// session queue only. One decision, one action.
+    private func reconcile() {
+        let now = ProcessInfo.processInfo.systemUptime
+        stateLock.lock(); let frameAt = lastFrameAt; stateLock.unlock()
+        if session.isRunning, frameAt > 0, now - frameAt <= CameraRecovery.silentTimeout {
+            // A frame arrived since the last tick: the pipeline is healthy whatever it was doing.
+            CameraRecovery.noteFrame(state:&recovery, now:frameAt)
+            rebuildsWithoutFrame = 0
+        }
+        let action = CameraRecovery.decide(mode:desired, running:session.isRunning, state:&recovery, now:now)
+        switch action {
+        case .none, .wait:
+            break
+        case .stop:
+            if session.isRunning { session.stopRunning() }
+            stateLock.lock(); analysisEnabled = false; analysisIsFront = false; stateLock.unlock()
+            recovery.running = false
+        case .start:
+            if configured && configuredPosition == wantedPosition && !session.isRunning {
+                session.startRunning()
+                recovery.requestedAt = ProcessInfo.processInfo.systemUptime
+            } else {
+                configure()
+            }
+        case .restart:
+            if session.isRunning { session.stopRunning() }
+            configured = false
+            configure()
+        case .rebuild:
+            rebuildSession()
+        }
+    }
+    /// Session queue only: the position the main queue last asked for.
+    private var wantedPosition: AVCaptureDevice.Position { configuredPosition }
+
+    /// session queue only. Builds (or rebuilds) the input and output of the current session.
+    private func configure() {
+        guard desired == .live else { return }
+        let position = configuredPosition
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for:.video, position:position),
               let input = try? AVCaptureDeviceInput(device:device) else {
-            DispatchQueue.main.async { if self.isActive, self.tokenNow == token { self.cameraStatus = tr("カメラ利用不可") } }
+            publishStatus(tr("カメラ利用不可"))
+            recovery.running = false
             return
         }
         // A running session whose input is swapped can keep the preview on its last frame, so the
@@ -247,68 +404,19 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         analysisEnabled = ok && wired
         analysisIsFront = position == .front
         lastAnalysis = 0
-        lastFrameAt = ProcessInfo.processInfo.systemUptime
-        sinceRestart = 0
+        lastFrameAt = 0
+        statusReady = false
         stateLock.unlock()
+        configured = ok && wired
         if ok && !session.isRunning { session.startRunning() }
-        stateLock.lock(); let ready = analysisEnabled; stateLock.unlock()
-        DispatchQueue.main.async { if self.isActive, self.tokenNow == token { self.cameraStatus = ready ? "" : tr("カメラ切替失敗") } }
+        recovery.running = session.isRunning
+        recovery.requestedAt = ProcessInfo.processInfo.systemUptime
+        publishStatus(ok && wired ? tr("カメラを準備中") : tr("カメラ利用不可"))
     }
 
-    private func recover(_ reason: String) {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now-lastRecovery > 2 else { return }
-        lastRecovery = now
-        NSLog("Capture: recovering the camera after %@", reason)
-        clearFrame(); cameraStatus = tr("カメラ準備中")
-        guard isActive else { return }
-        requestCamera()
-    }
-
-    /// session queue only. A camera that reports `isRunning` while no frame arrives for two
-    /// seconds is restarted: that is what an interruption, a media-services reset or a thermal
-    /// trip looks like from this side, and nothing else in the app would notice.
-    private func heartbeat() {
-        stateLock.lock()
-        let live=active, enabled=analysisEnabled, blocked=interrupted
-        let since=ProcessInfo.processInfo.systemUptime-lastFrameAt
-        stateLock.unlock()
-        guard live, enabled, !blocked else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now-lastRecovery > 2 else { return }
-        if !session.isRunning {
-            // No.028: the session can stop without an interruption (a media-services reset, a
-            // thermal trip, an input that failed mid-swap). The old heartbeat only looked at a
-            // session that still claimed to be running, so this state was terminal: the preview
-            // stayed black until the screen was left and entered again.
-            lastRecovery = now
-            NSLog("Capture: session stopped while active (%.1f s since last frame), restarting", since)
-            // `requestCamera` publishes state, so it must run on the main queue.
-            DispatchQueue.main.async {
-                guard self.isActive else { return }
-                self.cameraStatus = tr("カメラ準備中")
-                self.requestCamera()
-            }
-            return
-        }
-        guard since > 2.0 else { return }
-        lastRecovery = now
-        stateLock.lock(); sinceRestart += 1; let attempts = sinceRestart; stateLock.unlock()
-        NSLog("Capture: no frame for %.1f s (restart %d), restarting the session", since, attempts)
-        session.stopRunning()
-        if isActive, !isInterrupted { session.startRunning() }
-        stateLock.lock(); lastFrameAt = ProcessInfo.processInfo.systemUptime; stateLock.unlock()
-        if attempts >= 3 {
-            // Three silent restarts in a row: stop trusting the session and rebuild it from the
-            // device up. Still no frame after that reports 「カメラ利用不可」 instead of pretending.
-            DispatchQueue.main.async { if self.isActive { self.cameraStatus = tr("カメラ準備中") } }
-            rebuildSession()
-        }
-    }
-
-    /// session queue only. No.028: last-resort recovery. Removes every input and output, builds
-    /// the session again and starts it, so a session left in a bad state by the system can
-    /// recover without the user leaving the screen.
+    /// session queue only. No.028/029: last-resort recovery. The old session is emptied and then
+    /// replaced by a fresh object, because a session the system left in a bad state keeps failing
+    /// however often it is restarted.
     private func rebuildSession() {
         NSLog("Capture: rebuilding the capture session after repeated silence")
         if session.isRunning { session.stopRunning() }
@@ -316,13 +424,29 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         session.inputs.forEach { session.removeInput($0) }
         session.outputs.forEach { session.removeOutput($0) }
         session.commitConfiguration()
-        stateLock.lock(); let frontSide = analysisIsFront; stateLock.unlock()
-        let position: AVCaptureDevice.Position = frontSide ? .front : .back
-        stateLock.lock(); let token = cameraToken; stateLock.unlock()
-        configure(position: position, token: token)
-        if !session.isRunning {
-            DispatchQueue.main.async { if self.isActive { self.cameraStatus = tr("カメラ利用不可") } }
+        stateLock.lock(); analysisEnabled = false; statusReady = false; lastFrameAt = 0; stateLock.unlock()
+        let fresh = AVCaptureSession()
+        session = fresh
+        installSessionObservers()
+        DispatchQueue.main.async { [weak self] in
+            guard let self=self else{return}
+            if self.previewSession !== fresh { self.previewSession = fresh }
         }
+        configured = false
+        rebuildsWithoutFrame += 1
+        if rebuildsWithoutFrame >= 2 { publishStatus(tr("カメラ利用不可")) }
+        recovery = CameraRecovery.State()
+        recovery.requestedAt = ProcessInfo.processInfo.systemUptime
+        configure()
+    }
+
+    /// session queue only. Runs once a second; a live camera with no frames is recovered instead
+    /// of sitting on its last picture forever.
+    private func heartbeat() {
+        if isActive, desired == .live, lastFrameAge > 2.0 {
+            NSLog("Capture: no frame for %.1f s while the camera is wanted", lastFrameAge)
+        }
+        reconcile()
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -330,12 +454,15 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         frameLock.lock(); latestFrame=buffer; latestTime=now; frameLock.unlock()
         stateLock.lock()
-        lastFrameAt = now; sinceRestart = 0
+        lastFrameAt = now
+        let clearNote = analysisEnabled && !statusReady
+        if clearNote { statusReady = true }
         let enabled=analysisEnabled, token=cameraToken, frontSide=analysisIsFront
         let perSecond = analysisRate
         let due = enabled && !visionBusy && now-lastAnalysis >= 1.0/perSecond
         if due { lastAnalysis = now; visionBusy = true }
         stateLock.unlock()
+        if clearNote { publishStatus("") }
         guard due else {return}
         // No.025: Vision runs on its own serial queue and drops a frame when the previous pass is
         // still working, so a slow pass can no longer hold up the frame queue (or the heartbeat).
@@ -361,12 +488,53 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
                 }
                 if let face = chosen {
                     let points = face.landmarks?.outerLips?.normalizedPoints ?? []
-                    if frontSide && points.isEmpty { sample = nil } else {
+                    if frontSide && points.isEmpty {
+                        sample = nil
+                    } else {
                         let x = frontSide ? points.reduce(CGFloat(0)) { $0 + $1.x } / CGFloat(max(1,points.count)) : 0.5
                         let y = frontSide ? points.reduce(CGFloat(0)) { $0 + $1.y } / CGFloat(max(1,points.count)) : 0.5
                         let b = face.boundingBox
-                        sample = MouthSample(point: CGPoint(x:b.minX + x*b.width, y:1-b.minY-y*b.height), imageSize: size, time: now)
+                        var aim: CGPoint? = nil
+                        var confidence = 0.0
+                        if frontSide {
+                            // No.029: the nose tip is the most forward point of the face, so its
+                            // offset inside the face box is the head's yaw and pitch without
+                            // depending on a pose sign convention, and the lip corners give the
+                            // roll. Both are read in the same image space as the mouth point.
+                            let nose = face.landmarks?.nose?.normalizedPoints ?? []
+                            var noseX = 0.5, noseY = 0.5
+                            if !nose.isEmpty {
+                                noseX = nose.reduce(CGFloat(0)) { $0 + $1.x } / CGFloat(nose.count)
+                                noseY = nose.reduce(CGFloat(0)) { $0 + $1.y } / CGFloat(nose.count)
+                            }
+                            var cornerAngle: Double? = nil
+                            if points.count >= 4,
+                               let left = points.min(by: { $0.x < $1.x }),
+                               let right = points.max(by: { $0.x < $1.x }),
+                               Double(right.x - left.x) > 0.01 {
+                                cornerAngle = atan2(-Double(right.y - left.y), Double(right.x - left.x))
+                            }
+                            let solved = MouthAimCore.solve(.init(hasNose: !nose.isEmpty,
+                                                                  noseX: Double(noseX), noseY: Double(noseY),
+                                                                  cornerAngle: cornerAngle,
+                                                                  hasMouth: !points.isEmpty))
+                            let dt = self.lastAimAt == 0 ? 1.0/10.0 : max(0.01, now - self.lastAimAt)
+                            let smoothed = MouthAimCore.smooth(previous: self.lastAim, target: solved, dt: dt)
+                            self.lastAim = (smoothed.x, smoothed.y)
+                            self.lastAimAt = now
+                            aim = CGPoint(x: smoothed.x, y: smoothed.y)
+                            confidence = smoothed.confidence
+                        } else {
+                            self.lastAim = nil
+                            self.lastAimAt = 0
+                        }
+                        sample = MouthSample(point: CGPoint(x:b.minX + x*b.width, y:1-b.minY-y*b.height),
+                                             imageSize: size, time: now,
+                                             direction: aim, aimConfidence: confidence)
                     }
+                } else {
+                    self.lastAim = nil
+                    self.lastAimAt = 0
                 }
             } catch { sample = nil }
             let result = sample
@@ -438,7 +606,11 @@ struct CameraPreview: UIViewRepresentable {
     func makeUIView(context: Context) -> CameraLayerView {
         let view=CameraLayerView(); view.backgroundColor = .black; view.front=front; view.preview.session=session; view.preview.videoGravity = .resizeAspectFill; return view
     }
-    func updateUIView(_ view: CameraLayerView, context: Context) { view.front=front; view.setNeedsLayout() }
+    func updateUIView(_ view: CameraLayerView, context: Context) {
+        // No.029: the session object is replaced when it has to be rebuilt.
+        if view.preview.session !== session { view.preview.session = session }
+        view.front=front; view.setNeedsLayout()
+    }
 }
 
 
@@ -451,6 +623,11 @@ final class MagicMedia: ObservableObject {
     @Published private(set) var busy=false
     @Published private(set) var status=""
     @Published private(set) var lastShareURL:URL?
+    /// No.029: a save that worked is announced over the camera, not only in a caption.
+    @Published private(set) var toast:String?
+    /// No.029: set when only the Settings app can allow saving; the UI opens it.
+    @Published private(set) var settingsHint:String?
+    private var toastWork:DispatchWorkItem?
     private var photo=false
     private var photoToken=0
     private var writer: AVAssetWriter?
@@ -559,7 +736,7 @@ final class MagicMedia: ObservableObject {
         guard !encodeFailed else{return}
         do {
             if writer == nil {try setup(size)}
-            guard let writer,let input,let adapter,writer.status == .writing else {throw NSError(domain:"MagicMedia",code:1)}
+            guard let writer,let input,let adapter,writer.status == .writing else{throw NSError(domain:"MagicMedia",code:1)}
             guard input.isReadyForMoreMediaData, let pool=adapter.pixelBufferPool else{return}
             var buffer:CVPixelBuffer?; guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&buffer)==kCVReturnSuccess,let buffer,let cg=image.cgImage else{return}
             ci.render(CIImage(cgImage:cg),to:buffer)
@@ -611,12 +788,105 @@ final class MagicMedia: ObservableObject {
         }
         save(cleanup:shareFile) { PHAssetChangeRequest.creationRequestForAsset(from:image) }
     }
-    private func saveVideo(_ url:URL){ save(cleanup:url) { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL:url) } }
+    private func saveVideo(_ url:URL){
+        guard FileManager.default.fileExists(atPath:url.path) else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self=self else{return}
+                self.busy=false; self.status=tr("動画生成に失敗しました"); self.onHaptic?(.failed)
+            }
+            return
+        }
+        save(cleanup:url) { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL:url) }
+    }
     deinit {if let lastShareURL {try? FileManager.default.removeItem(at:lastShareURL)}}
+
+    // No.029: the save path is a decision (PhotoSave) followed by one prompt and one write.
+    // Whatever the user's stored answer is, the screen ends in one of three honest outcomes:
+    // saved (toast), failed (message) or refused with a button that opens Settings. The old code
+    // printed the refused note and stopped — which is exactly what the device showed after both
+    // a photo and a video — and it never looked at the full-access switch or offered Settings.
     private func save(cleanup:URL?=nil, changes:@escaping ()->Void){
-        PHPhotoLibrary.requestAuthorization(for:.addOnly){ auth in
-            guard auth == .authorized || auth == .limited else { DispatchQueue.main.async {self.status=tr("写真ライブラリへの追加許可が必要です");self.busy=false;if let cleanup {try? FileManager.default.removeItem(at:cleanup)}};return }
-            PHPhotoLibrary.shared().performChanges(changes){ok,_ in DispatchQueue.main.async {self.status=ok ? tr("写真アプリに保存しました") : tr("保存に失敗しました");self.onHaptic?(ok ? .saved : .failed);if ok {if let old=self.lastShareURL,old != cleanup {try? FileManager.default.removeItem(at:old)};self.lastShareURL=cleanup}else if let cleanup {try? FileManager.default.removeItem(at:cleanup)};self.busy=false}}
+        let addOnly=PhotoAccess(PHPhotoLibrary.authorizationStatus(for:.addOnly))
+        let readWrite=PhotoAccess(PHPhotoLibrary.authorizationStatus(for:.readWrite))
+        switch PhotoSave.step(addOnly:addOnly, readWrite:readWrite) {
+        case .write:
+            performSave(cleanup:cleanup, changes:changes)
+        case .requestAddOnly:
+            PHPhotoLibrary.requestAuthorization(for:.addOnly) { [weak self] _ in
+                self?.afterPrompt(cleanup:cleanup, changes:changes)
+            }
+        case .requestReadWrite:
+            PHPhotoLibrary.requestAuthorization(for:.readWrite) { [weak self] _ in
+                self?.afterPrompt(cleanup:cleanup, changes:changes)
+            }
+        case .blocked:
+            blockSave(cleanup:cleanup)
+        }
+    }
+    /// The answer is whatever the user just chose — read it back rather than trusting the value
+    /// the prompt was called with, which for a pre-answered level never changes.
+    private func afterPrompt(cleanup:URL?, changes:@escaping ()->Void) {
+        let addOnly=PhotoAccess(PHPhotoLibrary.authorizationStatus(for:.addOnly))
+        let readWrite=PhotoAccess(PHPhotoLibrary.authorizationStatus(for:.readWrite))
+        guard PhotoSave.writeLevel(addOnly:addOnly, readWrite:readWrite) != nil else {
+            blockSave(cleanup:cleanup); return
+        }
+        performSave(cleanup:cleanup, changes:changes)
+    }
+    private func performSave(cleanup:URL?, changes:@escaping ()->Void) {
+        PHPhotoLibrary.shared().performChanges(changes){ [weak self] ok,error in
+            DispatchQueue.main.async {
+                guard let self=self else{return}
+                if ok {
+                    self.status=tr("写真アプリに保存しました")
+                    self.flash(tr("写真アプリに保存しました"))
+                    self.onHaptic?(.saved)
+                    if let old=self.lastShareURL,old != cleanup {try? FileManager.default.removeItem(at:old)}
+                    self.lastShareURL=cleanup
+                } else {
+                    NSLog("MagicMedia: photo library write failed: %@", String(describing:error))
+                    self.status=tr("保存に失敗しました")
+                    self.onHaptic?(.failed)
+                    if let cleanup {try? FileManager.default.removeItem(at:cleanup)}
+                }
+                self.busy=false
+            }
+        }
+    }
+    private func blockSave(cleanup:URL?) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self=self else{return}
+            self.status=tr("写真ライブラリへの追加許可が必要です")
+            self.settingsHint=PhotoSave.message(for:.blocked)
+            self.onHaptic?(.failed)
+            if let cleanup {try? FileManager.default.removeItem(at:cleanup)}
+            self.busy=false
+        }
+    }
+    func dismissSettingsHint(){settingsHint=nil}
+    func openSettings(){
+        settingsHint=nil
+        guard let url=URL(string:UIApplication.openSettingsURLString) else{return}
+        UIApplication.shared.open(url)
+    }
+    private func flash(_ text:String){
+        toast=text
+        toastWork?.cancel()
+        let work=DispatchWorkItem { [weak self] in self?.toast=nil }
+        toastWork=work
+        DispatchQueue.main.asyncAfter(deadline:.now()+2.6,execute:work)
+    }
+}
+
+extension PhotoAccess {
+    init(_ status: PHAuthorizationStatus) {
+        switch status {
+        case .authorized: self = .authorized
+        case .limited: self = .limited
+        case .denied: self = .denied
+        case .restricted: self = .restricted
+        case .notDetermined: self = .notDetermined
+        @unknown default: self = .denied
         }
     }
 }
@@ -652,7 +922,7 @@ extension Capture {
             }
             func copy(_ source:URL,to name:String) throws {
                 let dest=folder.appendingPathComponent(name)
-                if FileManager.default.fileExists(atPath:dest.path) {try FileManager.default.removeItem(at:dest)}
+                if FileManager.default.fileExists(atPath:dest.path) {try? FileManager.default.removeItem(at:dest)}
                 try FileManager.default.copyItem(at:source,to:dest)
             }
             do {

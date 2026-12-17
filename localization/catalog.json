@@ -2589,6 +2589,20 @@
       "Non vibra se la vibrazione è disattivata sul dispositivo.",
       "จะไม่สั่นหากปิดการสั่นบนอุปกรณ์",
       "Không rung nếu thiết bị đã tắt rung."
+    ],
+    "写真の保存が許可されていません。設定アプリで許可してください。": [
+      "写真の保存が許可されていません。設定アプリで許可してください。",
+      "Saving to Photos is turned off. Allow it in the Settings app.",
+      "照片保存权限已关闭。请在“设置”中允许。",
+      "照片儲存權限已關閉。請在「設定」中允許。",
+      "사진 저장이 허용되지 않았습니다. 설정 앱에서 허용하세요.",
+      "Guardar en Fotos está desactivado. Permítelo en Ajustes.",
+      "L’enregistrement dans Photos est désactivé. Autorisez-le dans Réglages.",
+      "Speichern in Fotos ist aus. Erlaube es in den Einstellungen.",
+      "Salvar em Fotos está desativado. Permita nos Ajustes.",
+      "Il salvataggio in Foto è disattivato. Consentilo in Impostazioni.",
+      "การบันทึกในรูปภาพถูกปิดอยู่ โปรดอนุญาตในการตั้งค่า",
+      "Lưu vào Ảnh đang bị tắt. Hãy cho phép trong Cài đặt."
     ]
   }
 }

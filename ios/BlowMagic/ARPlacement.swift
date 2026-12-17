@@ -48,7 +48,7 @@ struct ARPlacementScreen: View {
             }
             VStack(spacing:8) {
                 if displayMode != 2 { VStack(spacing:6) {
-                    HStack { Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();capture.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button(tr("調整")) { settings.toggle() } }
+                    HStack { Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button(tr("調整")) { settings.toggle() } }
                     Text(status).font(.caption).frame(maxWidth:.infinity)
                 }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14)) }
                 Spacer(minLength:12)
@@ -68,7 +68,7 @@ struct ARPlacementScreen: View {
                 if displayMode == 1 {
                     VStack(spacing:6) {
                         HoldCastButton(label:!placed ? tr("床をタップして配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
-                        MediaControls(media:arMedia,cameraReady:placed && phase == .active)
+                        MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("床をタップして配置"))
                     }.padding(10).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
                 }
                 if displayMode == 2 && arMedia.recording {
@@ -93,7 +93,7 @@ struct ARPlacementScreen: View {
                         }
                     }
                     HoldCastButton(label:!placed ? tr("床をタップして配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
-                    MediaControls(media:arMedia,cameraReady:placed && phase == .active)
+                    MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("床をタップして配置"))
                     HStack { Button(tr("配置を解除")) { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text(tr("最大15秒・無音")).font(.caption2) }
                 }.padding(12) }.frame(maxHeight:UIScreen.main.bounds.height*0.62).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
                 }
@@ -107,7 +107,7 @@ struct ARPlacementScreen: View {
                 AVCaptureDevice.requestAccess(for:.video) { ok in DispatchQueue.main.async { guard screenVisible else{return};allowed=ok;if ok && phase == .active && ARWorldTrackingConfiguration.isSupported {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()} } }
             }
         }
-        .onDisappear { screenVisible=false;touch=false;arMedia.stop();capture.stop() }
+        .onDisappear { screenVisible=false;touch=false;arMedia.stop() }
         .onChange(of:phase) { p in touch=false;if p == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.startAudioOnly()} else {arMedia.stop();capture.stop()} }
         .onChange(of:mic) {capture.setMic($0)}
         .onChange(of:sensitivity) {capture.setSensitivity(Float($0))}

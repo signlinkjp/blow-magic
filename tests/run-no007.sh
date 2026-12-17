@@ -9,7 +9,7 @@ JAVA="${JAVA:-java}"
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 
 echo "== Swift core (BreathDetector + main)"
-"$SWIFTC" ios/BlowMagic/BreathDetector.swift tests/main.swift -o "$D/swift-test"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/BreathDetector.swift tests/main.swift -o "$D/swift-test"
 "$D/swift-test" | tee tests/no007-swift-results.txt | tail -1
 
 echo "== Kotlin core (DetectorTest)"
@@ -23,7 +23,7 @@ echo "== Shared mouth/pose sync checks"
 "$JAVA" -jar "$D/sync.jar" | tee tests/no007-sync-results.txt | tail -1
 
 echo "== Swift rig/animation checks"
-"$SWIFTC" ios/BlowMagic/BreathDetector.swift tests/rig/main.swift -o "$D/rig-swift"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/BreathDetector.swift tests/rig/main.swift -o "$D/rig-swift"
 "$D/rig-swift" | tee tests/no007-rig-swift.txt | tail -2
 
 echo "== Kotlin rig/animation checks"
@@ -50,13 +50,13 @@ PY
 echo "== all No.007 checks done"
 
 # AR world simulation (No.010)
-"$SWIFTC" ios/BlowMagic/BreathDetector.swift ios/BlowMagic/WorldMagicCore.swift tests/ar/main.swift -o "$D/ar-swift"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/BreathDetector.swift ios/BlowMagic/WorldMagicCore.swift tests/ar/main.swift -o "$D/ar-swift"
 "$D/ar-swift"
 "$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/BreathDetector.kt android/app/src/main/java/jp/signlink/blowmagic/WorldMagicCore.kt tests/WorldMagicTest.kt -include-runtime -d "$D/ar-kotlin.jar"
 "$JAVA" -jar "$D/ar-kotlin.jar"
 
 # No.011 ephemeral face selection and direction math
-"$SWIFTC" ios/BlowMagic/BreathDetector.swift ios/BlowMagic/WorldMagicCore.swift tests/ar-target/main.swift -o "$D/ar-target-swift"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/BreathDetector.swift ios/BlowMagic/WorldMagicCore.swift tests/ar-target/main.swift -o "$D/ar-target-swift"
 "$D/ar-target-swift"
 "$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/BreathDetector.kt android/app/src/main/java/jp/signlink/blowmagic/WorldMagicCore.kt tests/ARTargetTest.kt -include-runtime -d "$D/ar-target.jar"
 "$JAVA" -jar "$D/ar-target.jar"
@@ -71,13 +71,13 @@ python3 tests/home_settings_contract.py
 python3 tests/localization_contract.py
 
 # No.015 enhanced breath tests, original detector/rig retained
-"$SWIFTC" ios/BlowMagic/BreathDetector.swift ios/BlowMagic/EnhancedBreathDetector.swift tests/breath-enhanced/main.swift -o "$D/breath-enhanced-swift"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/BreathDetector.swift ios/BlowMagic/EnhancedBreathDetector.swift tests/breath-enhanced/main.swift -o "$D/breath-enhanced-swift"
 "$D/breath-enhanced-swift"
 "$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/BreathDetector.kt android/app/src/main/java/jp/signlink/blowmagic/EnhancedBreathDetector.kt tests/BreathEnhancedTest.kt -include-runtime -d "$D/breath-enhanced.jar"
 "$JAVA" -jar "$D/breath-enhanced.jar"
 
 # No.016 edition truth table and lifecycle source contracts
-"$SWIFTC" ios/BlowMagic/EditionPolicy.swift tests/edition/main.swift -o "$D/edition-swift"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/EditionPolicy.swift tests/edition/main.swift -o "$D/edition-swift"
 "$D/edition-swift"
 "$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/EditionPolicy.kt tests/EditionTest.kt -include-runtime -d "$D/edition.jar"
 "$JAVA" -jar "$D/edition.jar"
@@ -88,3 +88,7 @@ python3 tests/performance_contract.py
 
 # No.019 debug-only instrumentation source contracts (device profiler still required).
 python3 tests/dev_metrics_contract.py
+
+# No.029: the camera recovery policy, the photo-library decision, the mouth aim and the
+# imported-character placement (desktop decisions + source contract).
+bash tests/run-no029.sh

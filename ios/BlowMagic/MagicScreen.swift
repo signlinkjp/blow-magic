@@ -76,7 +76,7 @@ struct MagicScreen: View {
     }
     var body: some View {
         ZStack {
-            CameraPreview(session:capture.session,front:capture.front).ignoresSafeArea()
+            CameraPreview(session:capture.previewSession,front:capture.front).ignoresSafeArea()
             CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
                 MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil,flameSize:flameLevel).id("\(capture.front)-\(customRevision)")
@@ -128,7 +128,7 @@ struct MagicScreen: View {
                     VStack(spacing:6) {
                         flamePicker
                         HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR,held:$touch)
-                        MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
+                        MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty,cameraNote:capture.cameraStatus)
                     }.padding(10).glassPanel(16)
                 }
                 if displayMode == 2 && capture.media.recording {
@@ -173,13 +173,13 @@ struct MagicScreen: View {
                     }}.animation(.easeOut(duration:0.16),value:effect)
                     flamePicker
                     HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR && !arOpening,held:$touch)
-                    MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
+                    MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty,cameraNote:capture.cameraStatus)
                     if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
                 }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*0.58).fixedSize(horizontal:false,vertical:true).glassPanel(22)
                 }
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
-        .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.start() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }
+        .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.resumeAfterAR() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }
         .fileImporter(isPresented:$customPicker,allowedContentTypes:[.png,.jpeg,UTType(filenameExtension:"glb") ?? .data]) { result in
             guard !capture.media.busy else{return}
             do {
@@ -312,6 +312,13 @@ struct MagicScreen: View {
 struct MediaControls: View {
     @ObservedObject var media:MagicMedia
     let cameraReady:Bool
+    /// No.029: the live camera's own note (「準備中」/「切替中」), so a starting camera no longer
+    /// reads as an error while AR is working.
+    var cameraNote:String = ""
+    private var note:String {
+        if cameraReady || media.busy { return media.status }
+        return cameraNote.isEmpty ? tr("カメラを準備中") : cameraNote
+    }
     var body:some View {
         VStack(spacing:4){
             HStack {
@@ -321,7 +328,25 @@ struct MediaControls: View {
             if let url=media.lastShareURL {
                 ShareLink(item:url) { Label(tr("共有"),systemImage:"square.and.arrow.up").frame(maxWidth:.infinity,minHeight:44) }.disabled(media.busy)
             }
-            Text(!cameraReady && !media.busy ? tr("カメラ映像を取得できません") : media.status).font(.caption)
+            Text(note).font(.caption)
+        }
+        // No.029: a save that worked is confirmed over the camera, and a save that cannot happen
+        // until the user changes the app's Photos permission says so with a way to get there.
+        .overlay(alignment:.top) {
+            if let toast=media.toast {
+                Text(toast)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal,14).padding(.vertical,9)
+                    .background(.black.opacity(0.82),in:Capsule())
+                    .overlay(Capsule().stroke(Color.white.opacity(0.25),lineWidth:1))
+                    .padding(.top,6)
+                    .transition(.opacity)
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .alert(tr("写真の保存が許可されていません。設定アプリで許可してください。"), isPresented:Binding(get:{media.settingsHint != nil},set:{if !$0 {media.dismissSettingsHint()}})) {
+            Button(tr("端末のアプリ設定を開く")){media.openSettings()}
+            Button(tr("閉じる"),role:.cancel){media.dismissSettingsHint()}
         }
     }
 }
@@ -395,6 +420,15 @@ struct MagicParticles: View {
         let aim = target(size)
         let aimPoint:CGPoint? = mouth == nil ? nil : aim
         stage.setAim(aimPoint, in: size)
+        // No.029: the direction the mouth points, when a face with a nose has been seen in the
+        // last half second. It is a unit vector in image space, so it maps onto the screen with
+        // the same aspect-fill the mouth point uses.
+        let mouthDirection: CGPoint? = {
+            guard let m = mouth, ProcessInfo.processInfo.systemUptime - m.time < 0.45,
+                  let d = m.direction, d.x.isFinite, d.y.isFinite,
+                  d.x*d.x + d.y*d.y > 0.0001 else { return nil }
+            return d
+        }()
         let layout = placement(size,aim:aim); let t = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
         var start = front ? aim : CGPoint(x:size.width*0.5,y:size.height*0.60)
         if creature != 0 {
@@ -415,8 +449,22 @@ struct MagicParticles: View {
             switch effect { case .wind: spread=145; speed=245; case .bubble: spread=110; speed=100; case .fire: spread=75; speed=260; case .ice: spread=95; speed=205; case .water: spread=70; speed=235; case .petals: spread=145; speed=125 }
             let flight:Double? = (front || customImage != nil || custom3D) ? nil : 0.34
             let jitter = CGFloat.random(in:-12...12)
-            let vx: CGFloat = flight.map { CGFloat(MagicMath.flightVelocity(from:Double(start.x),to:Double(aim.x+jitter),seconds:$0)) } ?? CGFloat.random(in:-spread...spread)*strength
-            let vy: CGFloat = flight.map { CGFloat(MagicMath.flightVelocity(from:Double(start.y),to:Double(aim.y+jitter),seconds:$0)) } ?? -(speed+CGFloat.random(in:0...100))*max(0.35,strength)
+            let vx: CGFloat
+            let vy: CGFloat
+            if let flight = flight {
+                vx = CGFloat(MagicMath.flightVelocity(from:Double(start.x),to:Double(aim.x+jitter),seconds:flight))
+                vy = CGFloat(MagicMath.flightVelocity(from:Double(start.y),to:Double(aim.y+jitter),seconds:flight))
+            } else if let direction = mouthDirection {
+                // No.029: throw it the way the face is turned, in a cone around that direction
+                // rather than always straight up.
+                let angle = atan2(direction.y, direction.x) + CGFloat.random(in:-0.30...0.30)
+                let magnitude = (speed+CGFloat.random(in:0...70))*max(0.35,strength)
+                vx = cos(angle)*magnitude
+                vy = sin(angle)*magnitude
+            } else {
+                vx = CGFloat.random(in:-spread...spread)*strength
+                vy = -(speed+CGFloat.random(in:0...100))*max(0.35,strength)
+            }
             let rr: CGFloat = effect == .fire ? CGFloat.random(in:7...15)*(0.6+strength) : (effect == .bubble ? CGFloat.random(in:7...19)*(0.7+strength) : CGFloat.random(in:6...17)*(0.65+strength))
             let ttl: Double = effect == .fire ? Double.random(in:0.48...0.78) : (effect == .bubble ? Double.random(in:1.1...2.1) : Double.random(in:0.55...1.15))
             particles.append(Particle(kind:effect,x:start.x,y:start.y,vx:vx,vy:vy,radius:rr,ttl:ttl,spin:Double.random(in:0...6.28),flight:flight,seed:Double.random(in:0...100)))
