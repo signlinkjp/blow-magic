@@ -164,7 +164,7 @@ check('it is placed by the shared solver, not by the preview framing',
       and 'rig.position=SCNVector3(0,Float(placed.rigY),0)' in stage
       and 'camera.position=SCNVector3(0,0,Float(placed.cameraDistance))' in stage)
 check('the character is normalised to one world unit and stands on a ground line',
-      'let scale = 1 / height' in placement
+      'let scale = 1 / vertical' in placement
       and 'static let groundFraction = 0.66' in placement
       and 'static let heightFraction = 0.50' in placement)
 check('a wide character is pulled back rather than clipped',

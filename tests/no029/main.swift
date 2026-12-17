@@ -212,7 +212,10 @@ check("the radius and depth of a model are normalised to one unit tall",
 let tiny = D.solve(lo: (x: -0.5, y: 0, z: -0.5), hi: (x: 0.5, y: 0.02, z: 0.5), viewWidth: 390, viewHeight: 844)
 check("a flat or empty model is refused instead of dividing by zero", tiny == nil || tiny!.scale.isFinite)
 let flat = D.solve(lo: (x: -0.5, y: 0.5, z: -0.5), hi: (x: 0.5, y: 0.5, z: 0.5), viewWidth: 390, viewHeight: 844)
-check("a model with no height is refused", flat == nil)
+check("a flat model (a card) is fitted by its longest side instead of left unplaced",
+      flat != nil && flat!.scale.isFinite && flat!.cameraDistance > 0.5)
+let degenerate = D.solve(lo: (x: 1, y: 1, z: 1), hi: (x: 1, y: 1, z: 1), viewWidth: 390, viewHeight: 844)
+check("a model with no extent at all is refused", degenerate == nil)
 let tinyView = D.solve(lo: (x: -1, y: 0, z: -1), hi: (x: 1, y: 2, z: 1), viewWidth: 0, viewHeight: 0)
 check("a zero viewport is refused", tinyView == nil)
 let portrait = D.solve(lo: (x: -1, y: 0, z: -1), hi: (x: 1, y: 2, z: 1), viewWidth: 1179, viewHeight: 2556)!

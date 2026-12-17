@@ -43,14 +43,18 @@ struct CustomStagePlacement {
                       viewWidth: Double, viewHeight: Double) -> Result? {
         let width = hi.x - lo.x, height = hi.y - lo.y, depth = hi.z - lo.z
         guard width.isFinite, height.isFinite, depth.isFinite,
-              height > 0.0001, viewWidth > 1, viewHeight > 1 else { return nil }
+              viewWidth > 1, viewHeight > 1 else { return nil }
         let aspect = viewWidth / viewHeight
         let tanHalf = tan(fovDegrees / 2 * Double.pi / 180)
         guard tanHalf > 0 else { return nil }
 
+        // A model with no height at all (a flat card, a billboard) is fitted by its longest side
+        // instead of being left unplaced, which is what an early return used to do.
+        let vertical = height > 0.0001 ? height : max(width, depth)
+        guard vertical > 0.0001 else { return nil }
         // Height first (a one-unit-tall model), then pull back if the widest silhouette, or the
         // same model turned a quarter, would leave the frame.
-        let scale = 1 / height
+        let scale = 1 / vertical
         let widest = max(width, depth) * yawMargin * scale
         var distance = 0.5 / (tanHalf * heightFraction)
         let halfWidth = distance * tanHalf * aspect
