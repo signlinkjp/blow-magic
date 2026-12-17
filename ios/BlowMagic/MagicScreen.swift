@@ -78,6 +78,10 @@ struct MagicScreen: View {
             }
         }
     }
+    /// No.030: the App Store screens run on a simulator, which has no camera, so the LIVE screen
+    /// would show the cast and save controls disabled and the "camera unavailable" note. In the
+    /// store-shot fixture those read as they do on a phone that has a camera.
+    private var cameraOK: Bool { StoreShotFixture.on || capture.cameraStatus.isEmpty }
     private var labEffect: Magic? {
         guard _isDebugAssertConfiguration() else { return nil }
         if let arg=ProcessInfo.processInfo.environment["BLOW_MAGIC_LAB_EFFECT"],let i=Int(arg),Magic.allCases.indices.contains(i) { return Magic.allCases[i] }
@@ -141,8 +145,8 @@ struct MagicScreen: View {
                 if displayMode == 1 {
                     VStack(spacing:6) {
                         flamePicker
-                        HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR,held:$touch)
-                        MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty,cameraNote:capture.cameraStatus)
+                        HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR,held:$touch)
+                        MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
                     }.padding(10).glassPanel(16)
                 }
                 if displayMode == 2 && capture.media.recording {
@@ -196,8 +200,8 @@ struct MagicScreen: View {
                         Button { if unlocked { capture.sfx.ui("ui_tap");capture.haptics.play(.magicSelect);effect=m } else { touch=false;proSheet=true } } label: { VStack(spacing:2) { Text(tr(m.rawValue)).font(.subheadline.weight(chosen ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.75); if !unlocked { Text("PRO").font(.system(size:9,weight:.bold)).opacity(0.85) } }.frame(maxWidth:.infinity,minHeight:48).background(chosen ? AnyShapeStyle(m.accent.opacity(0.85)) : AnyShapeStyle(Color.white.opacity(unlocked ? 0.10 : 0.05)),in:RoundedRectangle(cornerRadius:12,style:.continuous)).overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(chosen ? Color.white.opacity(0.55) : Color.white.opacity(0.12),lineWidth:1)).shadow(color:chosen ? m.accent.opacity(0.55) : .clear,radius:8) }
                     }}.animation(.easeOut(duration:0.16),value:effect)
                     flamePicker
-                    HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR && !arOpening,held:$touch)
-                    MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty,cameraNote:capture.cameraStatus)
+                    HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR && !arOpening,held:$touch)
+                    MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
                     if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
                 }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*0.58).fixedSize(horizontal:false,vertical:true).glassPanel(22)
                 }

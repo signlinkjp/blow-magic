@@ -43,14 +43,20 @@ shot() {
 
 # One set per App Store localization: the app's own language switch (`magic.language`) and the
 # `-storeShots` fixture (no camera on the simulator) are launch arguments, so the same build
-# produces the Japanese and the English set. `-AppleLocale ja_JP` asks StoreKit for the Japanese
-# storefront price on the purchase screen.
+# produces the Japanese and the English set. The simulator's storefront stays US, so the purchase
+# screen shows the US price in both sets.
 for lang in ja en; do
   if [ "$lang" = ja ]; then LOCALE=ja_JP; else LOCALE=en_US; fi
-  WAIT=8 shot "$lang-01-home" -storeShots -AppleLocale "$LOCALE" -AppleLanguages "($lang)" -magic.language "$lang"
-  WAIT=12 shot "$lang-02-live-trex-cast" -storeShots -AppleLocale "$LOCALE" -AppleLanguages "($lang)" -magic.language "$lang" -stage trex -stageCast
-  WAIT=14 shot "$lang-03-live-dragon-cast" -storeShots -AppleLocale "$LOCALE" -AppleLanguages "($lang)" -magic.language "$lang" -stage dragon -stageCast
-  WAIT=10 shot "$lang-04-pro" -storeShots -AppleLocale "$LOCALE" -AppleLanguages "($lang)" -magic.language "$lang" -proSheet
+  base=(-storeShots -AppleLocale "$LOCALE" -AppleLanguages "($lang)" -magic.language "$lang")
+  WAIT=8  shot "$lang-01-home" "${base[@]}"
+  # The creature walks while the app runs, so the same launch is sampled at three moments and the
+  # best framed one is the shot that ships.
+  WAIT=9  shot "$lang-02-live-trex-a" "${base[@]}" -stage trex -stageCast
+  WAIT=13 shot "$lang-02-live-trex-b" "${base[@]}" -stage trex -stageCast
+  WAIT=17 shot "$lang-02-live-trex-c" "${base[@]}" -stage trex -stageCast
+  WAIT=12 shot "$lang-03-live-dragon-a" "${base[@]}" -stage dragon -stageCast
+  WAIT=16 shot "$lang-03-live-dragon-b" "${base[@]}" -stage dragon -stageCast
+  WAIT=10 shot "$lang-04-pro" "${base[@]}" -proSheet
 done
 
 python3 - "$OUT" <<'PY'
