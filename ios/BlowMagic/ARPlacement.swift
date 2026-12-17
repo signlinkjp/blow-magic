@@ -25,7 +25,8 @@ struct ARPlacementScreen: View {
     @State private var selectedFace:ARFaceTarget?
     @State private var settings=false
     @State private var displayMode = 0 // 0 full, 1 essential controls, 2 viewing
-    @State private var kind = 1
+    @State private var kind = 2
+    @State private var proSheet=false
     @State private var scale = 1.0
     @State private var yaw = 0.0
     @State private var reset = 0
@@ -48,7 +49,7 @@ struct ARPlacementScreen: View {
             }
             VStack(spacing:8) {
                 if displayMode != 2 { VStack(spacing:6) {
-                    HStack { Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();capture.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button(tr("調整")) { settings.toggle() } }
+                    HStack { Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button(tr("調整")) { settings.toggle() } }
                     Text(status).font(.caption).frame(maxWidth:.infinity)
                 }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14)) }
                 Spacer(minLength:12)
@@ -68,7 +69,7 @@ struct ARPlacementScreen: View {
                 if displayMode == 1 {
                     VStack(spacing:6) {
                         HoldCastButton(label:!placed ? tr("床をタップして配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
-                        MediaControls(media:arMedia,cameraReady:placed && phase == .active)
+                        MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("床をタップして配置"))
                     }.padding(10).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
                 }
                 if displayMode == 2 && arMedia.recording {
@@ -76,7 +77,12 @@ struct ARPlacementScreen: View {
                 }
                 if displayMode == 0 {
                 ScrollView { VStack(spacing:8) {
-                    Picker(tr("キャラクター"),selection:$kind){ Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented)
+                    Picker(tr("キャラクター"),selection:$kind){ if MagicEditionAccess.pro {Text(tr("🐉 ドラゴン")).tag(1)} else {Text(tr("🐉 ドラゴン")+" PRO").tag(1)}; Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented)
+                        .onChange(of:kind){ choice in
+                            // No.030: the dragon is the PRO creature; without a purchase the picker
+                            // returns to the free T-Rex and the purchase screen opens.
+                            if !MagicEditionAccess.pro && choice == 1 { kind = 2; proSheet = true }
+                        }
                     HStack { Toggle(tr("人物を狙う"),isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? tr("追跡中"):tr("顔をタップ")) : tr("自由方向")).font(.caption) }
                     HStack { Text(tr("サイズ")); Slider(value:$scale,in:0.1...5,step:0.01).accessibilityLabel(tr("サイズ")); Text(String(format:"%.2f×",scale)).font(.caption.monospacedDigit()) }.disabled(arMedia.busy)
                     HStack { Text(tr("向き")); Slider(value:$yaw,in:-180...180,step:1).accessibilityLabel(tr("向き")).disabled(faceMode); Text("\(Int(yaw.rounded()))°").font(.caption.monospacedDigit()) }.disabled(arMedia.busy)
@@ -88,26 +94,30 @@ struct ARPlacementScreen: View {
                     ProgressView(value:Double(max(touch ? 0.75:0,capture.power))).tint(.mint).accessibilityLabel(tr("息の強さ"))
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:5) {
                         ForEach(Array(Magic.allCases.enumerated()),id:\.offset) { item in
-                            Button { capture.sfx.ui("ui_tap");effect=item.offset } label:{Text(tr(item.element.rawValue)).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:44).background(effect==item.offset ? Color.teal:Color.white.opacity(0.12),in:RoundedRectangle(cornerRadius:9))}
+                            let unlocked=MagicEditionAccess.magic(item.offset)
+                            Button { if unlocked { capture.sfx.ui("ui_tap");effect=item.offset } else { touch=false;proSheet=true } } label:{VStack(spacing:1){ Text(tr(item.element.rawValue)).font(.subheadline).multilineTextAlignment(.center).minimumScaleFactor(0.75); if !unlocked { Text("PRO").font(.system(size:9,weight:.bold)).opacity(0.85) } }.frame(maxWidth:.infinity,minHeight:44).background(effect==item.offset ? Color.teal:Color.white.opacity(unlocked ? 0.12:0.05),in:RoundedRectangle(cornerRadius:9))}
                             .buttonStyle(.plain).accessibilityAddTraits(effect==item.offset ? .isSelected:[])
                         }
                     }
                     HoldCastButton(label:!placed ? tr("床をタップして配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
-                    MediaControls(media:arMedia,cameraReady:placed && phase == .active)
+                    MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("床をタップして配置"))
                     HStack { Button(tr("配置を解除")) { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text(tr("最大15秒・無音")).font(.caption2) }
                 }.padding(12) }.frame(maxHeight:UIScreen.main.bounds.height*0.62).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
                 }
             }.padding(12).buttonStyle(.bordered)
         }.foregroundStyle(.white).preferredColorScheme(.dark)
+        .sheet(isPresented:$proSheet){ ProScreen() }
         .onAppear {
             screenVisible=true;kind=MagicEditionAccess.creature(kind)
+            if kind == 0 { kind = 2 }
+            if !MagicEditionAccess.magic(effect) { effect = 1 }
             arMedia.onSound={[weak capture] name in capture?.sfx.ui(name)}
             if phase == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()}
             if AVCaptureDevice.authorizationStatus(for:.video) == .notDetermined {
                 AVCaptureDevice.requestAccess(for:.video) { ok in DispatchQueue.main.async { guard screenVisible else{return};allowed=ok;if ok && phase == .active && ARWorldTrackingConfiguration.isSupported {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()} } }
             }
         }
-        .onDisappear { screenVisible=false;touch=false;arMedia.stop();capture.stop() }
+        .onDisappear { screenVisible=false;touch=false;arMedia.stop() }
         .onChange(of:phase) { p in touch=false;if p == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.startAudioOnly()} else {arMedia.stop();capture.stop()} }
         .onChange(of:mic) {capture.setMic($0)}
         .onChange(of:sensitivity) {capture.setSensitivity(Float($0))}

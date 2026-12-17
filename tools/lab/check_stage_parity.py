@@ -39,6 +39,15 @@ SCALARS = [
     ('BOTTOM_MAX_FRACTION', 'bottomMaxFraction'),
     ('MIN_CAMERA_DISTANCE', 'minCameraDistance'),
     ('MAX_CAMERA_DISTANCE', 'maxCameraDistance'),
+    # No.028-B: the dragon is framed on its body and head; these four decide how large it shows
+    ('DRAGON_FOCUS_MIN_X', 'dragonFocusMinX'),
+    ('DRAGON_FOCUS_MIN_Z', 'dragonFocusMinZ'),
+    ('DRAGON_FOCUS_MAX_X', 'dragonFocusMaxX'),
+    ('DRAGON_FOCUS_MAX_Y', 'dragonFocusMaxY'),
+    ('DRAGON_FOCUS_MAX_Z', 'dragonFocusMaxZ'),
+    ('DRAGON_MAX_WIDTH_FRACTION', 'dragonMaxWidthFraction'),
+    ('DRAGON_MAX_HEIGHT_FRACTION', 'dragonMaxHeightFraction'),
+    ('DRAGON_CENTER_Y_FRACTION', 'dragonCenterYFraction'),
 ]
 CAMERA = [
     ('yawDegrees', '22'), ('pitchDegrees', '8'), ('distance', '4.2'),

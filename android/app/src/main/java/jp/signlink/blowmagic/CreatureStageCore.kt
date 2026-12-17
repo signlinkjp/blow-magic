@@ -80,11 +80,9 @@ object CreatureStageCore {
     }
 
     /**
-     * The camera and placement resolved for one viewport. The whole creature (its bounds box, so
-     * wings and tail included) stays inside the frame: at most [MAX_WIDTH_FRACTION] of the width
-     * and [MAX_HEIGHT_FRACTION] of the height, centred horizontally and sitting about
-     * [CENTER_Y_FRACTION] down the screen. A tall phone is width-limited, a wide one is
-     * height-limited, so one set of numbers fits every screen without a per-device table.
+     * The camera and placement resolved for one viewport. [left]…[heightFraction] describe the
+     * box the fit was measured on; [fullLeft]…[fullHeightFraction] describe the whole silhouette,
+     * which No.028-B lets run past the sides for the dragon.
      */
     data class Framing(
         val camera: Camera,
@@ -95,8 +93,46 @@ object CreatureStageCore {
         val bottom: Float,
         val widthFraction: Float,
         val heightFraction: Float,
+        val fullLeft: Float,
+        val fullTop: Float,
+        val fullWidthFraction: Float,
+        val fullHeightFraction: Float,
         val fits: Boolean
     )
+
+    /**
+     * No.028-B: which box a creature is framed on and how much of the screen it may take.
+     *
+     * [focus] is in the same model units as [Bounds]. With it null the whole silhouette is
+     * framed, which is the T. rex behaviour and the numbers every build up to No.028 shipped.
+     * The dragon is framed on its body and head instead: the spread wings are more than twice
+     * the height of the animal, so measuring them left the body at about a fifth of the screen
+     * and the dragon without presence next to the T. rex. Wing tips leaving the sides is the
+     * intended look; the head, chest and the mouth the flame leaves from stay in frame.
+     */
+    data class FramingGuide(
+        val focus: Bounds? = null,
+        val maxWidthFraction: Float = MAX_WIDTH_FRACTION,
+        val maxHeightFraction: Float = MAX_HEIGHT_FRACTION,
+        val centerYFraction: Float = CENTER_Y_FRACTION,
+        val bottomMaxFraction: Float = BOTTOM_MAX_FRACTION
+    ) {
+        companion object {
+            /** The whole silhouette inside the frame (T. rex, imported characters, older builds). */
+            val WHOLE = FramingGuide()
+            /** The dragon: body, neck and head, wings allowed past the sides. */
+            val DRAGON = FramingGuide(
+                focus = Bounds(
+                    DRAGON_FOCUS_MIN_X, DRAGON_FOCUS_MIN_Y, DRAGON_FOCUS_MIN_Z,
+                    DRAGON_FOCUS_MAX_X, DRAGON_FOCUS_MAX_Y, DRAGON_FOCUS_MAX_Z
+                ),
+                maxWidthFraction = DRAGON_MAX_WIDTH_FRACTION,
+                maxHeightFraction = DRAGON_MAX_HEIGHT_FRACTION,
+                centerYFraction = DRAGON_CENTER_Y_FRACTION
+            )
+            fun forCreature(key: String) = if (key == "fire-dragon" || key == "dragon") DRAGON else WHOLE
+        }
+    }
 
     /** Widest the creature may appear: 15% of the width stays free on both sides together. */
     const val MAX_WIDTH_FRACTION = 0.85f
@@ -110,6 +146,25 @@ object CreatureStageCore {
     const val MAX_CAMERA_DISTANCE = 20f
     private const val FIT_TOLERANCE = 1e-4f
 
+    // No.028-B: the dragon's body-and-head box, measured from `fire-dragon.glb` (the scales, the
+    // belly plates and the head parts; wings beyond |x| = 1 and the tail behind z = -2 are left
+    // out). It is 3.49 units tall against the whole silhouette's 3.7975, so framing it is what
+    // lets the animal fill the screen while the wings run off the sides.
+    const val DRAGON_FOCUS_MIN_X = -1.0f
+    const val DRAGON_FOCUS_MIN_Y = 0.0f
+    const val DRAGON_FOCUS_MIN_Z = -2.0f
+    const val DRAGON_FOCUS_MAX_X = 1.0f
+    const val DRAGON_FOCUS_MAX_Y = 3.49f
+    const val DRAGON_FOCUS_MAX_Z = 2.5628f
+    /** Wider than the screen on purpose: only the wing tips are allowed out. */
+    const val DRAGON_MAX_WIDTH_FRACTION = 0.92f
+    /**
+     * The body-and-head box takes this much of the height: 33.5% (No.028-D, pulled back from the
+     * 40% of No.028-B so the wing roots and mid-wing stay in; about 1.8x the No.028 body).
+     */
+    const val DRAGON_MAX_HEIGHT_FRACTION = 0.335f
+    const val DRAGON_CENTER_Y_FRACTION = 0.52f
+
     /**
      * Resolves the camera distance and the creature's placement for a viewport so the whole
      * silhouette fits with margin. Pure arithmetic: the renderers only apply the result, and the
@@ -120,15 +175,73 @@ object CreatureStageCore {
         camera: Camera = CAMERA,
         frame: Frame = FRAME,
         width: Float,
-        height: Float
+        height: Float,
+        guide: FramingGuide = FramingGuide.WHOLE
+    ): Framing {
+        val focused = solve(bounds, camera, frame, width, height, guide)
+        val body = guide.focus ?: return focused
+        // The same body box measured through both answers: the focused fit must actually make it
+        // bigger, otherwise the shipped whole-silhouette framing is kept (iPad, landscape).
+        val whole = solve(bounds, camera, frame, width, height, FramingGuide.WHOLE)
+        val focusedBody = silhouette(bounds, body, focused.camera, focused.frame, width, height).height
+        val wholeBody = silhouette(bounds, body, whole.camera, whole.frame, width, height).height
+        return if (focusedBody > wholeBody) focused else whole
+    }
+
+    /** Projected box of [focus] (model units) for a resolved camera and placement. */
+    private fun silhouette(
+        bounds: Bounds, focus: Bounds, camera: Camera, frame: Frame, width: Float, height: Float
+    ): Rect {
+        val w = width.coerceAtLeast(1f)
+        val h = height.coerceAtLeast(1f)
+        val scale = 1f / (bounds.maxY - bounds.minY).coerceAtLeast(1e-4f)
+        val centreX = (bounds.minX + bounds.maxX) * 0.5f
+        val centreZ = (bounds.minZ + bounds.maxZ) * 0.5f
+        val vp = viewProjection(camera, w, h)
+        val root = rootMatrix(frame)
+        var left = Float.MAX_VALUE
+        var right = -Float.MAX_VALUE
+        var top = Float.MAX_VALUE
+        var bottom = -Float.MAX_VALUE
+        for (x in floatArrayOf(focus.minX, focus.maxX)) {
+            for (y in floatArrayOf(focus.minY, focus.maxY)) {
+                for (z in floatArrayOf(focus.minZ, focus.maxZ)) {
+                    val local = floatArrayOf((x - centreX) * scale, (y - bounds.minY) * scale, (z - centreZ) * scale)
+                    val p = project(CreatureLabRig.transformPoint(root, local), vp, w, h)
+                    left = minOf(left, p.x / w)
+                    right = maxOf(right, p.x / w)
+                    top = minOf(top, p.y / h)
+                    bottom = maxOf(bottom, p.y / h)
+                }
+            }
+        }
+        return Rect(left, top, right - left, bottom - top)
+    }
+
+    private fun solve(
+        bounds: Bounds,
+        camera: Camera,
+        frame: Frame,
+        width: Float,
+        height: Float,
+        guide: FramingGuide
     ): Framing {
         val viewWidth = width.coerceAtLeast(1f)
         val viewHeight = height.coerceAtLeast(1f)
         val aspect = viewWidth / viewHeight
         val modelHeight = (bounds.maxY - bounds.minY).coerceAtLeast(1e-4f)
         val scale = 1f / modelHeight
+        val centreX = (bounds.minX + bounds.maxX) * 0.5f
+        val centreZ = (bounds.minZ + bounds.maxZ) * 0.5f
+        val focus = guide.focus ?: bounds
         val halfW = (bounds.maxX - bounds.minX) * 0.5f * scale
         val halfD = (bounds.maxZ - bounds.minZ) * 0.5f * scale
+        val focusMinX = (focus.minX - centreX) * scale
+        val focusMaxX = (focus.maxX - centreX) * scale
+        val focusMinY = (focus.minY - bounds.minY) * scale
+        val focusMaxY = (focus.maxY - bounds.minY) * scale
+        val focusMinZ = (focus.minZ - centreZ) * scale
+        val focusMaxZ = (focus.maxZ - centreZ) * scale
         val yaw = Math.toRadians(frame.facingYawDegrees.toDouble())
         val cosYaw = kotlin.math.cos(yaw).toFloat()
         val sinYaw = kotlin.math.sin(yaw).toFloat()
@@ -138,26 +251,36 @@ object CreatureStageCore {
         var offsetX = frame.offsetX
         var offsetY = frame.offsetY
 
-        // Corners of the normalised box, in the order the transform is applied to them.
-        val corners = ArrayList<FloatArray>(8)
-        for (x in floatArrayOf(-halfW, halfW)) {
-            for (y in floatArrayOf(0f, 1f)) {
-                for (z in floatArrayOf(-halfD, halfD)) {
-                    val rx = x * cosYaw + z * sinYaw
-                    val rz = -x * sinYaw + z * cosYaw
-                    corners.add(floatArrayOf(rx, y, rz))
+        fun corners(
+            minX: Float, maxX: Float, minY: Float, maxY: Float, minZ: Float, maxZ: Float
+        ): Array<FloatArray> {
+            val out = ArrayList<FloatArray>(8)
+            for (x in floatArrayOf(minX, maxX)) {
+                for (y in floatArrayOf(minY, maxY)) {
+                    for (z in floatArrayOf(minZ, maxZ)) {
+                        out.add(floatArrayOf(
+                            x * cosYaw + z * sinYaw,
+                            y,
+                            -x * sinYaw + z * cosYaw
+                        ))
+                    }
                 }
             }
+            return out.toTypedArray()
         }
 
-        fun rect(atDistance: Float): Rect {
+        // The box the fit is measured on, and the whole silhouette for the report.
+        val fitCorners = corners(focusMinX, focusMaxX, focusMinY, focusMaxY, focusMinZ, focusMaxZ)
+        val fullCorners = corners(-halfW, halfW, 0f, 1f, -halfD, halfD)
+
+        fun box(points: Array<FloatArray>, atDistance: Float): Rect {
             val cam = camera.copy(distance = atDistance)
             val vp = viewProjection(cam, viewWidth, viewHeight)
             var left = Float.MAX_VALUE
             var right = -Float.MAX_VALUE
             var top = Float.MAX_VALUE
             var bottom = -Float.MAX_VALUE
-            for (corner in corners) {
+            for (corner in points) {
                 val world = floatArrayOf(
                     corner[0] * frame.sizeScale + offsetX,
                     corner[1] * frame.sizeScale + offsetY,
@@ -172,8 +295,14 @@ object CreatureStageCore {
             return Rect(left, top, right - left, bottom - top)
         }
 
+        fun rect(atDistance: Float) = box(fitCorners, atDistance)
+
         val visibleWidth = { d: Float -> 2f * d * tanHalfFov * aspect }
         val visibleHeight = { d: Float -> 2f * d * tanHalfFov }
+        val maxWidth = guide.maxWidthFraction
+        val maxHeight = guide.maxHeightFraction
+        val centerY = guide.centerYFraction
+        val bottomMax = guide.bottomMaxFraction
 
         // Two rounds: fit, then recentre and re-anchor, then confirm the fit still holds after
         // the placement moved the box slightly nearer or further from the camera.
@@ -181,7 +310,7 @@ object CreatureStageCore {
             var i = 0
             while (i < 10) {
                 val r = rect(distance)
-                val need = maxOf(r.width / MAX_WIDTH_FRACTION, r.height / MAX_HEIGHT_FRACTION)
+                val need = maxOf(r.width / maxWidth, r.height / maxHeight)
                 if (abs(need - 1f) <= FIT_TOLERANCE) break
                 distance = (distance * need).coerceIn(MIN_CAMERA_DISTANCE, MAX_CAMERA_DISTANCE)
                 i++
@@ -198,8 +327,8 @@ object CreatureStageCore {
             while (i < 4) {
                 val r = rect(distance)
                 val desired = minOf(
-                    maxOf(CENTER_Y_FRACTION, TOP_MIN_FRACTION + r.height * 0.5f),
-                    BOTTOM_MAX_FRACTION - r.height * 0.5f
+                    maxOf(centerY, TOP_MIN_FRACTION + r.height * 0.5f),
+                    bottomMax - r.height * 0.5f
                 )
                 val delta = (r.y + r.height * 0.5f - desired) * visibleHeight(distance)
                 if (abs(delta) <= 1e-4f) break
@@ -209,7 +338,8 @@ object CreatureStageCore {
         }
 
         val r = rect(distance)
-        val fits = r.width <= MAX_WIDTH_FRACTION + 1e-3f && r.height <= MAX_HEIGHT_FRACTION + 1e-3f &&
+        val full = box(fullCorners, distance)
+        val fits = r.width <= maxWidth + 1e-3f && r.height <= maxHeight + 1e-3f &&
             r.x >= -1e-3f && r.y >= -1e-3f && r.x + r.width <= 1f + 1e-3f && r.y + r.height <= 1f + 1e-3f
         return Framing(
             camera = camera.copy(distance = distance),
@@ -220,6 +350,10 @@ object CreatureStageCore {
             bottom = r.y + r.height,
             widthFraction = r.width,
             heightFraction = r.height,
+            fullLeft = full.x,
+            fullTop = full.y,
+            fullWidthFraction = full.width,
+            fullHeightFraction = full.height,
             fits = fits
         )
     }

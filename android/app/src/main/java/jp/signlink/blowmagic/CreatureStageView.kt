@@ -783,9 +783,14 @@ class CreatureStageView(context: Context) : TextureView(context) {
         if (cached != null && framingWidth == width.toInt() && framingHeight == height.toInt()) return cached
         val bounds = stageBounds
             ?: return cached ?: CreatureStageCore.framing(
-                CreatureStageCore.Bounds(-0.5f, 0f, -0.5f, 0.5f, 1f, 0.5f), width = width, height = height
+                CreatureStageCore.Bounds(-0.5f, 0f, -0.5f, 0.5f, 1f, 0.5f), width = width, height = height,
+                guide = CreatureStageCore.FramingGuide.WHOLE
             )
-        val resolved = CreatureStageCore.framing(bounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, width, height)
+        // No.028-B: the dragon is framed on its body and head (wing tips may leave the sides);
+        // the T. rex and imported characters keep the whole-silhouette fit they shipped with.
+        val guide = if (kind == DRAGON) CreatureStageCore.FramingGuide.DRAGON
+                    else CreatureStageCore.FramingGuide.WHOLE
+        val resolved = CreatureStageCore.framing(bounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, width, height, guide)
         framing = resolved
         framingWidth = width.toInt()
         framingHeight = height.toInt()

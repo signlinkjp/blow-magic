@@ -176,28 +176,71 @@ fun main() {
         floatArrayOf(768f, 1024f),  // iPad portrait
         floatArrayOf(2400f, 1080f)  // landscape
     )
+    // No.028-B: the dragon is framed on its body and head, and never smaller than the shipped
+    // whole-silhouette fit. `projectedBody` measures the same body box through any answer.
+    fun projectedBody(bounds: CreatureStageCore.Bounds, body: CreatureStageCore.Bounds,
+                      camera: CreatureStageCore.Camera, frame: CreatureStageCore.Frame,
+                      w: Float, h: Float): Float {
+        val scale = 1f / maxOf(1e-4f, bounds.maxY - bounds.minY)
+        val cx = (bounds.minX + bounds.maxX) * 0.5f
+        val cz = (bounds.minZ + bounds.maxZ) * 0.5f
+        val vp = CreatureStageCore.viewProjection(camera, w, h)
+        val root = CreatureStageCore.rootMatrix(frame)
+        var top = Float.MAX_VALUE
+        var bottom = -Float.MAX_VALUE
+        for (x in floatArrayOf(body.minX, body.maxX)) {
+            for (y in floatArrayOf(body.minY, body.maxY)) {
+                for (z in floatArrayOf(body.minZ, body.maxZ)) {
+                    val local = floatArrayOf((x - cx) * scale, (y - bounds.minY) * scale, (z - cz) * scale)
+                    val p = CreatureStageCore.project(CreatureLabRig.transformPoint(root, local), vp, w, h)
+                    top = minOf(top, p.y / h)
+                    bottom = maxOf(bottom, p.y / h)
+                }
+            }
+        }
+        return bottom - top
+    }
     for ((label, bounds) in listOf("trex" to trexBounds, "dragon" to dragonBounds)) {
+        val guide = CreatureStageCore.FramingGuide.forCreature(label)
         for (screen in screens) {
             val w = screen[0]
             val h = screen[1]
-            val fr = CreatureStageCore.framing(bounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h)
+            val fr = CreatureStageCore.framing(bounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h, guide)
             val tag = "$label ${w.toInt()}x${h.toInt()}"
             check("$tag box fits the frame", fr.fits, "w=${fr.widthFraction} h=${fr.heightFraction}")
-            check("$tag stays within 85% of the width", fr.widthFraction <= 0.86f, "w=${fr.widthFraction}")
-            check("$tag stays within 72% of the height", fr.heightFraction <= 0.73f, "h=${fr.heightFraction}")
+            if (fr.widthFraction > guide.maxWidthFraction + 0.01f) {
+                val shipped = CreatureStageCore.framing(bounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h)
+                check("$tag width fallback matches the shipped fit",
+                    abs(fr.widthFraction - shipped.widthFraction) < 1e-6f, "w=${fr.widthFraction}")
+            } else {
+                check("$tag stays within the guide width", fr.widthFraction <= guide.maxWidthFraction + 0.01f,
+                    "w=${fr.widthFraction}")
+            }
+            if (fr.heightFraction > guide.maxHeightFraction + 0.01f) {
+                // iPad / landscape: the shipped whole-silhouette fit already filled more
+                val shipped = CreatureStageCore.framing(bounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h)
+                check("$tag falls back to the shipped fit",
+                    abs(fr.heightFraction - shipped.heightFraction) < 1e-6f, "h=${fr.heightFraction}")
+            } else {
+                check("$tag stays within the guide height", fr.heightFraction <= guide.maxHeightFraction + 0.01f,
+                    "h=${fr.heightFraction}")
+            }
             check(
                 "$tag is inside the screen",
                 fr.left >= -0.01f && fr.right <= 1.01f && fr.top >= -0.01f && fr.bottom <= 1.01f,
                 "x=[${fr.left},${fr.right}] y=[${fr.top},${fr.bottom}]"
             )
             check("$tag keeps the ground line on screen", fr.bottom <= 0.89f && fr.bottom > 0.35f, "bottom=${fr.bottom}")
-            // on a tall phone the width is what binds, so the creature must actually fill it
-            if (w / h < 0.6f) check("$tag still fills the width", fr.widthFraction >= 0.80f, "w=${fr.widthFraction}")
+            // on a tall phone the width is what binds, so the whole-silhouette fit must fill it
+            if (w / h < 0.6f && guide.focus == null) {
+                check("$tag still fills the width", fr.widthFraction >= 0.80f, "w=${fr.widthFraction}")
+            }
             println(
                 String.format(
                     java.util.Locale.US,
-                    "framing %-6s %4dx%-4d distance=%.2f width=%.1f%% height=%.1f%% x=[%.0f,%.0f] y=[%.0f,%.0f]",
+                    "framing %-6s %4dx%-4d distance=%.2f width=%.1f%% height=%.1f%% full=%.0f%%x%.0f%% x=[%.0f,%.0f] y=[%.0f,%.0f]",
                     label, w.toInt(), h.toInt(), fr.camera.distance, fr.widthFraction * 100f, fr.heightFraction * 100f,
+                    fr.fullWidthFraction * 100f, fr.fullHeightFraction * 100f,
                     fr.left * w, fr.right * w, fr.top * h, fr.bottom * h
                 )
             )
@@ -208,13 +251,44 @@ fun main() {
             )
             check("$tag keeps the magic origin on screen", mouth.visible, "$mouth")
             // running the solver on its own answer must not drift (the renderers reuse one result)
-            val again = CreatureStageCore.framing(bounds, fr.camera, fr.frame, w, h)
+            val again = CreatureStageCore.framing(bounds, fr.camera, fr.frame, w, h, guide)
             check(
                 "$tag framing is stable",
                 abs(again.widthFraction - fr.widthFraction) < 2e-3f && abs(again.heightFraction - fr.heightFraction) < 2e-3f,
                 "${again.widthFraction}/${fr.widthFraction}"
             )
         }
+    }
+    // No.028-B: the dragon's body reads 1.6-2.2x larger on a phone while the wing tips leave the
+    // sides, and the T. rex keeps the numbers it shipped with.
+    for (screen in screens) {
+        val w = screen[0]
+        val h = screen[1]
+        val guide = CreatureStageCore.FramingGuide.DRAGON
+        val body = guide.focus!!
+        val framed = CreatureStageCore.framing(dragonBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h, guide)
+        val shipped = CreatureStageCore.framing(dragonBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h)
+        val before = projectedBody(dragonBounds, body, shipped.camera, shipped.frame, w, h)
+        val after = projectedBody(dragonBounds, body, framed.camera, framed.frame, w, h)
+        val grow = after / before
+        val portraitPhone = w / h < 0.6f
+        check("dragon body is ${grow}x on ${w.toInt()}x${h.toInt()}",
+            grow >= (if (portraitPhone) 1.7f else 1.0f) && grow <= 1.85f, "before=$before after=$after")
+        if (portraitPhone) {
+            check("dragon body is 33-34% of the height on ${w.toInt()}x${h.toInt()}",
+                framed.heightFraction >= 0.33f - 0.001f && framed.heightFraction <= 0.34f + 0.001f,
+                "h=${framed.heightFraction}")
+            check("dragon wings leave the sides on ${w.toInt()}x${h.toInt()}", framed.fullWidthFraction > 1.05f,
+                "full=${framed.fullWidthFraction}")
+        }
+        val trexNow = CreatureStageCore.framing(trexBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h)
+        val trexWhole = CreatureStageCore.framing(
+            trexBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, w, h, CreatureStageCore.FramingGuide.WHOLE
+        )
+        check("T. rex framing is unchanged on ${w.toInt()}x${h.toInt()}",
+            abs(trexNow.camera.distance - trexWhole.camera.distance) < 1e-6f &&
+                abs(trexNow.widthFraction - trexWhole.widthFraction) < 1e-6f,
+            "${trexNow.camera.distance}/${trexWhole.camera.distance}")
     }
     // a wide dragon on a tall phone needs a longer lens than the long, narrow T. rex
     val trexPortrait = CreatureStageCore.framing(trexBounds, CreatureStageCore.CAMERA, CreatureStageCore.FRAME, 1080f, 2400f)

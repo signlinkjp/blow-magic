@@ -3,6 +3,31 @@ import SceneKit
 import UIKit
 import simd
 
+// No.028: the bundled fire dragon stores its whole colour scheme in COLOR_0 over near-white
+// albedo maps. SceneKit multiplies the material's diffuse colour by a `.color` geometry source,
+// so carrying the attribute through the BMC container is what turns the chalk-white dragon into
+// the red one Android already draws through Filament. An all-white attribute (the T-Rex) is
+// skipped so its geometry stays exactly as it was.
+extension CreatureModel.Primitive {
+    func vertexColorSource() -> SCNGeometrySource? {
+        guard vertexCount > 0, colors.count == vertexCount * 4 else { return nil }
+        var tinted = false
+        var i = 0
+        while i < colors.count {
+            if abs(colors[i] - 1) > 0.002 || abs(colors[i + 1] - 1) > 0.002 || abs(colors[i + 2] - 1) > 0.002 {
+                tinted = true
+                break
+            }
+            i += 4
+        }
+        guard tinted else { return nil }
+        let data = colors.withUnsafeBufferPointer { Data(buffer: $0) }
+        return SCNGeometrySource(data: data, semantic: .color, vectorCount: vertexCount,
+                                 usesFloatComponents: true, componentsPerVector: 4,
+                                 bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0, dataStride: 16)
+    }
+}
+
 /// No.022-B: the real 3D creature inside the shipping LIVE MAGIC screen (iOS).
 ///
 /// SceneKit draws the converted GLB over the camera preview while
@@ -18,7 +43,7 @@ final class CreatureStageHandle: ObservableObject {
     func mouthPoint() -> CGPoint? { customView?.customMouth() ?? controller?.mouthPoint() }
     func feetPoint() -> CGPoint? { controller?.feetPoint() }
     func customAnchor(at point:CGPoint)->[Double]? { customView?.customAnchor(at:point) }
-    func snapshot(size: CGSize) -> UIImage? { customView?.customSnapshot() ?? controller?.snapshot(size: size) }
+    func snapshot(size: CGSize) -> UIImage? { customView?.customSnapshot(size: size) ?? controller?.snapshot(size: size) }
     func setPower(_ value: Float) { controller?.setPower(value); customView?.setCustomPower(value) }
     func setEffect(_ index: Int) { controller?.setEffect(index); customView?.setCustomEffect(index) }
     func setAim(_ point: CGPoint?, in size: CGSize) { controller?.setAim(point, in: size) }
@@ -53,6 +78,15 @@ final class CreatureStageUIView: UIView {
     private let customLamp=SCNNode()
     private var customLightIntensity:Double=0
     private var customLightTime:Double=0
+    /// No.029: the imported character gets its own rig, camera and contact shadow, so it is not
+    /// drawn with the preview framing that came inside the GLB's scene.
+    private var customRig:SCNNode?
+    private var customMesh:SCNNode?
+    private var customCamera:SCNNode?
+    private var customShadow:SCNNode?
+    private var customYawValue:Double=0
+    /// No.028: bumps on every 3D selection so a slower worker result cannot replace a newer one.
+    private var stageGeneration = 0
     private let customColors:[UIColor]=[.systemCyan,.systemTeal,.systemOrange,.systemCyan,.systemBlue,.systemPink]
 
     init(handle: CreatureStageHandle) {
@@ -76,30 +110,111 @@ final class CreatureStageUIView: UIView {
 
     func configure(kind:Int,custom:SCNScene?,anchor:[Double],yaw:Double=0){
         self.anchor=anchor
-        // No.026-E: turning the imported character does not move its mouth anchor with it by
-        // hand — the node carries the rotation and `convertPosition` follows it.
-        if let custom,let mesh=custom.rootNode.childNode(withName:"custom-mesh",recursively:true),
-           yaw.isFinite,(yaw >= -180 && yaw <= 180){
-            mesh.eulerAngles=SCNVector3(0,Float(yaw)*Float.pi/180,0)
-        }
         if let custom {
-            if customScene !== custom {
-                controller?.stop();controller=nil;handle.controller=nil;handle.ready=false
-                sceneView.delegate=nil;self.kind=0;customScene=custom
-                customLamp.removeFromParentNode()
-                let lamp=SCNLight();lamp.type = .omni;lamp.intensity=0;lamp.castsShadow=false
-                customLamp.light=lamp;custom.rootNode.addChildNode(customLamp)
-                customLightIntensity=0;customLightTime=0
-                custom.background.contents=UIColor.clear
-                sceneView.scene=custom
-                sceneView.pointOfView=custom.rootNode.childNodes.first(where:{$0.camera != nil})
-                sceneView.isPlaying=true
-                handle.customView=self
-            }
+            if customScene !== custom { adoptCustom(custom) }
+            customYawValue=(yaw.isFinite && yaw >= -180 && yaw <= 180) ? yaw : 0
+            applyCustomStage()
         }else{
-            if customScene != nil {customLamp.removeFromParentNode();customScene=nil;handle.customView=nil;sceneView.scene=nil;sceneView.isPlaying=false}
+            if customScene != nil {releaseCustom()}
             setKind(kind)
         }
+    }
+
+    /// No.029: the imported scene arrives with the importer's own preview framing — a camera four
+    /// units in front, a parent node tilted back and yawed, the model centred on the origin and
+    /// scaled by its widest axis. On the live camera that is the 「画面内不具合」: a character
+    /// floating mid-screen, leaning away, half behind the panel, with no contact shadow and a
+    /// mouth anchor that misses the surface the user taps. The mesh is therefore taken out of
+    /// that scene and put under this view's own rig, camera and shadow.
+    private func adoptCustom(_ custom:SCNScene) {
+        controller?.stop();controller=nil;handle.controller=nil;handle.ready=false
+        sceneView.delegate=nil;self.kind=0
+        customRig?.removeFromParentNode();customMesh=nil;customRig=nil
+        customCamera?.removeFromParentNode();customCamera=nil
+        customShadow?.removeFromParentNode();customShadow=nil
+        customScene=custom
+        customLamp.removeFromParentNode()
+        custom.background.contents=UIColor.clear
+        sceneView.backgroundColor = .clear
+        customLightIntensity=0;customLightTime=0
+        handle.customView=self
+        guard let mesh=custom.rootNode.childNode(withName:"custom-mesh",recursively:true) else {
+            sceneView.scene=nil;sceneView.isPlaying=false;customScene=nil
+            return
+        }
+        mesh.removeFromParentNode()
+        mesh.eulerAngles=SCNVector3Zero
+        mesh.scale=SCNVector3(1,1,1)
+        mesh.position=SCNVector3Zero
+        let rig=SCNNode();rig.name="custom-rig"
+        custom.rootNode.addChildNode(rig)
+        rig.addChildNode(mesh)
+        customRig=rig;customMesh=mesh
+        let camera=SCNNode();camera.name="custom-stage-camera";camera.camera=SCNCamera()
+        camera.camera?.projectionDirection = .vertical
+        custom.rootNode.addChildNode(camera)
+        customCamera=camera
+        let lamp=SCNLight();lamp.type = .omni;lamp.intensity=0;lamp.castsShadow=false
+        lamp.attenuationStartDistance=0.05;lamp.attenuationEndDistance=1.4
+        customLamp.light=lamp;custom.rootNode.addChildNode(customLamp)
+        let plane=SCNPlane(width:1,height:0.72)
+        let material=SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents=CreatureStageLighting.shadowImage()
+        material.blendMode = .alpha
+        material.writesToDepthBuffer=false
+        material.readsFromDepthBuffer=false
+        material.isDoubleSided=true
+        plane.materials=[material]
+        let shadow=SCNNode(geometry:plane)
+        shadow.name="custom-shadow"
+        shadow.eulerAngles=SCNVector3(-Float.pi/2,0,0)
+        shadow.renderingOrder = -1
+        custom.rootNode.addChildNode(shadow)
+        customShadow=shadow
+        sceneView.scene=custom
+        sceneView.pointOfView=camera
+        sceneView.isPlaying=true
+    }
+
+    private func releaseCustom() {
+        customLamp.removeFromParentNode()
+        customRig?.removeFromParentNode();customRig=nil;customMesh=nil
+        customCamera?.removeFromParentNode();customCamera=nil
+        customShadow?.removeFromParentNode();customShadow=nil
+        customScene=nil;handle.customView=nil
+        sceneView.scene=nil;sceneView.isPlaying=false
+    }
+
+    /// No.029: place the imported character through the shared solver: one world unit tall, feet
+    /// on the ground line above the panel, pulled back until the widest silhouette and a quarter
+    /// turn fit, camera square on to it, soft shadow under its feet.
+    private func applyCustomStage() {
+        guard let scene=customScene,let mesh=customMesh,let rig=customRig,let camera=customCamera,
+              bounds.width>1,bounds.height>1,
+              let (lo,hi)=CustomStaticScene.bounds(of:mesh),
+              let placed=CustomStagePlacement.solve(lo:(Double(lo.x),Double(lo.y),Double(lo.z)),
+                                                   hi:(Double(hi.x),Double(hi.y),Double(hi.z)),
+                                                   viewWidth:Double(bounds.width),viewHeight:Double(bounds.height)) else{return}
+        mesh.position=SCNVector3(-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-(lo.z+hi.z)/2)
+        rig.scale=SCNVector3(Float(placed.scale),Float(placed.scale),Float(placed.scale))
+        rig.position=SCNVector3(0,Float(placed.rigY),0)
+        rig.eulerAngles=SCNVector3(0,Float(customYawValue)*Float.pi/180,0)
+        if let camera=camera.camera {
+            camera.fieldOfView=CGFloat(placed.fovDegrees)
+            camera.projectionDirection = .vertical
+            camera.zNear=0.02
+            camera.zFar=200
+            camera.wantsHDR=true
+        }
+        camera.position=SCNVector3(0,0,Float(placed.cameraDistance))
+        camera.look(at:SCNVector3(0,0,0),up:SCNVector3(0,1,0),localFront:SCNVector3(0,0,-1))
+        if let shadow=customShadow,let plane=shadow.geometry as? SCNPlane {
+            plane.width=CGFloat(placed.shadowWidth)
+            plane.height=CGFloat(placed.shadowWidth*0.72)
+            shadow.position=SCNVector3(0,Float(placed.feetY),0)
+        }
+        _ = scene
     }
     // No.026-B: static imported meshes also receive the selected magic's local light.
     func setCustomEffect(_ index:Int) { customLamp.light?.color=customColors[min(5,max(0,index))] }
@@ -138,35 +253,61 @@ final class CreatureStageUIView: UIView {
         func coord(_ v:Float,_ a:Float,_ b:Float)->Double{b-a>0.000001 ? Double(min(1,max(0,(v-a)/(b-a)))):0.5}
         return [coord(p.x,lo.x,hi.x),coord(p.y,lo.y,hi.y),coord(p.z,lo.z,hi.z)]
     }
-    func customSnapshot()->UIImage? {guard customScene != nil,bounds.width>0,bounds.height>0 else{return nil};return sceneView.snapshot()}
+    /// No.029: the imported scene used to be snapshotted at the screen's 3x scale for every
+    /// recorded or photographed frame (tens of milliseconds on the main thread, the same stutter
+    /// No.028 removed from the bundled creature). The drawable scale is lowered to what the
+    /// output needs and restored afterwards.
+    func customSnapshot(size:CGSize)->UIImage? {
+        guard customScene != nil,bounds.width>0,bounds.height>0 else{return nil}
+        let needed=max(1,min(3,Double(size.width)/Double(bounds.width)))
+        let previous=sceneView.contentScaleFactor
+        if needed < Double(previous)-0.01 { sceneView.contentScaleFactor=CGFloat(needed) }
+        let image=sceneView.snapshot()
+        if sceneView.contentScaleFactor != previous { sceneView.contentScaleFactor=previous }
+        return image
+    }
     func setKind(_ value: Int) {
         guard value != kind else { return }
         kind = value
+        stageGeneration &+= 1
         controller?.stop()
         controller = nil
         handle.ready = false
         guard value != 0 else { sceneView.scene = nil; sceneView.isPlaying = false; return }
         let spec = value == 2 ? CreatureLabSpec.trex : CreatureLabSpec.fireDragon
-        guard let (model, pose) = CreatureStageAssets.load(spec: spec) else {
-            NSLog("CreatureStage: model missing for %@", spec.key)
-            return
+        // No.028: reading the BMC (4 MB of geometry) and building 68k skinned vertices used to
+        // happen on the main thread on the first toggle, which froze the live camera for about a
+        // second. The model is parsed and the SceneKit scene built on a worker, then adopted here
+        // in one step; a newer selection discards the older result.
+        let generation = stageGeneration
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            guard let (model, pose) = CreatureStageAssets.load(spec: spec) else {
+                NSLog("CreatureStage: model missing for %@", spec.key)
+                return
+            }
+            let built = CreatureStageController(model: model, pose: pose, spec: spec,
+                                                sceneView: self.sceneView)
+            DispatchQueue.main.async {
+                guard self.stageGeneration == generation, self.kind == (spec.key == CreatureLabSpec.trex.key ? 2 : 1) else { return }
+                self.controller = built
+                built.stageSize = self.bounds.size
+                self.sceneView.scene = built.scene
+                self.sceneView.delegate = built
+                self.sceneView.pointOfView = built.cameraNode
+                self.sceneView.isPlaying = true
+                built.start()
+                self.handle.controller = built
+                self.handle.ready = true
+            }
         }
-        let controller = CreatureStageController(model: model, pose: pose, spec: spec,
-                                                 sceneView: sceneView)
-        self.controller = controller
-        sceneView.scene = controller.scene
-        sceneView.delegate = controller
-        sceneView.pointOfView = controller.cameraNode
-        sceneView.isPlaying = true
-        controller.start()
-        handle.controller = controller
-        handle.ready = true
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         sceneView.frame = bounds
         controller?.stageSize = bounds.size
+        if customScene != nil { applyCustomStage() }
     }
 }
 
@@ -174,9 +315,20 @@ final class CreatureStageUIView: UIView {
 
 enum CreatureStageAssets {
     private static var cache: [String: (CreatureModel, CreatureLabPose)] = [:]
+    private static let lock = NSLock()
+
+    /// No.028: parse both bundled creatures ahead of the first toggle so switching to a 3D
+    /// creature does not start from a cold 4 MB decode while the camera is running.
+    static func preload() {
+        DispatchQueue.global(qos: .utility).async {
+            for spec in CreatureLabSpec.all { _ = load(spec: spec) }
+        }
+    }
 
     static func load(spec: CreatureLabSpec) -> (CreatureModel, CreatureLabPose)? {
-        if let hit = cache[spec.key] { return hit }
+        lock.lock()
+        if let hit = cache[spec.key] { lock.unlock(); return hit }
+        lock.unlock()
         let name = (spec.assetName as NSString).deletingPathExtension
         let directory = (spec.assetName as NSString).deletingLastPathComponent
         guard let url = Bundle.main.url(forResource: name, withExtension: "bmc", subdirectory: directory)
@@ -184,7 +336,7 @@ enum CreatureStageAssets {
         do {
             let model = try CreatureModel(data: Data(contentsOf: url))
             let pose = CreatureLabPose(model: model, spec: spec)
-            cache[spec.key] = (model, pose)
+            lock.lock(); cache[spec.key] = (model, pose); lock.unlock()
             return (model, pose)
         } catch {
             NSLog("CreatureStage: failed to read %@: %@", url.lastPathComponent, "\(error)")
@@ -333,6 +485,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
                     SCNGeometrySource(normals: normals),
                     SCNGeometrySource(textureCoordinates: uvs),
                 ]
+                if let colors = primitive.vertexColorSource() { sources.append(colors) }
                 if canSkin && primitive.weights.contains(where: { $0 > 0 }) {
                     var weightValues = [Float](repeating: 0, count: vertexCount * 4)
                     // SceneKit only accepts uint8 / uint16 bone indices; a Float source is rejected
@@ -416,11 +569,16 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     /// inside the frame. Both the transform and the camera come from the shared solver, so the
     /// mouth projection, the magic origin and Android's Filament camera agree.
     private func applyFraming() {
-        let size = stageSize.width > 1 ? stageSize : sceneView.bounds.size
+        // No.028: never read the view here — the controller is built on a worker. The view hands
+        // its size over through `stageSize` when it adopts the controller or lays out.
+        let size = stageSize
         guard size.width > 1, size.height > 1 else { return }
         let bounds = CreatureStageCore.Bounds.of(pose.boundsMin, pose.boundsMax)
+        // No.028-B: the dragon is framed on its body and head (wing tips may leave the sides);
+        // the T. rex and imported characters keep the whole-silhouette fit they shipped with.
         let resolved = CreatureStageCore.framing(bounds: bounds,
-                                                 width: Double(size.width), height: Double(size.height))
+                                                 width: Double(size.width), height: Double(size.height),
+                                                 guide: CreatureStageCore.FramingGuide.forCreature(spec.key))
         framing = resolved
         creatureRoot.simdTransform = CreatureStageLighting.simd(
             CreatureStageCore.rootMatrix(resolved.frame) * normaliseMatrix
@@ -598,7 +756,10 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let dt = lastTime == 0 ? 1.0 / 60.0 : time - lastTime
         lastTime = time
 
-        let size = stageSize.width > 1 ? stageSize : sceneView.bounds.size
+        // No.028: the view's size arrives through `stageSize`; this callback runs on the render
+        // thread, so it must not read UIKit.
+        guard stageSize.width > 1, stageSize.height > 1 else { return }
+        let size = stageSize
         let width = Double(size.width)
         let height = Double(size.height)
         let stageCamera = framing?.camera ?? CreatureStageCore.camera
@@ -691,7 +852,15 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     /// The scene alone, transparent, at the requested size (for photo/video compositing).
     func snapshot(size: CGSize) -> UIImage? {
         guard size.width > 1, size.height > 1 else { return nil }
+        // No.028: `snapshot()` renders the drawable at the screen's 3x scale, which costs tens of
+        // milliseconds on the main thread — at 15 fps that is what made recording stutter. A video
+        // frame only needs about 480x960, so the drawable scale is lowered to match, then restored.
+        let boundsWidth = max(1, sceneView.bounds.width)
+        let needed = max(1, min(3, size.width / boundsWidth))
+        let previous = sceneView.contentScaleFactor
+        if needed < previous - 0.01 { sceneView.contentScaleFactor = needed }
         let image = sceneView.snapshot()
+        if sceneView.contentScaleFactor != previous { sceneView.contentScaleFactor = previous }
         if abs(image.size.width - size.width) < 1 && abs(image.size.height - size.height) < 1 { return image }
         let renderer = UIGraphicsImageRenderer(size: size)
         return renderer.image { _ in

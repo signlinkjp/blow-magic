@@ -1,6 +1,7 @@
 package jp.signlink.blowmagic
 
 import android.Manifest
+import android.app.AlertDialog
 import androidx.activity.ComponentActivity
 import android.graphics.Bitmap
 import android.view.PixelCopy
@@ -72,6 +73,13 @@ class ARPlacementActivity : ComponentActivity() {
         }
         surface.requestRender();handler.postDelayed(this,renderer.frameIntervalMs)
     }}
+    private fun showProLocked(){
+        AlertDialog.Builder(this)
+            .setTitle("BLOW MAGIC!! PRO")
+            .setMessage(tr("この機能はPROで解放されます")+"\n"+tr("Android版のアプリ内課金は準備中です。"))
+            .setPositiveButton(tr("閉じる"),null)
+            .show()
+    }
     private val refresh=object:Runnable{override fun run(){if(!resumed)return;renderer.micPower=if(sfx.blocksMic())0f else audio.power;sfx.update(renderer.effect,renderer.kind,renderer.soundPower,renderer.touch,renderer.captureReady&&(!renderer.faceMode||renderer.targetReady));meter.progress=(max(renderer.micPower,if(renderer.touch) .75f else 0f)*100).toInt();val micLabel=if(micEnabled)audio.status else tr("息検知 OFF");if(micStatus.text.toString()!=micLabel)micStatus.text=micLabel;targetSwitch.isEnabled=renderer.placed;cast.isEnabled=renderer.placed&&(!renderer.faceMode||renderer.targetReady);if(!cast.isEnabled)renderer.touch=false;val castLabel=if(!renderer.placed)tr("床をタップして配置") else if(renderer.faceMode&&!renderer.targetReady)tr("顔をタップして選択") else tr("魔法を放つ（長押し）");if(cast.text.toString()!=castLabel)cast.text=castLabel;faceOverlay.faces=renderer.displayFaces;faceOverlay.selected=renderer.displaySelected;faceOverlay.invalidate();updateMediaControls();if(!renderer.placed&&media.recording)media.stop();handler.postDelayed(this,100)}}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -119,8 +127,9 @@ class ARPlacementActivity : ComponentActivity() {
         root.addView(top,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
         val bottom=panel()
         val row=LinearLayout(this)
-        val dragon=button(tr("🐉 ドラゴン")){};val rex=button(tr("🦖 恐竜")+(if(MagicEditionAccess.pro(this))"" else " PRO")){}.apply{isEnabled=MagicEditionAccess.pro(this@ARPlacementActivity)};rex.alpha=.65f
-        dragon.setOnClickListener{renderer.kind=1;dragon.alpha=1f;rex.alpha=.65f};rex.setOnClickListener{if(!MagicEditionAccess.pro(this))return@setOnClickListener;renderer.kind=MagicEditionAccess.creature(this,2);rex.alpha=1f;dragon.alpha=.65f}
+        val dragon=button(tr("🐉 ドラゴン")+(if(MagicEditionAccess.pro(this))"" else " PRO")){};val rex=button(tr("🦖 恐竜")){};dragon.alpha=.65f
+        // No.030: free is the T-Rex; the dragon is the PRO creature.
+        dragon.setOnClickListener{if(!MagicEditionAccess.pro(this)){showProLocked();return@setOnClickListener};renderer.kind=MagicEditionAccess.creature(this,1);dragon.alpha=1f;rex.alpha=.65f};rex.setOnClickListener{renderer.kind=MagicEditionAccess.creature(this,2);rex.alpha=1f;dragon.alpha=.65f}
         row.addView(dragon,LinearLayout.LayoutParams(0,-2,1f));row.addView(rex,LinearLayout.LayoutParams(0,-2,1f))
         bottom.addView(row)
         targetSwitch=Switch(this).apply{text=tr("人物を狙う（顔をタップ）");setTextColor(Color.WHITE);isEnabled=false;setOnCheckedChangeListener{_,on->renderer.faceMode=on;renderer.touch=false;renderer.targetReady=false;renderer.resetTargetRequested=true}};bottom.addView(targetSwitch)
@@ -147,7 +156,7 @@ class ARPlacementActivity : ComponentActivity() {
         micRow.addView(Switch(this).apply{text=tr("息検知");setTextColor(Color.WHITE);isChecked=micEnabled;setOnCheckedChangeListener{_,on->micEnabled=on;sfx.setMic(on);MagicPreferences.saveMic(this@ARPlacementActivity,on);if(on&&resumed){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)audio.start() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),41)}else audio.stop()}})
         bottom.addView(micRow);meter=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100};bottom.addView(meter)
         val names=listOf(tr("🌪️ 風"),tr("🫧 泡"),tr("🔥 炎"),tr("🧊 氷"),tr("💧 水"),tr("🌸 花"));val choices=mutableListOf<Button>()
-        for(group in 0..1){val line=LinearLayout(this);for(i in group*3 until group*3+3){val b=button(names[i]){sfx.ui("ui_tap");renderer.effect=i;choices.forEachIndexed{j,v->v.alpha=if(i==j)1f else .65f}};b.alpha=if(i==2)1f else .65f;choices.add(b);line.addView(b,LinearLayout.LayoutParams(0,-2,1f))};bottom.addView(line)}
+        for(group in 0..1){val line=LinearLayout(this);for(i in group*3 until group*3+3){val b=button(names[i]+if(MagicEditionAccess.magic(this,i))"" else " PRO"){if(MagicEditionAccess.magic(this,i)){sfx.ui("ui_tap");renderer.effect=i;choices.forEachIndexed{j,v->v.alpha=if(i==j)1f else .65f}} else showProLocked()};b.alpha=if(i==2)1f else .65f;choices.add(b);line.addView(b,LinearLayout.LayoutParams(0,-2,1f))};bottom.addView(line)}
         cast=button(tr("床をタップして配置")){};cast.isEnabled=false;cast.setOnTouchListener{v,e->when(e.actionMasked){MotionEvent.ACTION_DOWN->{v.parent.requestDisallowInterceptTouchEvent(true);renderer.touch=renderer.placed&&(!renderer.faceMode||renderer.targetReady);true};MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{v.parent.requestDisallowInterceptTouchEvent(false);renderer.touch=false;if(e.actionMasked==MotionEvent.ACTION_UP)v.performClick();true};else->true}};bottom.addView(cast)
                 val captureRow=LinearLayout(this)
         photoButton=button(tr("📷 写真")){if(renderer.captureReady)media.photo(surface.width,surface.height)}
@@ -211,7 +220,7 @@ class ARPlacementActivity : ComponentActivity() {
         val ready=resumed&&renderer.captureReady
         photoButton.isEnabled=ready&&!media.busy
         videoButton.isEnabled=media.recording||(ready&&!media.busy&&MagicEditionAccess.video(this))
-        videoButton.text=if(media.recording)tr("■ 録画停止") else if(MagicEditionAccess.video(this))tr("● 動画") else tr("● 動画")+" PRO"
+        videoButton.text=if(media.recording)tr("■ 録画停止") else tr("● 動画")
         if(::quickPhotoButton.isInitialized){
             quickPhotoButton.isEnabled=photoButton.isEnabled
             quickVideoButton.isEnabled=videoButton.isEnabled
@@ -264,7 +273,7 @@ private class WorldRenderer(val message:(String)->Unit,val rotation:()->Int,cont
     val devMetrics=if(debug) ARDevMetrics(context.applicationContext) else null
     @Volatile var session:Session?=null
     @Volatile var running=false
-    @Volatile var kind=1
+    @Volatile var kind=2
     @Volatile var scale=1f
     @Volatile var yaw=0f
     @Volatile var clearRequested=false

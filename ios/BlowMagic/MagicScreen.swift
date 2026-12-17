@@ -15,6 +15,19 @@ extension MagicScreen {
     }
 }
 
+/// No.030: the App Store screenshots are taken on the simulator, which has no camera, so the
+/// screens would carry the "camera unavailable" line a device never shows. A Debug launch with
+/// `-storeShots` leaves that line out; the shipping build never reaches this code.
+enum StoreShotFixture {
+    static let on:Bool = {
+        #if DEBUG
+        return CommandLine.arguments.contains("-storeShots")
+        #else
+        return false
+        #endif
+    }()
+}
+
 enum Magic: String, CaseIterable { case wind="🌪️ 風", bubble="🫧 泡", fire="🔥 炎", ice="🧊 氷", water="💧 水", petals="🌸 花" }
 
 struct MagicScreen: View {
@@ -34,7 +47,8 @@ struct MagicScreen: View {
     @State private var autoTrack = true
     @State private var origin = CGPoint(x:0.5,y:0.32)
     @State private var creature = 0
-    @State private var creatureChoice = 1
+    @State private var creatureChoice = 2
+    @State private var proSheet = false
     @State private var advanced = false
     @State private var showAR = false
     @State private var arOpening = false
@@ -64,6 +78,10 @@ struct MagicScreen: View {
             }
         }
     }
+    /// No.030: the App Store screens run on a simulator, which has no camera, so the LIVE screen
+    /// would show the cast and save controls disabled and the "camera unavailable" note. In the
+    /// store-shot fixture those read as they do on a phone that has a camera.
+    private var cameraOK: Bool { StoreShotFixture.on || capture.cameraStatus.isEmpty }
     private var labEffect: Magic? {
         guard _isDebugAssertConfiguration() else { return nil }
         if let arg=ProcessInfo.processInfo.environment["BLOW_MAGIC_LAB_EFFECT"],let i=Int(arg),Magic.allCases.indices.contains(i) { return Magic.allCases[i] }
@@ -76,7 +94,7 @@ struct MagicScreen: View {
     }
     var body: some View {
         ZStack {
-            CameraPreview(session:capture.session,front:capture.front).ignoresSafeArea()
+            CameraPreview(session:capture.previewSession,front:capture.front).ignoresSafeArea()
             CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
                 MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil,flameSize:flameLevel).id("\(capture.front)-\(customRevision)")
@@ -106,9 +124,9 @@ struct MagicScreen: View {
                         arOpening = true;touch=false
                         capture.stop { showAR = true; arOpening = false }
                     }.disabled(capture.media.busy || arOpening).accessibilityLabel(tr("AR空間配置（試作）"))
-                    Button { guard !capture.media.busy else{return}; touch=false;autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
+                    Button { guard !capture.media.busy else{return}; touch=false;autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.haptics.play(.cameraSwitch);capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
                 }.padding(12).glassPanel(18) }
-                if displayMode == 0 && !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
+                if displayMode == 0 && !capture.cameraStatus.isEmpty && !StoreShotFixture.on { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
                 Spacer()
                 HStack {
                     Spacer()
@@ -116,6 +134,7 @@ struct MagicScreen: View {
                         guard !capture.media.busy else { return }
                         touch = false
                         displayMode = (displayMode + 1) % 3
+                        capture.haptics.play(.panelToggle)
                     } label: {
                         Image(systemName: displayMode == 2 ? "eye" : "eye.slash")
                             .frame(width: 44, height: 44)
@@ -126,8 +145,8 @@ struct MagicScreen: View {
                 if displayMode == 1 {
                     VStack(spacing:6) {
                         flamePicker
-                        HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR,held:$touch)
-                        MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
+                        HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR,held:$touch)
+                        MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
                     }.padding(10).glassPanel(16)
                 }
                 if displayMode == 2 && capture.media.recording {
@@ -141,8 +160,13 @@ struct MagicScreen: View {
                     HStack { Text(tr("感度")).font(.caption); Slider(value:$sensitivity,in:0.5...2).onChange(of:sensitivity){ capture.setSensitivity(Float($0)) } }
                     Toggle(capture.front ? tr("口元自動追跡") : tr("相手の顔を自動追跡"), isOn:$autoTrack).font(.caption)
                     }.font(.caption)
-                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{creature = $0 ? MagicEditionAccess.creature(creatureChoice) : 0})).font(.caption); if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); if MagicEditionAccess.pro {Text(tr("🦖 恐竜")).tag(2)} }.pickerStyle(.segmented).onChange(of:creatureChoice){creature=MagicEditionAccess.creature($0)} } }
+                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{ on in creature = on ? MagicEditionAccess.creature(creatureChoice) : 0 })).font(.caption).onChange(of:creature){_ in capture.haptics.play(.creatureToggle)}; if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { if MagicEditionAccess.pro {Text(tr("🐉 ドラゴン")).tag(1)} else {Text(tr("🐉 ドラゴン")+" PRO").tag(1)}; Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented).onChange(of:creatureChoice){choice in
+                        // No.030: the dragon is the PRO creature. Tapping it without a purchase opens
+                        // the purchase screen and leaves the free T-Rex in place.
+                        if !MagicEditionAccess.pro && choice == 1 { creatureChoice = 2; creature = MagicEditionAccess.creature(2); proSheet = true; return }
+                        creature = MagicEditionAccess.creature(choice); capture.haptics.play(.creatureToggle) } } }
                     DisclosureGroup(tr("MY MAGIC CREATURE（持ち込み3D）")) {
+                        if MagicEditionAccess.custom {
                         Text(tr("端末内のGLB・PNG・JPEGを読み込みます。外部に送信しません。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
                         Text(tr("対応：GLB（30MBまで）。静的・骨格付き・アニメーション付き・複数パーツに対応。アニメーションは先頭フレームのポーズで表示します。テクスチャは埋め込みPNG（各2048pxまで）。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
                         Button(tr("ファイルを選ぶ（GLB / PNG / JPEG）")){touch=false;customPicker=true}.disabled(capture.media.busy)
@@ -165,20 +189,26 @@ struct MagicScreen: View {
                         }.font(.caption)
                         if let issue=customIssue{Text(tr(issue.message)).font(.caption2).foregroundColor(.orange).fixedSize(horizontal:false,vertical:true)}
                         if !customMessage.isEmpty{Text(customMessage).font(.caption2).fixedSize(horizontal:false,vertical:true)}
+                        } else {
+                            Text(tr("MY MAGIC CREATUREはPROで使えます。手持ちのGLBや画像を読み込み、口から魔法を放たせられます。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
+                            Button(tr("PROで解放する")){touch=false;proSheet=true}.disabled(capture.media.busy)
+                        }
                     }.font(.caption)
-                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Magic.allCases,id:\.self) { m in
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Array(Magic.allCases.enumerated()),id:\.element) { item in
+                        let m=item.element; let index=item.offset; let unlocked=MagicEditionAccess.magic(index)
                         let chosen = effect == m
-                        Button { capture.sfx.ui("ui_tap");effect=m } label: { Text(tr(m.rawValue)).font(.subheadline.weight(chosen ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:48).background(chosen ? AnyShapeStyle(m.accent.opacity(0.85)) : AnyShapeStyle(Color.white.opacity(0.10)),in:RoundedRectangle(cornerRadius:12,style:.continuous)).overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(chosen ? Color.white.opacity(0.55) : Color.white.opacity(0.12),lineWidth:1)).shadow(color:chosen ? m.accent.opacity(0.55) : .clear,radius:8) }
+                        Button { if unlocked { capture.sfx.ui("ui_tap");capture.haptics.play(.magicSelect);effect=m } else { touch=false;proSheet=true } } label: { VStack(spacing:2) { Text(tr(m.rawValue)).font(.subheadline.weight(chosen ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.75); if !unlocked { Text("PRO").font(.system(size:9,weight:.bold)).opacity(0.85) } }.frame(maxWidth:.infinity,minHeight:48).background(chosen ? AnyShapeStyle(m.accent.opacity(0.85)) : AnyShapeStyle(Color.white.opacity(unlocked ? 0.10 : 0.05)),in:RoundedRectangle(cornerRadius:12,style:.continuous)).overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(chosen ? Color.white.opacity(0.55) : Color.white.opacity(0.12),lineWidth:1)).shadow(color:chosen ? m.accent.opacity(0.55) : .clear,radius:8) }
                     }}.animation(.easeOut(duration:0.16),value:effect)
                     flamePicker
-                    HoldCastButton(label:tr("魔法を放つ"),enabled:capture.cameraStatus.isEmpty && phase == .active && !showAR && !arOpening,held:$touch)
-                    MediaControls(media:capture.media,cameraReady:capture.cameraStatus.isEmpty)
+                    HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR && !arOpening,held:$touch)
+                    MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
                     if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
                 }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*0.58).fixedSize(horizontal:false,vertical:true).glassPanel(22)
                 }
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
-        .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.start() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }
+        .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.resumeAfterAR() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }
+        .sheet(isPresented:$proSheet){ ProScreen() }
         .fileImporter(isPresented:$customPicker,allowedContentTypes:[.png,.jpeg,UTType(filenameExtension:"glb") ?? .data]) { result in
             guard !capture.media.busy else{return}
             do {
@@ -186,16 +216,30 @@ struct MagicScreen: View {
                 importURL(url,glb:url.pathExtension.lowercased()=="glb")
             }catch {customIssue = .corruptContainer;customMessage=""}
         }
-        .onChange(of:creature){value in if value != 0 {invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID()}}
+        .onChange(of:creature){value in if value != 0 {invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID()}
+            // No.028: a 3D creature already costs a SceneKit pass per frame; the face pass drops
+            // to 6 Hz so the camera keeps its headroom on older phones.
+            capture.setAnalysisRate(value != 0 ? 6 : 10)
+        }
         .onAppear {
-            if initialCreature != 0 { creature = initialCreature; creatureChoice = initialCreature }
+            if initialCreature != 0 { creatureChoice = initialCreature; creature = MagicEditionAccess.creature(initialCreature) }
             if forceCast { touch = true }
+            // No.030: a magic left selected from a previous PRO state must not stay on the bar while
+            // locked; the free default (🫧 泡) takes its place.
+            if !MagicEditionAccess.magic(Magic.allCases.firstIndex(of: effect) ?? 0) { effect = .bubble }
+            if CommandLine.arguments.contains("-proSheet") { proSheet = true }
             // No.025: the render lab keeps the compact cast panel, so the capture shows the flame
             // size control next to the cast button (it used to hide every control).
             if let labEffect {effect=labEffect;displayMode=1}
             runImportSmokeTest()
             capture.runMediaSmokeIfRequested()
-            if let path=CustomCreatureLab.path {importLabFile(path)}
+            // No.029: the lab import waits one turn. The `-stage` launch also sets `creature`,
+            // whose `onChange` clears the imported asset; starting the import in the same tick
+            // meant its result was discarded and the CI capture showed the built-in creature.
+            if let path=CustomCreatureLab.path {
+                DispatchQueue.main.asyncAfter(deadline:.now()+1.0) { importLabFile(path) }
+            }
+            capture.setAnalysisRate(creature != 0 ? 6 : 10)
             if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() }
         }
         .onDisappear { invalidateImport(); if !showAR && !arOpening {capture.stop()}; touch=false }
@@ -293,11 +337,18 @@ struct MagicScreen: View {
     /// importer and rendered by the same release path. Paths outside the container are ignored.
     private func importLabFile(_ path:String) {
         let url=URL(fileURLWithPath:path).standardizedFileURL
-        guard url.path.hasPrefix(URL(fileURLWithPath:NSHomeDirectory()).standardizedFileURL.path) else{return}
-        guard let bytes=try? CustomImportFile.read(url,limit:30*1024*1024) else{return}
+        guard url.path.hasPrefix(URL(fileURLWithPath:NSHomeDirectory()).standardizedFileURL.path) else{
+            NSLog("CUSTOM_LAB rejected path outside the container")
+            return
+        }
+        guard let bytes=try? CustomImportFile.read(url,limit:30*1024*1024) else{
+            NSLog("CUSTOM_LAB unreadable")
+            return
+        }
         do { _=try CustomStaticMesh.decode(bytes) }
-        catch let error as CustomStaticMesh.Failure { if case .issue(let issue)=error{customIssue=issue};return }
+        catch let error as CustomStaticMesh.Failure { if case .issue(let issue)=error{customIssue=issue;NSLog("CUSTOM_LAB issue %@",issue.rawValue)};return }
         catch { customIssue = .malformed; return }
+        NSLog("CUSTOM_LAB applying %@ bytes=%d",url.lastPathComponent,bytes.count)
         applyCustom(CustomSavedAsset(bytes:bytes,glb:true,anchor:[0.5,0.65,0.5],scale:0.65))
         touch=true
     }
@@ -306,16 +357,41 @@ struct MagicScreen: View {
 struct MediaControls: View {
     @ObservedObject var media:MagicMedia
     let cameraReady:Bool
+    /// No.029: the live camera's own note (「準備中」/「切替中」), so a starting camera no longer
+    /// reads as an error while AR is working.
+    var cameraNote:String = ""
+    private var note:String {
+        if cameraReady || media.busy { return media.status }
+        return cameraNote.isEmpty ? tr("カメラを準備中") : cameraNote
+    }
     var body:some View {
         VStack(spacing:4){
             HStack {
                 Button {media.requestPhoto()} label:{Label(tr("写真"),systemImage:"camera").frame(maxWidth:.infinity,minHeight:44)}.disabled(media.busy || !cameraReady)
-                Button {if media.recording {media.stop()} else {media.start()}} label:{Label(media.recording ? tr("録画停止") : (MagicEditionAccess.video ? tr("動画") : tr("動画")+" PRO"),systemImage:media.recording ? "stop.circle.fill" : "record.circle").frame(maxWidth:.infinity,minHeight:44)}.disabled(!media.recording && (media.busy || !cameraReady || !MagicEditionAccess.video))
+                Button {if media.recording {media.stop()} else {media.start()}} label:{Label(media.recording ? tr("録画停止") : tr("動画"),systemImage:media.recording ? "stop.circle.fill" : "record.circle").frame(maxWidth:.infinity,minHeight:44)}.disabled(!media.recording && (media.busy || !cameraReady || !MagicEditionAccess.video))
             }.buttonStyle(.borderedProminent)
             if let url=media.lastShareURL {
                 ShareLink(item:url) { Label(tr("共有"),systemImage:"square.and.arrow.up").frame(maxWidth:.infinity,minHeight:44) }.disabled(media.busy)
             }
-            Text(!cameraReady && !media.busy ? tr("カメラ映像を取得できません") : media.status).font(.caption)
+            Text(note).font(.caption)
+        }
+        // No.029: a save that worked is confirmed over the camera, and a save that cannot happen
+        // until the user changes the app's Photos permission says so with a way to get there.
+        .overlay(alignment:.top) {
+            if let toast=media.toast {
+                Text(toast)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal,14).padding(.vertical,9)
+                    .background(.black.opacity(0.82),in:Capsule())
+                    .overlay(Capsule().stroke(Color.white.opacity(0.25),lineWidth:1))
+                    .padding(.top,6)
+                    .transition(.opacity)
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .alert(tr("写真の保存が許可されていません。設定アプリで許可してください。"), isPresented:Binding(get:{media.settingsHint != nil},set:{if !$0 {media.dismissSettingsHint()}})) {
+            Button(tr("端末のアプリ設定を開く")){media.openSettings()}
+            Button(tr("閉じる"),role:.cancel){media.dismissSettingsHint()}
         }
     }
 }
@@ -381,12 +457,23 @@ struct MagicParticles: View {
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
         let sourceReady = !custom3D || stage.mouthPoint() != nil
         capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:sourceReady ? power : 0,touch:touch && sourceReady,ready:sourceReady && size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
+        // No.028-C: the same moment that makes the sound makes the buzz (T-set「バイブ」).
+        capture.haptics.update(power:Double(sourceReady ? power : 0),touch:touch && sourceReady,ready:sourceReady && size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
         stage.setEffect(Magic.allCases.firstIndex(of:effect) ?? 0)
         stage.setPower(capture.cameraStatus.isEmpty || labFixture ? power : 0)
         guard capture.cameraStatus.isEmpty || labFixture,power > 0.025, size.width > 0, size.height > 0 else { emissionCarry=0; return }
         let aim = target(size)
         let aimPoint:CGPoint? = mouth == nil ? nil : aim
         stage.setAim(aimPoint, in: size)
+        // No.029: the direction the mouth points, when a face with a nose has been seen in the
+        // last half second. It is a unit vector in image space, so it maps onto the screen with
+        // the same aspect-fill the mouth point uses.
+        let mouthDirection: CGPoint? = {
+            guard let m = mouth, ProcessInfo.processInfo.systemUptime - m.time < 0.45,
+                  let d = m.direction, d.x.isFinite, d.y.isFinite,
+                  d.x*d.x + d.y*d.y > 0.0001 else { return nil }
+            return d
+        }()
         let layout = placement(size,aim:aim); let t = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
         var start = front ? aim : CGPoint(x:size.width*0.5,y:size.height*0.60)
         if creature != 0 {
@@ -407,8 +494,22 @@ struct MagicParticles: View {
             switch effect { case .wind: spread=145; speed=245; case .bubble: spread=110; speed=100; case .fire: spread=75; speed=260; case .ice: spread=95; speed=205; case .water: spread=70; speed=235; case .petals: spread=145; speed=125 }
             let flight:Double? = (front || customImage != nil || custom3D) ? nil : 0.34
             let jitter = CGFloat.random(in:-12...12)
-            let vx: CGFloat = flight.map { CGFloat(MagicMath.flightVelocity(from:Double(start.x),to:Double(aim.x+jitter),seconds:$0)) } ?? CGFloat.random(in:-spread...spread)*strength
-            let vy: CGFloat = flight.map { CGFloat(MagicMath.flightVelocity(from:Double(start.y),to:Double(aim.y+jitter),seconds:$0)) } ?? -(speed+CGFloat.random(in:0...100))*max(0.35,strength)
+            let vx: CGFloat
+            let vy: CGFloat
+            if let flight = flight {
+                vx = CGFloat(MagicMath.flightVelocity(from:Double(start.x),to:Double(aim.x+jitter),seconds:flight))
+                vy = CGFloat(MagicMath.flightVelocity(from:Double(start.y),to:Double(aim.y+jitter),seconds:flight))
+            } else if let direction = mouthDirection {
+                // No.029: throw it the way the face is turned, in a cone around that direction
+                // rather than always straight up.
+                let angle = atan2(direction.y, direction.x) + CGFloat.random(in:-0.30...0.30)
+                let magnitude = (speed+CGFloat.random(in:0...70))*max(0.35,strength)
+                vx = cos(angle)*magnitude
+                vy = sin(angle)*magnitude
+            } else {
+                vx = CGFloat.random(in:-spread...spread)*strength
+                vy = -(speed+CGFloat.random(in:0...100))*max(0.35,strength)
+            }
             let rr: CGFloat = effect == .fire ? CGFloat.random(in:7...15)*(0.6+strength) : (effect == .bubble ? CGFloat.random(in:7...19)*(0.7+strength) : CGFloat.random(in:6...17)*(0.65+strength))
             let ttl: Double = effect == .fire ? Double.random(in:0.48...0.78) : (effect == .bubble ? Double.random(in:1.1...2.1) : Double.random(in:0.55...1.15))
             particles.append(Particle(kind:effect,x:start.x,y:start.y,vx:vx,vy:vy,radius:rr,ttl:ttl,spin:Double.random(in:0...6.28),flight:flight,seed:Double.random(in:0...100)))
@@ -693,7 +794,7 @@ struct MagicParticles: View {
                     let frame=renderBatch(size:geo.size)
                     batchFrame=frame
                     let now=ProcessInfo.processInfo.systemUptime
-                    if phase == .active,capture.cameraStatus.isEmpty,capture.media.wantsFrame(now),let camera=capture.cameraImage(),geo.size.width>0,geo.size.height>0 {
+                    if phase == .active,capture.cameraStatus.isEmpty,capture.media.wantsFrame(now),let buffer=capture.cameraBuffer(),geo.size.width>0,geo.size.height>0 {
                         let renderer=ImageRenderer(content:Canvas { ctx,size in draw(ctx,size:size,now:date,batch:frame) }.frame(width:geo.size.width,height:geo.size.height))
                         renderer.scale=capture.media.recording ? 1 : min(1080/geo.size.width,1920/geo.size.height)
                         if let canvas=renderer.uiImage {
@@ -704,7 +805,7 @@ struct MagicParticles: View {
                                     canvas.draw(in:CGRect(origin:.zero,size:geo.size))
                                 }
                             } else { overlay=canvas }
-                            capture.media.ingest(camera:camera,overlay:overlay,viewSize:geo.size,now:now)
+                            capture.media.ingest(buffer:buffer,overlay:overlay,viewSize:geo.size,now:now)
                         }
                     }
                 }

@@ -113,17 +113,26 @@ checks = {
         and 'private let frameQueue = DispatchQueue(label:"magic.camera"' in capture
         and 'setSampleBufferDelegate(self, queue:frameQueue)' in capture
         and 'setSampleBufferDelegate(self, queue:cameraQueue)' not in capture,
+    # No.029: every session change goes through one reconcile on the session queue (the frame
+    # queue only ever stores a frame), so a start or stop can never wait on a frame callback.
     'start/stop are never called on the frame queue':
-        'sessionQueue.async { self.configure' in capture
-        and 'if self.session.isRunning { self.session.stopRunning() }' in capture
-        and 'captureOutput' in capture,
+        'private func reconcile() {' in capture
+        and 'if session.isRunning { session.stopRunning() }' in capture
+        and 'private func configure() {' in capture
+        and 'sessionQueue.async' in capture
+        and 'func captureOutput' in capture
+        and 'session.startRunning()' not in capture.split('func captureOutput')[1],
     'a silent session is restarted by a heartbeat':
-        'private func heartbeat()' in capture and 'since > 2.0' in capture
-        and 'timer.setEventHandler{[weak self] in self?.heartbeat()}' in capture,
+        'private func heartbeat()' in capture and 'private func reconcile() {' in capture
+        and 'timer.setEventHandler{[weak self] in self?.heartbeat()}' in capture
+        and 'static let silentTimeout: TimeInterval = 1.0' in (root/'ios/BlowMagic/CameraRecovery.swift').read_text()
+        and 'static func decide(mode: Mode, running: Bool, state: inout State, now: TimeInterval) -> Action' in (root/'ios/BlowMagic/CameraRecovery.swift').read_text(),
     'interruption, runtime error and foreground return all recover':
         'AVCaptureSessionWasInterrupted' in capture and 'AVCaptureSessionInterruptionEnded' in capture
         and 'AVCaptureSessionRuntimeError' in capture and 'UIApplication.willEnterForegroundNotification' in capture
-        and 'private func recover(_ reason: String)' in capture,
+        and 'CameraRecovery.noteInterruption(state:&self.recovery' in capture
+        and 'CameraRecovery.noteInterruptionEnded(state:&self.recovery' in capture
+        and 'self.recovery.waitUntil = max(self.recovery.waitUntil, now + 6)' in capture,
     'a swap of the camera happens on a stopped session':
         'if session.isRunning { session.stopRunning() }' in capture
         and 'previous.forEach { session.removeInput($0) }' in capture,
@@ -144,8 +153,11 @@ checks = {
     'the writer is only touched on the encode queue':
         'private func accept(_ image:UIImage,size:CGSize,now:TimeInterval,recordingStart:TimeInterval,photo shot:Bool)' in capture
         and 'DispatchQueue.main.async { [weak self] in\n            guard let self=self else{return}\n            self.recording=false; self.busy=false; self.photo=false; self.status=message' in capture
-        and capture.count('guard frameSlot.wait(timeout:.now()) == .success else{return}') == 2
-        and capture.count('defer {slot.signal()}') == 2,
+        # No.028: admission moved into one helper (`admit`) so the three paths — still/video from
+        # a UIImage, the same from the camera pixel buffer, and the AR composite — cannot drift.
+        and 'guard frameSlot.wait(timeout:.now()) == .success else{return}' in capture
+        and 'private func admit(_ viewSize:CGSize, now:TimeInterval)' in capture
+        and capture.count('defer {slot.signal()}') == 3,
 
     # 4. audio returns after an interruption
     'a finished audio interruption releases the mute':

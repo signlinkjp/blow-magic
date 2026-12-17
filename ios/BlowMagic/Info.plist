@@ -28,6 +28,8 @@
 	<string>息を検知するためにマイクを使用します。音声は保存・送信しません。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>魔法を合成した写真と動画を保存します。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>保存した写真と動画を写真アプリで確認できるようにするため、写真ライブラリへのアクセスを使用します。端末内でのみ扱います。</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIRequiredDeviceCapabilities</key>

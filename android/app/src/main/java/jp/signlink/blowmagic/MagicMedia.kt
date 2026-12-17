@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
 
 // Main thread owns capture/UI; one worker owns encoder/files. Silent video by design.
-internal class MagicMedia(private val activity:ComponentActivity, private val capture:(Int,Int)->Bitmap?,private val asyncCapture:((Int,Int,(Bitmap?)->Unit)->Unit)?=null,private val onSound:((String)->Unit)?=null,private val update:(Boolean,Boolean,String)->Unit){
+internal class MagicMedia(private val activity:ComponentActivity, private val capture:(Int,Int)->Bitmap?,private val asyncCapture:((Int,Int,(Bitmap?)->Unit)->Unit)?=null,private val onSound:((String)->Unit)?=null,private val onHaptic:((HapticCore.Event)->Unit)?=null,private val update:(Boolean,Boolean,String)->Unit){
     private val handler=Handler(Looper.getMainLooper());private val worker=Executors.newSingleThreadExecutor();private val inFlight=AtomicBoolean(false)
     var busy=false;private set
     var recording=false;private set
@@ -48,9 +48,9 @@ internal class MagicMedia(private val activity:ComponentActivity, private val ca
         obtain(x,y){image->
             if(closing||generation!=token||!pendingPhoto){image?.recycle();return@obtain}
             pendingPhoto=false
-            if(image==null){finish(tr("カメラ映像を取得できません"));return@obtain}
+            if(image==null){onHaptic?.invoke(HapticCore.Event.FAILED);finish(tr("カメラ映像を取得できません"));return@obtain}
             status(tr("写真を保存中"))
-            worker.execute{var f:File?=null;try{f=temp("jpg");f.outputStream().use{check(image.compress(Bitmap.CompressFormat.JPEG,92,it))};publish(f,"image/jpeg")}catch(e:Exception){f?.delete();handler.post{finish(tr("写真保存に失敗しました"))}}finally{image.recycle()}}
+            worker.execute{var f:File?=null;try{f=temp("jpg");f.outputStream().use{check(image.compress(Bitmap.CompressFormat.JPEG,92,it))};publish(f,"image/jpeg")}catch(e:Exception){f?.delete();handler.post{onHaptic?.invoke(HapticCore.Event.FAILED);finish(tr("写真保存に失敗しました"))}}finally{image.recycle()}}
         }
     }
     fun start(w:Int,h:Int){
@@ -78,7 +78,7 @@ internal class MagicMedia(private val activity:ComponentActivity, private val ca
         if(pendingPhoto){pendingPhoto=false;generation++;finish(tr("撮影を中止しました"))}
         if(!recording)return
         recording=false;generation++;handler.removeCallbacks(tick);onSound?.invoke("rec_stop");status(tr("動画を保存中"))
-        worker.execute{val e=encoder;encoder=null;try{checkNotNull(e);val f=e.finish();publish(f,"video/mp4")}catch(ex:Exception){e?.abort();handler.post{finish(tr("動画生成に失敗しました"))}}}
+        worker.execute{val e=encoder;encoder=null;try{checkNotNull(e);val f=e.finish();publish(f,"video/mp4")}catch(ex:Exception){e?.abort();handler.post{onHaptic?.invoke(HapticCore.Event.FAILED);finish(tr("動画生成に失敗しました"))}}}
     }
     fun resume(){active=true;launchLegacy()}
     fun pause(){active=false;stop()}
@@ -88,11 +88,11 @@ internal class MagicMedia(private val activity:ComponentActivity, private val ca
         if(Build.VERSION.SDK_INT>=29){val video=mime.startsWith("video");val collection=if(video)MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             val values=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,"BLOW-MAGIC-${System.currentTimeMillis()}.${if(video)"mp4" else "jpg"}");put(MediaStore.MediaColumns.MIME_TYPE,mime);put(MediaStore.MediaColumns.RELATIVE_PATH,if(video)"Movies/BlowMagic" else "Pictures/BlowMagic");put(MediaStore.MediaColumns.IS_PENDING,1)}
             val resolver=activity.contentResolver;var uri:android.net.Uri?=null
-            try{uri=checkNotNull(resolver.insert(collection,values));resolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");check(resolver.update(uri,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0);val saved=uri;handler.post{lastShareUri=saved;lastShareMime=mime;finish(tr("端末に保存しました"))}}catch(e:Exception){uri?.let{runCatching{resolver.delete(it,null,null)}};handler.post{finish(tr("保存に失敗しました"))}}finally{file.delete()}
+            try{uri=checkNotNull(resolver.insert(collection,values));resolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");check(resolver.update(uri,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0);val saved=uri;handler.post{lastShareUri=saved;lastShareMime=mime;onHaptic?.invoke(HapticCore.Event.SAVED);finish(tr("端末に保存しました"))}}catch(e:Exception){uri?.let{runCatching{resolver.delete(it,null,null)}};handler.post{onHaptic?.invoke(HapticCore.Event.FAILED);finish(tr("保存に失敗しました"))}}finally{file.delete()}
         }else handler.post{if(closing){file.delete();return@post};pending=file;pendingMime=mime;launchLegacy()}
     }
     private fun launchLegacy(){val file=pending?:return;if(!active||pickerOpen||closing)return;pickerOpen=true;try{if(pendingMime.startsWith("video"))createVideo.launch("BLOW-MAGIC.mp4")else create.launch("BLOW-MAGIC.jpg")}catch(e:Exception){pickerOpen=false;pending=null;file.delete();finish(tr("保存先を開けません"))}}
-    private fun completeLegacy(uri:android.net.Uri?){pickerOpen=false;val file=pending?:return;pending=null;if(uri==null){file.delete();finish(tr("保存をキャンセルしました"));return};worker.execute{try{activity.contentResolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");val mime=pendingMime;handler.post{lastShareUri=uri;lastShareMime=mime;finish(tr("選択した場所に保存しました"))}}catch(e:Exception){handler.post{finish(tr("保存に失敗しました"))}}finally{file.delete()}}}
+    private fun completeLegacy(uri:android.net.Uri?){pickerOpen=false;val file=pending?:return;pending=null;if(uri==null){file.delete();finish(tr("保存をキャンセルしました"));return};worker.execute{try{activity.contentResolver.openOutputStream(uri)?.use{out->file.inputStream().use{it.copyTo(out)}}?:error("output");val mime=pendingMime;handler.post{lastShareUri=uri;lastShareMime=mime;onHaptic?.invoke(HapticCore.Event.SAVED);finish(tr("選択した場所に保存しました"))}}catch(e:Exception){handler.post{onHaptic?.invoke(HapticCore.Event.FAILED);finish(tr("保存に失敗しました"))}}finally{file.delete()}}}
 }
 
 private class SilentEncoder(val file:File,private val w:Int,private val h:Int){
