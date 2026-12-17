@@ -59,7 +59,11 @@ final class MagicAudio {
         for name in castPlayers{jobs.removeValue(forKey:name)?.cancel();players[name]?.stop()}
         castPlayers.removeAll();firing=false;strongest=0
     }
-    func stop(){cancelCast();stopPlayers();mode=nil;interrupted=false}
+    func stop(){
+        cancelCast();stopPlayers();mode=nil;interrupted=false
+        // Nothing plays outside a screen, so the session is released for other apps.
+        try? AVAudioSession.sharedInstance().setActive(false,options:[.notifyOthersOnDeactivation])
+    }
     func ui(_ name:String){guard mode != nil,enabled,volume>0 else{return};cancelCast();play(name,strength:0.55)}
     /// No.031: a cast is a held button or an open mouth; both arrive here as `power` going above
     /// the start level, so the sound follows the spell instead of the input that started it.

@@ -421,7 +421,7 @@ private struct WorldScene: UIViewRepresentable {
                 origin=CreatureMesh.V(x:Double(p.x),y:Double(p.y),z:Double(p.z))
             }
             simulation.step(dt:dt,input:input,kind:renderedKind,effect:parent.effect,bounds:bounds,tracking:true,aimYaw:aimYaw,mouthOverride:origin)
-            parent.sound.update(mode:"ar",effect:parent.effect,kind:renderedKind,power:Float(simulation.power),touch:parent.touch,ready:ready)
+            parent.sound.update(mode:"ar",effect:parent.effect,kind:renderedKind,power:Float(simulation.power),ready:ready)
             let scale=Float(ARPlacementPolicy.scale(kind:renderedKind,userScale:parent.scale))
             content.scale=SCNVector3(scale,scale,scale)
             content.eulerAngles.y=Float(aimYaw)
