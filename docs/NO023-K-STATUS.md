@@ -100,7 +100,7 @@ That is a Play-console decision, not an iOS one, so K only records it.
   `AndroidManifest.xml` still removes `INTERNET` and `ACCESS_NETWORK_STATE`, so the OS enforces it.
 - No analytics, crash-reporting or ad SDK in the Gradle build.
 - iOS `PrivacyInfo.xcprivacy`: no tracking, no tracking domains, no collected data types; only
-  UserDefaults (CA92.1) and system boot time (C617.1) reasons. Camera/mic/photo-add usage strings
+  UserDefaults (CA92.1) and system boot time (35F9.1) reasons. Camera/mic/photo-add usage strings
   are present and user-facing.
 - Imported content stays local and bounded: 15 MB images / 30 MB GLB, 4096 px source and 2048 px
   decoded limits, one atomic slot in Application Support / noBackupFilesDir, no retained provider

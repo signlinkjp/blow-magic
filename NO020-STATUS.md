@@ -11,7 +11,7 @@ No.019までの3Dキャラクター・AR魔法・音源15種・撮影/保存・�
 | `ios/project.yml`, `ios/BlowMagic.xcodeproj/project.pbxproj` | `PRODUCT_BUNDLE_IDENTIFIER = jp.signlink.BlowMagic`（Debug/Release 両方）、`ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon`、`GENERATE_INFOPLIST_FILE=NO` / `INFOPLIST_FILE=BlowMagic/Info.plist`、`PrivacyInfo.xcprivacy` と `Assets.xcassets` を Resources に追加 |
 | `ios/BlowMagic/Assets.xcassets/AppIcon.appiconset/icon-1024.png` | 1024×1024・RGB（透過なし）アイコン。`dragon-05-max-open-head.png` の開いた口のドラゴンヘッドを切り出し、紫紺のグラデーションとマゼンタのグローに合成 |
 | `ios/BlowMagic/Info.plist` | 生成 Info.plist をやめ実ファイル化。カメラ/マイク/写真追加の日本語説明、`ITSAppUsesNonExemptEncryption=false`、`UIRequiredDeviceCapabilities=[arm64, arkit]`、`UILaunchScreen`、縦固定、表示名 `BLOW MAGIC!!` |
-| `ios/BlowMagic/PrivacyInfo.xcprivacy` | 追跡なし・収集データなし。UserDefaults（`CA92.1`）と System boot time（`C617.1`）のみ |
+| `ios/BlowMagic/PrivacyInfo.xcprivacy` | 追跡なし・収集データなし。UserDefaults（`CA92.1`）と System boot time（`35F9.1`）のみ |
 | `ios/BlowMagic/ARPlacement.swift` | 開発ログを `#if DEBUG \|\| BLOWMAGIC_INTERNAL_METRICS` に。内部ビルドでは `os.Logger`（subsystem `jp.signlink.BlowMagic`, category `BlowMagicDev`）と `Documents/BlowMagicDevMetrics.txt` へ5秒ごとに出力。画面・保存物・通信には出さない |
 | `ios/BlowMagic/EditionPolicy.swift` | `BLOWMAGIC_INTERNAL_BETA` のときだけ PRO（恐竜・15秒動画）を有効化。App Store ビルドでは常に無効 |
 | `ios/BlowMagic/BlowMagicApp.swift` | 内部検証ビルドのホーム表記を「開発用PROプレビュー」に |
@@ -35,7 +35,7 @@ No.019までの3Dキャラクター・AR魔法・音源15種・撮影/保存・�
 | TestFlight 内部テスター | アプリレコード作成後にグループ「BLOW MAGIC 内部」を作成して追加 |
 | 権限説明文 | カメラ・マイク・写真追加の日本語3種。英語版（`en.lproj/InfoPlist.strings`）は未作成 |
 | 暗号化輸出 | `ITSAppUsesNonExemptEncryption=false` |
-| プライバシーマニフェスト | あり（追跡・収集なし、UserDefaults `CA92.1`、System boot time `C617.1`） |
+| プライバシーマニフェスト | あり（追跡・収集なし、UserDefaults `CA92.1`、System boot time `35F9.1`） |
 | 正式IPA生成条件 | 署名は `manual`（配布証明書＋上記プロファイル）。ASC アプリレコード作成後にアップロード可能 |
 
 ## 3. TestFlight ビルドの実行方法
