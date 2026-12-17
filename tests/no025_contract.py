@@ -132,7 +132,7 @@ checks = {
         and 'AVCaptureSessionRuntimeError' in capture and 'UIApplication.willEnterForegroundNotification' in capture
         and 'CameraRecovery.noteInterruption(state:&self.recovery' in capture
         and 'CameraRecovery.noteInterruptionEnded(state:&self.recovery' in capture
-        and 'self.rebuildSession()' in capture,
+        and 'self.recovery.waitUntil = max(self.recovery.waitUntil, now + 6)' in capture,
     'a swap of the camera happens on a stopped session':
         'if session.isRunning { session.stopRunning() }' in capture
         and 'previous.forEach { session.removeInput($0) }' in capture,

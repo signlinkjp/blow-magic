@@ -200,7 +200,12 @@ struct MagicScreen: View {
             if let labEffect {effect=labEffect;displayMode=1}
             runImportSmokeTest()
             capture.runMediaSmokeIfRequested()
-            if let path=CustomCreatureLab.path {importLabFile(path)}
+            // No.029: the lab import waits one turn. The `-stage` launch also sets `creature`,
+            // whose `onChange` clears the imported asset; starting the import in the same tick
+            // meant its result was discarded and the CI capture showed the built-in creature.
+            if let path=CustomCreatureLab.path {
+                DispatchQueue.main.asyncAfter(deadline:.now()+1.0) { importLabFile(path) }
+            }
             capture.setAnalysisRate(creature != 0 ? 6 : 10)
             if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() }
         }
@@ -299,11 +304,18 @@ struct MagicScreen: View {
     /// importer and rendered by the same release path. Paths outside the container are ignored.
     private func importLabFile(_ path:String) {
         let url=URL(fileURLWithPath:path).standardizedFileURL
-        guard url.path.hasPrefix(URL(fileURLWithPath:NSHomeDirectory()).standardizedFileURL.path) else{return}
-        guard let bytes=try? CustomImportFile.read(url,limit:30*1024*1024) else{return}
+        guard url.path.hasPrefix(URL(fileURLWithPath:NSHomeDirectory()).standardizedFileURL.path) else{
+            NSLog("CUSTOM_LAB rejected path outside the container")
+            return
+        }
+        guard let bytes=try? CustomImportFile.read(url,limit:30*1024*1024) else{
+            NSLog("CUSTOM_LAB unreadable")
+            return
+        }
         do { _=try CustomStaticMesh.decode(bytes) }
-        catch let error as CustomStaticMesh.Failure { if case .issue(let issue)=error{customIssue=issue};return }
+        catch let error as CustomStaticMesh.Failure { if case .issue(let issue)=error{customIssue=issue;NSLog("CUSTOM_LAB issue %@",issue.rawValue)};return }
         catch { customIssue = .malformed; return }
+        NSLog("CUSTOM_LAB applying %@ bytes=%d",url.lastPathComponent,bytes.count)
         applyCustom(CustomSavedAsset(bytes:bytes,glb:true,anchor:[0.5,0.65,0.5],scale:0.65))
         touch=true
     }

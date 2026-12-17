@@ -102,6 +102,7 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     private var configured = false
     private var configuredPosition = AVCaptureDevice.Position.back
     private var rebuildsWithoutFrame = 0
+    private var lastRebuildAt: TimeInterval = 0
     // Vision queue only: the last aim, so the direction is smoothed between face passes.
     private var lastAim: (x: Double, y: Double)?
     private var lastAimAt: TimeInterval = 0
@@ -172,13 +173,20 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
                 self.reconcile()
             }
         })
-        sessionObservers.append(center.addObserver(forName:.AVCaptureSessionRuntimeError,object:target,queue:nil){[weak self] _ in
+        sessionObservers.append(center.addObserver(forName:.AVCaptureSessionRuntimeError,object:target,queue:nil){[weak self] note in
+            let code = (note.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.code ?? 0
             queue.async {
                 guard let self=self else{return}
-                NSLog("Capture: runtime error, the session is rebuilt")
-                CameraRecovery.noteSwitch(state:&self.recovery, now:ProcessInfo.processInfo.systemUptime)
+                // A runtime error means the graph is gone (media services reset, a device that
+                // cannot start). The session is rebuilt, but on a pause: a camera that is
+                // permanently unavailable — a simulator has one — otherwise rebuilds in a tight
+                // loop and burns the phone while the screen sits there.
+                let now = ProcessInfo.processInfo.systemUptime
+                NSLog("Capture: runtime error %ld; retrying after a pause", code)
                 self.configured = false
-                self.rebuildSession()
+                self.recovery.waitUntil = max(self.recovery.waitUntil, now + 6)
+                self.recovery.attempts = max(self.recovery.attempts, CameraRecovery.maxAttempts - 1)
+                self.publishStatus(tr("カメラ利用不可"))
             }
         })
         sessionObservers.append(center.addObserver(forName:.AVCaptureSessionDidStartRunning,object:target,queue:nil){[weak self] _ in
@@ -427,6 +435,13 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     /// replaced by a fresh object, because a session the system left in a bad state keeps failing
     /// however often it is restarted.
     private func rebuildSession() {
+        let started = ProcessInfo.processInfo.systemUptime
+        if started - lastRebuildAt < 3 {
+            // Two rebuilds within three seconds is a camera that cannot start, not a stalled one.
+            recovery.waitUntil = started + 2
+            return
+        }
+        lastRebuildAt = started
         NSLog("Capture: rebuilding the capture session after repeated silence")
         if session.isRunning { session.stopRunning() }
         session.beginConfiguration()
