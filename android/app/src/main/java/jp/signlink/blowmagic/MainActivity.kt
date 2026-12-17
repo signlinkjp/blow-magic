@@ -219,7 +219,7 @@ class MainActivity : ComponentActivity() {
             if(labEffect==null){
                 if(!MagicEditionAccess.custom(this@MainActivity)){
                     bottom.addView(text(tr("MY MAGIC CREATUREはPROで使えます。手持ちのGLBや画像を読み込み、口から魔法を放たせられます。"),11f))
-                    bottom.addView(button(tr("PROで解放する")){showProLocked()})
+                    bottom.addView(button(tr("PROで解放する")).apply{setOnClickListener{showProLocked()}})
                 } else {
                 bottom.addView(text(tr("端末内のGLB・PNG・JPEGを読み込みます。外部に送信しません。"),11f))
                 bottom.addView(text(tr("対応：GLB（30MBまで）。静的・骨格付き・アニメーション付き・複数パーツに対応。アニメーションは先頭フレームのポーズで表示します。テクスチャは埋め込みPNG（各2048pxまで）。"),11f))

@@ -20,7 +20,7 @@ struct ProScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
-                    if store.isPro { activeCard } else { benefitList }
+                    benefitList
                     freeNote
                     actionArea
                     smallPrint
