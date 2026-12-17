@@ -3065,6 +3065,48 @@
       "Verifica degli acquisti…",
       "กำลังตรวจสอบการซื้อ…",
       "Đang kiểm tra giao dịch…"
+    ],
+    "クレジット": [
+      "クレジット",
+      "Credits",
+      "致谢",
+      "致謝",
+      "크레딧",
+      "Créditos",
+      "Crédits",
+      "Danksagung",
+      "Créditos",
+      "Crediti",
+      "เครดิต",
+      "Ghi công"
+    ],
+    "3DモデルはCC BY 4.0です。テクスチャは1024pxに縮小しています。": [
+      "3DモデルはCC BY 4.0です。テクスチャは1024pxに縮小しています。",
+      "The 3D models are CC BY 4.0. Textures are resized to 1024px.",
+      "3D模型采用 CC BY 4.0 许可，贴图已缩小至1024px。",
+      "3D模型採用 CC BY 4.0 授權，貼圖已縮小至1024px。",
+      "3D 모델은 CC BY 4.0이며 텍스처는 1024px로 축소했습니다.",
+      "Los modelos 3D son CC BY 4.0. Las texturas están reducidas a 1024px.",
+      "Les modèles 3D sont sous CC BY 4.0. Les textures sont réduites à 1024 px.",
+      "Die 3D-Modelle stehen unter CC BY 4.0. Texturen sind auf 1024 px verkleinert.",
+      "Os modelos 3D são CC BY 4.0. As texturas foram reduzidas para 1024px.",
+      "I modelli 3D sono CC BY 4.0. Le texture sono ridotte a 1024px.",
+      "โมเดล 3D เป็นสัญญาอนุญาต CC BY 4.0 และย่อเท็กซ์เจอร์เหลือ 1024px",
+      "Mô hình 3D theo giấy phép CC BY 4.0, họa tiết thu nhỏ còn 1024px."
+    ],
+    "効果音は本アプリ用に生成したオリジナル音源です。": [
+      "効果音は本アプリ用に生成したオリジナル音源です。",
+      "The sound effects are original audio generated for this app.",
+      "音效是为本应用生成的原创音源。",
+      "音效是為本應用程式生成的原創音源。",
+      "효과음은 이 앱을 위해 생성한 오리지널 음원입니다.",
+      "Los efectos de sonido son audio original generado para esta app.",
+      "Les effets sonores sont des sons originaux générés pour cette app.",
+      "Die Soundeffekte sind eigens für diese App erzeugte Originaltöne.",
+      "Os efeitos sonoros são áudio original gerado para este app.",
+      "Gli effetti sonori sono audio originale generato per questa app.",
+      "เอฟเฟกต์เสียงเป็นเสียงต้นฉบับที่สร้างขึ้นสำหรับแอปนี้",
+      "Hiệu ứng âm thanh là âm thanh gốc được tạo cho ứng dụng này."
     ]
   }
 }

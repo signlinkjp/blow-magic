@@ -145,6 +145,12 @@ struct MagicSettings:View {
                     Button(tr("端末のアプリ設定を開く")){if let url=URL(string:UIApplication.openSettingsURLString){UIApplication.shared.open(url)}}
                 }
                 Section(tr("アプリ情報")){Text(tr("BLOW MAGIC!! v1.0"));Text(MagicLanguage.currentName)}
+                Section(tr("クレジット")){
+                    Text(tr("3DモデルはCC BY 4.0です。テクスチャは1024pxに縮小しています。")).font(.footnote)
+                    Link("Fire Dragon — vinish.dev (CC BY 4.0)",destination:URL(string:"https://vinish.dev/free-3d-models/dragons")!)
+                    Link("Tyrannosaurus rex — AnimalAnimator.com (CC BY 4.0)",destination:URL(string:"https://animalanimator.com/free-3d-animated-t-rex-reference")!)
+                    Text(tr("効果音は本アプリ用に生成したオリジナル音源です。")).font(.footnote)
+                }
             }.id(language).navigationTitle(tr("設定")).toolbar{ToolbarItem(placement:.confirmationAction){Button(tr("閉じる")){dismiss()}}}
         }.preferredColorScheme(.dark)
         .sheet(isPresented:$proSheet){ProScreen()}
@@ -375,6 +381,9 @@ enum MagicLanguage {
         "この機能はPROで解放されます": ["この機能はPROで解放されます","This feature unlocks with PRO","此功能用 PRO 解锁","此功能用 PRO 解鎖","이 기능은 PRO에서 열립니다","Esta función se desbloquea con PRO","Cette fonction se débloque avec PRO","Diese Funktion schaltet PRO frei","Este recurso é liberado com PRO","Questa funzione si sblocca con PRO","ฟีเจอร์นี้ปลดล็อกด้วย PRO","Tính năng này mở khóa với PRO"],
         "Android版のアプリ内課金は準備中です。": ["Android版のアプリ内課金は準備中です。","In-app purchase is not available in the Android build yet.","Android 版的应用内购买正在准备中。","Android 版的應用程式內購買正在準備中。","Android 버전의 앱 내 구입은 준비 중입니다.","La compra dentro de la app aún no está disponible en Android.","L’achat intégré n’est pas encore disponible sur Android.","In-App-Kauf ist in der Android-Version noch nicht verfügbar.","A compra no app ainda não está disponível no Android.","L’acquisto in-app non è ancora disponibile su Android.","การซื้อในแอปยังไม่พร้อมใช้งานในเวอร์ชัน Android","Tính năng mua trong ứng dụng chưa có trên bản Android."],
         "購入を確認しています…": ["購入を確認しています…","Checking your purchases…","正在确认购买记录…","正在確認購買紀錄…","구매 내역을 확인하는 중…","Comprobando tus compras…","Vérification de vos achats…","Käufe werden geprüft…","Verificando suas compras…","Verifica degli acquisti…","กำลังตรวจสอบการซื้อ…","Đang kiểm tra giao dịch…"],
+        "クレジット": ["クレジット","Credits","致谢","致謝","크레딧","Créditos","Crédits","Danksagung","Créditos","Crediti","เครดิต","Ghi công"],
+        "3DモデルはCC BY 4.0です。テクスチャは1024pxに縮小しています。": ["3DモデルはCC BY 4.0です。テクスチャは1024pxに縮小しています。","The 3D models are CC BY 4.0. Textures are resized to 1024px.","3D模型采用 CC BY 4.0 许可，贴图已缩小至1024px。","3D模型採用 CC BY 4.0 授權，貼圖已縮小至1024px。","3D 모델은 CC BY 4.0이며 텍스처는 1024px로 축소했습니다.","Los modelos 3D son CC BY 4.0. Las texturas están reducidas a 1024px.","Les modèles 3D sont sous CC BY 4.0. Les textures sont réduites à 1024 px.","Die 3D-Modelle stehen unter CC BY 4.0. Texturen sind auf 1024 px verkleinert.","Os modelos 3D são CC BY 4.0. As texturas foram reduzidas para 1024px.","I modelli 3D sono CC BY 4.0. Le texture sono ridotte a 1024px.","โมเดล 3D เป็นสัญญาอนุญาต CC BY 4.0 และย่อเท็กซ์เจอร์เหลือ 1024px","Mô hình 3D theo giấy phép CC BY 4.0, họa tiết thu nhỏ còn 1024px."],
+        "効果音は本アプリ用に生成したオリジナル音源です。": ["効果音は本アプリ用に生成したオリジナル音源です。","The sound effects are original audio generated for this app.","音效是为本应用生成的原创音源。","音效是為本應用程式生成的原創音源。","효과음은 이 앱을 위해 생성한 오리지널 음원입니다.","Los efectos de sonido son audio original generado para esta app.","Les effets sonores sont des sons originaux générés pour cette app.","Die Soundeffekte sind eigens für diese App erzeugte Originaltöne.","Os efeitos sonoros são áudio original gerado para este app.","Gli effetti sonori sono audio originale generato per questa app.","เอฟเฟกต์เสียงเป็นเสียงต้นฉบับที่สร้างขึ้นสำหรับแอปนี้","Hiệu ứng âm thanh là âm thanh gốc được tạo cho ứng dụng này."],
     ]
 }
 func tr(_ source:String)->String {MagicLanguage.catalog[source]?[MagicLanguage.index] ?? source}
