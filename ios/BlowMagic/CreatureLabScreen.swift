@@ -567,7 +567,7 @@ final class CreatureSceneController: NSObject, SCNSceneRendererDelegate {
         if time - lastStatus > 0.3 {
             lastStatus = time
             let m = pose.mouthWorld
-            onStatus?(String(format: "%@  口 %.2f,%.2f,%.2f  顎 %.0f°  息 %.2f  %.0ffps",
+            onStatus?(String(format: "%@  口 %.2f,%.2f,%.2f  顎 %.0f°  力 %.2f  %.0ffps",
                              spec.displayName, m.x, m.y, m.z, pose.jawDegrees, power, fps))
         }
     }

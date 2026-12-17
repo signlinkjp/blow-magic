@@ -1,34 +1,8 @@
 import Foundation
 
-// Input: normalized mono PCM; no recording, no network. Tune on real devices.
-struct BreathDetector {
-    private(set) var power: Float = 0
-    private var consecutive = 0
-    private var quiet: Float = 0.003
-    mutating func reset() { self = BreathDetector() }
-    mutating func process(_ samples: [Float], sensitivity: Float = 1) -> Float {
-        guard samples.count > 1 else { return 0 }
-        var sum: Float = 0, diff: Float = 0, mean: Float = 0
-        for x in samples { mean += x }
-        mean /= Float(samples.count)
-        var previous = samples[0] - mean
-        for x in samples {
-            let y = x - mean; sum += y*y; let d = y-previous; diff += d*d; previous = y
-        }
-        let rms = sqrt(sum / Float(samples.count))
-        let rough = sqrt(diff / Float(max(1,samples.count-1))) / max(rms, 0.00001)
-        let threshold = max(0.012, quiet * 4) / max(0.5, min(2, sensitivity))
-        // Broadband heuristic, not a speech classifier.
-        let candidate = rms > threshold && rough > 0.28 && rough < 1.9
-        if rms < threshold { quiet = max(0.001, min(0.025, quiet*0.995 + rms*0.005)) }
-        consecutive = candidate ? min(3, consecutive+1) : 0
-        let target: Float = consecutive >= 2 ? min(1, max(0.12, (rms-threshold)*9)) : 0
-        power = target > power ? power*0.35 + target*0.65 : power*0.42 + target*0.58
-        if power < 0.025 { power = 0 }
-        return power
-    }
-}
-
+// No.031: the microphone is gone, so the PCM detector that used to live at the top of this file
+// went with it. What is left is the creature's geometry and the screen-space emitter maths; the
+// file keeps its name because the Xcode project and the desktop tests both refer to it.
 // Shared pure helpers for the screen-space emitter.
 enum MagicMath {
     static func flightVelocity(from:Double,to:Double,seconds:Double)->Double { seconds>0 ? (to-from)/seconds : 0 }

@@ -182,20 +182,6 @@
       "‹ กล้องปกติ",
       "‹ Camera"
     ],
-    "息で、世界に魔法を。": [
-      "息で、世界に魔法を。",
-      "Bring magic to life with your breath.",
-      "用呼吸让世界充满魔法。",
-      "用呼吸讓世界充滿魔法。",
-      "숨결로 세상에 마법을.",
-      "Da vida a la magia con tu aliento.",
-      "Donnez vie à la magie par votre souffle.",
-      "Erwecke Magie mit deinem Atem.",
-      "Dê vida à magia com seu sopro.",
-      "Dai vita alla magia con il tuo soffio.",
-      "เป่าให้โลกเต็มไปด้วยเวทมนตร์",
-      "Thổi hơi để mang phép màu vào cuộc sống."
-    ],
     "いつもの景色が、魔法の世界に。": [
       "いつもの景色が、魔法の世界に。",
       "Turn everyday scenes into a magical world.",
@@ -308,34 +294,6 @@
       "ความไว",
       "Độ nhạy"
     ],
-    "息の強さ": [
-      "息の強さ",
-      "Breath strength",
-      "呼吸强度",
-      "呼吸強度",
-      "숨결 세기",
-      "Fuerza del soplo",
-      "Force du souffle",
-      "Atemstärke",
-      "Força do sopro",
-      "Intensità del soffio",
-      "ความแรงลม",
-      "Cường độ hơi thổi"
-    ],
-    "マイクを使わない場合は長押しで魔法を放てます。": [
-      "マイクを使わない場合は長押しで魔法を放てます。",
-      "Without the mic, hold the cast button to use magic.",
-      "不使用麦克风时，长按按钮施法。",
-      "不使用麥克風時，長按按鈕施法。",
-      "마이크 없이도 버튼을 길게 눌러 마법을 쓸 수 있습니다.",
-      "Sin micrófono, mantén pulsado el botón de magia.",
-      "Sans micro, maintenez le bouton de magie appuyé.",
-      "Ohne Mikrofon: Zaubertaste gedrückt halten.",
-      "Sem microfone, mantenha o botão de magia pressionado.",
-      "Senza microfono, tieni premuto il pulsante magia.",
-      "หากไม่ใช้ไมค์ ให้กดปุ่มเวทมนตร์ค้างไว้",
-      "Không dùng mic, hãy giữ nút phép thuật."
-    ],
     "操作設定を初期値へ戻す": [
       "操作設定を初期値へ戻す",
       "Reset controls",
@@ -349,20 +307,6 @@
       "Ripristina comandi",
       "รีเซ็ตการควบคุม",
       "Đặt lại điều khiển"
-    ],
-    "通常カメラ：カメラを切り替え、魔法を選択。息を吹くか長押しで発射。": [
-      "通常カメラ：カメラを切り替え、魔法を選択。息を吹くか長押しで発射。",
-      "Live: switch cameras, choose a spell, then blow or hold to cast.",
-      "普通相机：切换相机，选择魔法，吹气或长按施法。",
-      "一般相機：切換相機，選擇魔法，吹氣或長按施法。",
-      "일반: 카메라를 바꾸고 마법을 선택한 뒤 불거나 길게 누르세요.",
-      "Cámara: elige cámara y hechizo; sopla o mantén pulsado.",
-      "Caméra : choisissez la caméra et le sort, soufflez ou maintenez.",
-      "Kamera: Kamera und Zauber wählen, pusten oder halten.",
-      "Câmera: escolha a câmera e a magia; sopre ou segure.",
-      "Fotocamera: scegli camera e magia, soffia o tieni premuto.",
-      "กล้องปกติ: สลับกล้อง เลือกเวทมนตร์ เป่าหรือกดค้าง",
-      "Camera: chọn camera và phép, thổi hoặc nhấn giữ."
     ],
     "AR：床をタップして配置。人物を狙う場合は顔を選択。調整から大きさ・向きを変更。": [
       "AR：床をタップして配置。人物を狙う場合は顔を選択。調整から大きさ・向きを変更。",
@@ -392,20 +336,6 @@
       "ถ่ายภาพหรือวิดีโอด้วยปุ่ม วิดีโอไร้เสียงสูงสุด 15 วินาที",
       "Chụp ảnh hoặc quay video bằng nút. Video tối đa 15 giây, không tiếng."
     ],
-    "カメラとマイクは魔法の表示・息検知に使用します。顔の位置は端末内で処理し、個人を識別するためには使用しません。マイク音声は保存しません。撮影した作品は操作したときだけ保存します。": [
-      "カメラとマイクは魔法の表示・息検知に使用します。顔の位置は端末内で処理し、個人を識別するためには使用しません。マイク音声は保存しません。撮影した作品は操作したときだけ保存します。",
-      "Camera and mic enable magic and breath detection. Face positions are processed on device, not used to identify people. Mic audio is not saved. Captures are saved only when requested.",
-      "相机和麦克风用于魔法显示和呼吸检测。人脸位置在设备内处理，不用于身份识别。不保存麦克风声音，仅按操作保存作品。",
-      "相機和麥克風用於魔法顯示和呼吸偵測。人臉位置在裝置內處理，不用於身分識別。不儲存麥克風聲音，僅依操作儲存作品。",
-      "카메라와 마이크는 마법 및 숨결 감지에 사용됩니다. 얼굴 위치는 기기에서 처리하며 개인 식별에 쓰지 않습니다. 마이크 음성은 저장하지 않고 요청한 촬영물만 저장합니다.",
-      "Cámara y micrófono permiten la magia y detectar el soplo. La posición del rostro se procesa en el dispositivo, sin identificar personas. No se guarda audio. Solo se guardan capturas solicitadas.",
-      "Caméra et micro servent à la magie et au souffle. Les positions des visages sont traitées sur l’appareil, sans identifier les personnes. Le son du micro n’est pas conservé. Seules les captures demandées sont enregistrées.",
-      "Kamera und Mikrofon dienen Magie und Atemerkennung. Gesichtspositionen werden lokal verarbeitet, nicht zur Identifizierung. Mikrofonton wird nicht gespeichert. Aufnahmen nur auf Wunsch.",
-      "Câmera e microfone permitem magia e detecção de sopro. Posições dos rostos são processadas no aparelho, sem identificar pessoas. Áudio do microfone não é salvo. Capturas são salvas sob solicitação.",
-      "Fotocamera e microfono servono alla magia e al soffio. Le posizioni dei volti sono elaborate sul dispositivo, senza identificare persone. L’audio non viene salvato. Le riprese si salvano su richiesta.",
-      "กล้องและไมค์ใช้แสดงเวทมนตร์และตรวจจับลม ตำแหน่งใบหน้าประมวลผลในเครื่อง ไม่ระบุตัวบุคคล ไม่บันทึกเสียงไมค์ บันทึกผลงานเมื่อสั่งเท่านั้น",
-      "Camera và mic dùng cho phép thuật và phát hiện hơi thổi. Vị trí khuôn mặt xử lý trên thiết bị, không nhận dạng cá nhân. Không lưu âm mic. Chỉ lưu ảnh/video khi được yêu cầu."
-    ],
     "端末のアプリ設定を開く": [
       "端末のアプリ設定を開く",
       "Open device app settings",
@@ -433,20 +363,6 @@
       "Cambia fotocamera",
       "สลับกล้อง",
       "Đổi camera"
-    ],
-    "感度・追跡設定": [
-      "感度・追跡設定",
-      "Sensitivity & tracking",
-      "灵敏度与追踪",
-      "靈敏度與追蹤",
-      "감도 및 추적",
-      "Sensibilidad y seguimiento",
-      "Sensibilité et suivi",
-      "Empfindlichkeit & Tracking",
-      "Sensibilidade e rastreamento",
-      "Sensibilità e tracciamento",
-      "ความไวและการติดตาม",
-      "Độ nhạy và theo dõi"
     ],
     "口元自動追跡": [
       "口元自動追跡",
@@ -1456,20 +1372,6 @@
       "กำลังเตรียมกล้อง…",
       "Đang chuẩn bị camera…"
     ],
-    "マイクを準備中": [
-      "マイクを準備中",
-      "Preparing mic…",
-      "正在准备麦克风…",
-      "正在準備麥克風…",
-      "마이크 준비 중…",
-      "Preparando micrófono…",
-      "Préparation micro…",
-      "Mikrofon wird vorbereitet…",
-      "Preparando microfone…",
-      "Preparazione microfono…",
-      "กำลังเตรียมไมค์…",
-      "Đang chuẩn bị mic…"
-    ],
     "息検知 準備中": [
       "息検知 準備中",
       "Preparing mic…",
@@ -1525,34 +1427,6 @@
       "Consenti la fotocamera nelle impostazioni.",
       "อนุญาตกล้องในการตั้งค่า",
       "Cấp quyền camera trong cài đặt."
-    ],
-    "マイク許可なし・タッチで操作": [
-      "マイク許可なし・タッチで操作",
-      "Mic permission denied · use touch",
-      "无麦克风权限・触控操作",
-      "無麥克風權限・觸控操作",
-      "마이크 권한 없음 · 터치 사용",
-      "Sin permiso de micrófono · usa el tacto",
-      "Micro non autorisé · utilisez le tactile",
-      "Kein Mikrofonzugriff · Touch nutzen",
-      "Sem permissão de microfone · use toque",
-      "Microfono non autorizzato · usa il tocco",
-      "ไม่มีสิทธิ์ไมค์ · ใช้การแตะ",
-      "Không có quyền mic · dùng chạm"
-    ],
-    "マイク利用不可・タッチで操作": [
-      "マイク利用不可・タッチで操作",
-      "Mic unavailable · use touch",
-      "麦克风不可用・触控操作",
-      "麥克風無法使用・觸控操作",
-      "마이크 사용 불가 · 터치 사용",
-      "Micrófono no disponible · usa el tacto",
-      "Micro indisponible · utilisez le tactile",
-      "Mikrofon nicht verfügbar · Touch nutzen",
-      "Microfone indisponível · use toque",
-      "Microfono non disponibile · usa il tocco",
-      "ใช้ไมค์ไม่ได้ · ใช้การแตะ",
-      "Mic không khả dụng · dùng chạm"
     ],
     "息検知停止・タッチ操作": [
       "息検知停止・タッチ操作",
@@ -1638,34 +1512,6 @@
       "AR ถูกขัดจังหวะ",
       "AR bị gián đoạn"
     ],
-    "✦  息で、世界に魔法を。": [
-      "✦  息で、世界に魔法を。",
-      "✦ Bring magic to life with your breath.",
-      "✦ 用呼吸让世界充满魔法。",
-      "✦ 用呼吸讓世界充滿魔法。",
-      "✦ 숨결로 세상에 마법을.",
-      "✦ Da vida a la magia con tu aliento.",
-      "✦ Donnez vie à la magie par votre souffle.",
-      "✦ Erwecke Magie mit deinem Atem.",
-      "✦ Dê vida à magia com seu sopro.",
-      "✦ Dai vita alla magia con il tuo soffio.",
-      "✦ เป่าให้โลกเต็มไปด้วยเวทมนตร์",
-      "✦ Thổi hơi để mang phép màu vào cuộc sống."
-    ],
-    "✦ 息で、世界に魔法を。": [
-      "✦ 息で、世界に魔法を。",
-      "✦ Bring magic to life with your breath.",
-      "✦ 用呼吸让世界充满魔法。",
-      "✦ 用呼吸讓世界充滿魔法。",
-      "✦ 숨결로 세상에 마법을.",
-      "✦ Da vida a la magia con tu aliento.",
-      "✦ Donnez vie à la magie par votre souffle.",
-      "✦ Erwecke Magie mit deinem Atem.",
-      "✦ Dê vida à magia com seu sopro.",
-      "✦ Dai vita alla magia con il tuo soffio.",
-      "✦ เป่าให้โลกเต็มไปด้วยเวทมนตร์",
-      "✦ Thổi hơi để mang phép màu vào cuộc sống."
-    ],
     "⚙ 設定": [
       "⚙ 設定",
       "⚙ Settings",
@@ -1722,48 +1568,6 @@
       "■ หยุดบันทึก",
       "■ Dừng quay"
     ],
-    "感度 ": [
-      "感度 ",
-      "Sensitivity ",
-      "灵敏度 ",
-      "靈敏度 ",
-      "감도 ",
-      "Sensibilidad ",
-      "Sensibilité ",
-      "Empfindlichkeit ",
-      "Sensibilidade ",
-      "Sensibilità ",
-      "ความไว ",
-      "Độ nhạy "
-    ],
-    "感度・追跡設定 ▾": [
-      "感度・追跡設定 ▾",
-      "Sensitivity & tracking ▾",
-      "灵敏度与追踪 ▾",
-      "靈敏度與追蹤 ▾",
-      "감도 및 추적 ▾",
-      "Sensibilidad y seguimiento ▾",
-      "Sensibilité et suivi ▾",
-      "Empfindlichkeit & Tracking ▾",
-      "Sensibilidade e rastreamento ▾",
-      "Sensibilità e tracciamento ▾",
-      "ความไวและการติดตาม ▾",
-      "Độ nhạy và theo dõi ▾"
-    ],
-    "感度・追跡設定 ▴": [
-      "感度・追跡設定 ▴",
-      "Sensitivity & tracking ▴",
-      "灵敏度与追踪 ▴",
-      "靈敏度與追蹤 ▴",
-      "감도 및 추적 ▴",
-      "Sensibilidad y seguimiento ▴",
-      "Sensibilité et suivi ▴",
-      "Empfindlichkeit & Tracking ▴",
-      "Sensibilidade e rastreamento ▴",
-      "Sensibilità e tracciamento ▴",
-      "ความไวและการติดตาม ▴",
-      "Độ nhạy và theo dõi ▴"
-    ],
     "📷 LIVE MAGIC\n通常カメラ・自撮り・魔法": [
       "📷 LIVE MAGIC\n通常カメラ・自撮り・魔法",
       "📷 LIVE MAGIC\nLive camera • selfies, faces and six spells",
@@ -1792,34 +1596,6 @@
       "🐉 AR MAGIC\nวางมังกรหรือไดโนเสาร์บนพื้นแล้วปล่อยเวทมนตร์",
       "🐉 AR MAGIC\nĐặt rồng hoặc khủng long trên sàn và tung phép."
     ],
-    "遊び方\n通常カメラ：魔法を選び、息を吹くか長押しで発射。\nAR：床をタップして配置。人物を狙うときは顔を選択。調整からサイズ・向きを変更。\n動画は最大15秒・無音。": [
-      "遊び方\n通常カメラ：魔法を選び、息を吹くか長押しで発射。\nAR：床をタップして配置。人物を狙うときは顔を選択。調整からサイズ・向きを変更。\n動画は最大15秒・無音。",
-      "How to play\nLive: switch cameras, choose a spell, then blow or hold to cast.\nAR: tap the floor to place a creature; tap a face to target it. Adjust size and direction.\nCapture: use the photo or video button. Videos are silent, up to 15 seconds.",
-      "玩法\n普通相机：切换相机，选择魔法，吹气或长按施法。\nAR：点击地面放置角色，点击人脸选择目标，调整大小和方向。\n拍摄：使用照片或视频按钮，视频最长15秒，无声。",
-      "玩法\n一般相機：切換相機，選擇魔法，吹氣或長按施法。\nAR：點擊地面放置角色，點擊人臉選擇目標，調整大小和方向。\n拍攝：使用照片或影片按鈕，影片最長15秒，無聲。",
-      "플레이 방법\n일반: 카메라를 바꾸고 마법을 선택한 뒤 불거나 길게 누르세요.\nAR: 바닥을 탭해 배치하고 얼굴을 선택하세요. 크기와 방향을 조절할 수 있습니다.\n촬영: 사진 또는 영상 버튼. 영상은 최대 15초, 무음입니다.",
-      "Cómo jugar\nCámara: elige cámara y hechizo; sopla o mantén pulsado.\nAR: toca el suelo, selecciona un rostro y ajusta tamaño y dirección.\nCaptura: usa foto o vídeo. Vídeos sin audio de hasta 15 s.",
-      "Comment jouer\nCaméra : choisissez la caméra et le sort, soufflez ou maintenez.\nRA : touchez le sol, sélectionnez un visage et réglez taille et direction.\nCapture : bouton photo ou vidéo. Vidéos muettes de 15 s max.",
-      "Spielanleitung\nKamera: Kamera und Zauber wählen, pusten oder halten.\nAR: Boden antippen, Gesicht auswählen, Größe und Richtung anpassen.\nAufnahme: Foto- oder Videotaste. Videos bis 15 s ohne Ton.",
-      "Como jogar\nCâmera: escolha a câmera e a magia; sopre ou segure.\nAR: toque no chão, selecione um rosto e ajuste tamanho e direção.\nCaptura: use foto ou vídeo. Vídeos sem som de até 15 s.",
-      "Come giocare\nFotocamera: scegli camera e magia, soffia o tieni premuto.\nAR: tocca il pavimento, scegli un volto e regola dimensioni e direzione.\nRipresa: pulsante foto o video. Video muti fino a 15 s.",
-      "วิธีเล่น\nกล้องปกติ: สลับกล้อง เลือกเวทมนตร์ เป่าหรือกดค้าง\nAR: แตะพื้นเพื่อวางตัวละคร เลือกใบหน้า ปรับขนาดและทิศทาง\nถ่ายภาพหรือวิดีโอด้วยปุ่ม วิดีโอไร้เสียงสูงสุด 15 วินาที",
-      "Cách chơi\nCamera: chọn camera và phép, thổi hoặc nhấn giữ.\nAR: chạm sàn để đặt nhân vật, chọn khuôn mặt, chỉnh kích thước và hướng.\nChụp ảnh hoặc quay video bằng nút. Video tối đa 15 giây, không tiếng."
-    ],
-    "プライバシー・権限\n顔の位置と息は端末内で処理します。顔による個人識別は行いません。音声は保存しません。作品は撮影操作で保存します。": [
-      "プライバシー・権限\n顔の位置と息は端末内で処理します。顔による個人識別は行いません。音声は保存しません。作品は撮影操作で保存します。",
-      "Privacy & permissions\nCamera and mic enable magic and breath detection. Face positions are processed on device, not used to identify people. Mic audio is not saved. Captures are saved only when requested.",
-      "隐私与权限\n相机和麦克风用于魔法显示和呼吸检测。人脸位置在设备内处理，不用于身份识别。不保存麦克风声音，仅按操作保存作品。",
-      "隱私與權限\n相機和麥克風用於魔法顯示和呼吸偵測。人臉位置在裝置內處理，不用於身分識別。不儲存麥克風聲音，僅依操作儲存作品。",
-      "개인정보 및 권한\n카메라와 마이크는 마법 및 숨결 감지에 사용됩니다. 얼굴 위치는 기기에서 처리하며 개인 식별에 쓰지 않습니다. 마이크 음성은 저장하지 않고 요청한 촬영물만 저장합니다.",
-      "Privacidad y permisos\nCámara y micrófono permiten la magia y detectar el soplo. La posición del rostro se procesa en el dispositivo, sin identificar personas. No se guarda audio. Solo se guardan capturas solicitadas.",
-      "Confidentialité et autorisations\nCaméra et micro servent à la magie et au souffle. Les positions des visages sont traitées sur l’appareil, sans identifier les personnes. Le son du micro n’est pas conservé. Seules les captures demandées sont enregistrées.",
-      "Datenschutz & Berechtigungen\nKamera und Mikrofon dienen Magie und Atemerkennung. Gesichtspositionen werden lokal verarbeitet, nicht zur Identifizierung. Mikrofonton wird nicht gespeichert. Aufnahmen nur auf Wunsch.",
-      "Privacidade e permissões\nCâmera e microfone permitem magia e detecção de sopro. Posições dos rostos são processadas no aparelho, sem identificar pessoas. Áudio do microfone não é salvo. Capturas são salvas sob solicitação.",
-      "Privacy e permessi\nFotocamera e microfono servono alla magia e al soffio. Le posizioni dei volti sono elaborate sul dispositivo, senza identificare persone. L’audio non viene salvato. Le riprese si salvano su richiesta.",
-      "ความเป็นส่วนตัวและสิทธิ์\nกล้องและไมค์ใช้แสดงเวทมนตร์และตรวจจับลม ตำแหน่งใบหน้าประมวลผลในเครื่อง ไม่ระบุตัวบุคคล ไม่บันทึกเสียงไมค์ บันทึกผลงานเมื่อสั่งเท่านั้น",
-      "Quyền riêng tư và quyền truy cập\nCamera và mic dùng cho phép thuật và phát hiện hơi thổi. Vị trí khuôn mặt xử lý trên thiết bị, không nhận dạng cá nhân. Không lưu âm mic. Chỉ lưu ảnh/video khi được yêu cầu."
-    ],
     "効果音": [
       "効果音",
       "Sound effects",
@@ -1847,20 +1623,6 @@
       "Volume",
       "ระดับเสียง",
       "Âm lượng"
-    ],
-    "息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。": [
-      "息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。",
-      "With breath control, a short cue plays after you stop blowing to prevent feedback. Hold to hear sound during casting.",
-      "为防止误触发，吹气模式在停止吹气后短暂播放音效。长按时施法中播放。",
-      "為防止誤觸發，吹氣模式在停止吹氣後短暫播放音效。長按時施法中播放。",
-      "오작동 방지를 위해 숨결 조작은 불기를 멈춘 뒤 짧게 재생됩니다. 길게 누르면 발사 중 재생됩니다.",
-      "Con el soplo, un sonido breve suena al dejar de soplar para evitar realimentación. Mantén pulsado para oír el hechizo al lanzarlo.",
-      "Avec le souffle, un son bref joue à la fin pour éviter le retour audio. Maintenez le bouton pour entendre le sort en cours.",
-      "Bei Atemsteuerung ertönt nach dem Pusten ein kurzer Ton gegen Rückkopplung. Beim Halten ertönt der Zauber sofort.",
-      "Com o sopro, um som curto toca ao parar de soprar para evitar retorno. Ao segurar, o som toca durante a magia.",
-      "Con il soffio, un suono breve parte alla fine per evitare il ritorno audio. Tenendo premuto, il suono accompagna la magia.",
-      "โหมดเป่าจะเล่นเสียงสั้นเมื่อหยุดเป่าเพื่อป้องกันเสียงย้อนกลับ กดค้างเพื่อฟังเสียงขณะปล่อยเวท",
-      "Khi điều khiển bằng hơi thổi, âm thanh ngắn phát sau khi ngừng thổi để tránh phản hồi. Nhấn giữ để nghe âm khi tung phép."
     ],
     "無料版": [
       "無料版",
@@ -2576,20 +2338,6 @@
       "v1.0",
       "v1.0"
     ],
-    "BLOW MAGIC!! v1.0": [
-      "BLOW MAGIC!! v1.0",
-      "BLOW MAGIC!! v1.0",
-      "BLOW MAGIC!! v1.0",
-      "BLOW MAGIC!! v1.0",
-      "BLOW MAGIC!! v1.0",
-      "BLOW MAGIC!! v1.0",
-      "BLOW MAGIC!! v1.0",
-      "BLOW MAGIC!! v1.0",
-      "BLOW MAGIC!! v1.0",
-      "BLOW MAGIC!! v1.0",
-      "BLOW MAGIC!! v1.0",
-      "BLOW MAGIC!! v1.0"
-    ],
     "AR非対応端末は通常カメラで遊べます。\nv1.0": [
       "AR非対応端末は通常カメラで遊べます。\nv1.0",
       "AR is unavailable on this device. Use Live Magic.\nv1.0",
@@ -3107,6 +2855,160 @@
       "Gli effetti sonori sono audio originale generato per questa app.",
       "เอฟเฟกต์เสียงเป็นเสียงต้นฉบับที่สร้างขึ้นสำหรับแอปนี้",
       "Hiệu ứng âm thanh là âm thanh gốc được tạo cho ứng dụng này."
+    ],
+    "AR MAGIC!! v1.0": [
+      "AR MAGIC!! v1.0",
+      "AR MAGIC!! v1.0",
+      "AR MAGIC!! v1.0",
+      "AR MAGIC!! v1.0",
+      "AR MAGIC!! v1.0",
+      "AR MAGIC!! v1.0",
+      "AR MAGIC!! v1.0",
+      "AR MAGIC!! v1.0",
+      "AR MAGIC!! v1.0",
+      "AR MAGIC!! v1.0",
+      "AR MAGIC!! v1.0",
+      "AR MAGIC!! v1.0"
+    ],
+    "BLOW MAGIC!! v1.0": [
+      "BLOW MAGIC!! v1.0",
+      "BLOW MAGIC!! v1.0",
+      "BLOW MAGIC!! v1.0",
+      "BLOW MAGIC!! v1.0",
+      "BLOW MAGIC!! v1.0",
+      "BLOW MAGIC!! v1.0",
+      "BLOW MAGIC!! v1.0",
+      "BLOW MAGIC!! v1.0",
+      "BLOW MAGIC!! v1.0",
+      "BLOW MAGIC!! v1.0",
+      "BLOW MAGIC!! v1.0",
+      "BLOW MAGIC!! v1.0"
+    ],
+    "✦  カメラに、魔法を。": [
+      "✦  カメラに、魔法を。",
+      "✦ Magic in your camera.",
+      "✦ 用相机施展魔法。",
+      "✦ 用相機施展魔法。",
+      "✦ 카메라로 마법을.",
+      "✦ Magia en tu cámara.",
+      "✦ La magie dans votre caméra.",
+      "✦ Magie in deiner Kamera.",
+      "✦ Magia na sua câmera.",
+      "✦ Magia nella tua fotocamera.",
+      "✦ เวทมนตร์ในกล้องของคุณ",
+      "✦ Phép màu trong camera của bạn."
+    ],
+    "追跡設定": [
+      "追跡設定",
+      "Tracking",
+      "追踪设置",
+      "追蹤設定",
+      "추적 설정",
+      "Seguimiento",
+      "Suivi",
+      "Tracking",
+      "Rastreamento",
+      "Tracciamento",
+      "การติดตาม",
+      "Theo dõi"
+    ],
+    "口を開けて発射（インカメラ）": [
+      "口を開けて発射（インカメラ）",
+      "Cast by opening your mouth (front camera)",
+      "张嘴施法（前置相机）",
+      "張嘴施法（前置相機）",
+      "입을 벌려 발사 (전면 카메라)",
+      "Lanzar abriendo la boca (cámara frontal)",
+      "Lancer en ouvrant la bouche (caméra avant)",
+      "Mit offenem Mund zaubern (Frontkamera)",
+      "Lançar abrindo a boca (câmera frontal)",
+      "Lancia aprendo la bocca (fotocamera frontale)",
+      "ปล่อยเวทด้วยการอ้าปาก (กล้องหน้า)",
+      "Tung phép bằng cách mở miệng (camera trước)"
+    ],
+    "インカメラで口を大きく開けると魔法が発射されます。": [
+      "インカメラで口を大きく開けると魔法が発射されます。",
+      "On the front camera, open your mouth wide to cast.",
+      "使用前置相机时，张大嘴巴即可施法。",
+      "使用前置相機時，張大嘴巴即可施法。",
+      "전면 카메라에서 입을 크게 벌리면 마법이 발사됩니다.",
+      "En la cámara frontal, abre bien la boca para lanzar magia.",
+      "Avec la caméra avant, ouvrez grand la bouche pour lancer un sort.",
+      "Öffne vor der Frontkamera den Mund weit, um zu zaubern.",
+      "Na câmera frontal, abra bem a boca para lançar magia.",
+      "Con la fotocamera frontale, apri bene la bocca per lanciare la magia.",
+      "เมื่อใช้กล้องหน้า อ้าปากกว้างเพื่อปล่อยเวทมนตร์",
+      "Với camera trước, há miệng rộng để tung phép."
+    ],
+    "通常カメラ：カメラを切り替え、魔法を選んで「魔法を放つ」を押すと発射。インカメラでは口を大きく開けても発射できます。": [
+      "通常カメラ：カメラを切り替え、魔法を選んで「魔法を放つ」を押すと発射。インカメラでは口を大きく開けても発射できます。",
+      "Live: switch cameras, pick a spell, then tap Cast. On the front camera you can also open your mouth wide to cast.",
+      "普通相机：切换相机、选择魔法后点击「施法」即可发射。前置相机时张大嘴巴也能施法。",
+      "一般相機：切換相機、選擇魔法後點擊「施法」即可發射。前置相機時張大嘴巴也能施法。",
+      "일반 카메라: 카메라를 바꾸고 마법을 고른 뒤 「마법 발사」를 누르면 발사됩니다. 전면 카메라에서는 입을 크게 벌려도 발사할 수 있습니다.",
+      "Cámara: cambia de cámara, elige un hechizo y pulsa «Lanzar». En la cámara frontal también puedes abrir la boca.",
+      "Caméra : changez de caméra, choisissez un sort puis touchez « Lancer ». Avec la caméra avant, ouvrez aussi la bouche.",
+      "Kamera: Kamera wechseln, Zauber wählen und „Zaubern“ tippen. Vor der Frontkamera kannst du auch den Mund öffnen.",
+      "Câmera: troque de câmera, escolha a magia e toque em «Lançar». Na câmera frontal você também pode abrir a boca.",
+      "Fotocamera: cambia camera, scegli la magia e tocca «Lancia». Con la fotocamera frontale puoi anche aprire la bocca.",
+      "กล้องปกติ: สลับกล้อง เลือกเวทมนตร์ แล้วกด «ปล่อยเวท» กล้องหน้าอ้าปากกว้างก็ปล่อยเวทได้",
+      "Camera: đổi camera, chọn phép rồi nhấn «Tung phép». Với camera trước, há miệng rộng cũng tung được phép."
+    ],
+    "カメラは魔法の表示と顔の位置の検出に使用します。顔の位置は端末内で処理し、個人を識別するためには使用しません。撮影した作品は操作したときだけ保存します。": [
+      "カメラは魔法の表示と顔の位置の検出に使用します。顔の位置は端末内で処理し、個人を識別するためには使用しません。撮影した作品は操作したときだけ保存します。",
+      "The camera shows the magic and finds the face position. Face positions are processed on the device and never used to identify anyone. Captures are saved only when you ask.",
+      "相机用于显示魔法和检测人脸位置。人脸位置在设备内处理，不用于身份识别。仅在操作时保存作品。",
+      "相機用於顯示魔法和偵測人臉位置。人臉位置在裝置內處理，不用於身分識別。僅在操作時儲存作品。",
+      "카메라는 마법 표시와 얼굴 위치 감지에 사용합니다. 얼굴 위치는 기기에서 처리하며 개인 식별에 쓰지 않습니다. 촬영물은 조작했을 때만 저장합니다.",
+      "La cámara muestra la magia y detecta la posición del rostro. Se procesa en el dispositivo y nunca se usa para identificar a nadie. Solo se guardan capturas cuando lo pides.",
+      "La caméra affiche la magie et détecte la position du visage. Elle est traitée sur l’appareil et ne sert jamais à identifier qui que ce soit. Les captures ne sont enregistrées que sur demande.",
+      "Die Kamera zeigt die Magie und erkennt die Gesichtsposition. Sie wird lokal verarbeitet und nie zur Identifizierung genutzt. Aufnahmen werden nur auf Wunsch gespeichert.",
+      "A câmera mostra a magia e detecta a posição do rosto. Ela é processada no aparelho e nunca usada para identificar pessoas. Capturas são salvas apenas quando você pede.",
+      "La fotocamera mostra la magia e rileva la posizione del volto. Viene elaborata sul dispositivo e non serve mai a identificare qualcuno. Le riprese si salvano solo su richiesta.",
+      "กล้องใช้แสดงเวทมนตร์และตรวจจับตำแหน่งใบหน้า ประมวลผลในเครื่อง ไม่ใช้ระบุตัวบุคคล บันทึกผลงานเมื่อสั่งเท่านั้น",
+      "Camera hiển thị phép thuật và nhận vị trí khuôn mặt. Vị trí được xử lý trên thiết bị, không dùng để nhận dạng ai. Chỉ lưu ảnh/video khi bạn yêu cầu."
+    ],
+    "遊び方\n通常カメラ：魔法を選び「魔法を放つ」で発射。インカメラでは口を大きく開けても発射できます。\nAR：床をタップして配置。人物を狙うときは顔を選択。調整からサイズ・向きを変更。\n動画は最大15秒・無音。": [
+      "遊び方\n通常カメラ：魔法を選び「魔法を放つ」で発射。インカメラでは口を大きく開けても発射できます。\nAR：床をタップして配置。人物を狙うときは顔を選択。調整からサイズ・向きを変更。\n動画は最大15秒・無音。",
+      "How to play\nLive: pick a spell and tap Cast. On the front camera you can also open your mouth wide to cast.\nAR: tap the floor to place a creature; tap a face to target it. Change size and direction in Adjust.\nCapture: photo or video, videos are silent, up to 15 seconds.",
+      "玩法\n普通相机：选择魔法后点击「施法」发射。前置相机时张大嘴巴也能施法。\nAR：点击地面放置角色，点击人脸选择目标，在调整中修改大小和方向。\n拍摄：照片或视频，视频最长15秒、无声。",
+      "玩法\n一般相機：選擇魔法後點擊「施法」發射。前置相機時張大嘴巴也能施法。\nAR：點擊地面放置角色，點擊人臉選擇目標，在調整中修改大小和方向。\n拍攝：照片或影片，影片最長15秒、無聲。",
+      "플레이 방법\n일반 카메라: 마법을 고르고 「마법 발사」를 누르세요. 전면 카메라에서는 입을 크게 벌려도 발사됩니다.\nAR: 바닥을 탭해 배치하고 얼굴을 선택하세요. 조정에서 크기와 방향을 바꿀 수 있습니다.\n촬영: 사진 또는 영상. 영상은 최대 15초, 무음입니다.",
+      "Cómo jugar\nCámara: elige un hechizo y pulsa «Lanzar». En la cámara frontal también puedes abrir la boca.\nAR: toca el suelo para colocarlo y un rostro para apuntar. Cambia tamaño y dirección en Ajustes.\nCaptura: foto o vídeo. Vídeos sin audio de hasta 15 s.",
+      "Comment jouer\nCaméra : choisissez un sort et touchez « Lancer ». Avec la caméra avant, ouvrez aussi la bouche.\nRA : touchez le sol pour placer, un visage pour viser. Taille et direction dans Réglages.\nCapture : photo ou vidéo. Vidéos muettes de 15 s max.",
+      "Spielanleitung\nKamera: Zauber wählen und „Zaubern“ tippen. Vor der Frontkamera kannst du auch den Mund öffnen.\nAR: Boden antippen zum Platzieren, Gesicht antippen zum Zielen. Größe und Richtung unter Einstellen.\nAufnahme: Foto oder Video. Videos bis 15 s ohne Ton.",
+      "Como jogar\nCâmera: escolha a magia e toque em «Lançar». Na câmera frontal você também pode abrir a boca.\nAR: toque no chão para posicionar e num rosto para mirar. Tamanho e direção em Ajustar.\nCaptura: foto ou vídeo. Vídeos sem som de até 15 s.",
+      "Come giocare\nFotocamera: scegli la magia e tocca «Lancia». Con la fotocamera frontale puoi anche aprire la bocca.\nAR: tocca il pavimento per posizionare, un volto per mirare. Dimensioni e direzione in Regola.\nRipresa: foto o video. Video muti fino a 15 s.",
+      "วิธีเล่น\nกล้องปกติ: เลือกเวทมนตร์แล้วกด «ปล่อยเวท» กล้องหน้าอ้าปากกว้างก็ปล่อยเวทได้\nAR: แตะพื้นเพื่อวาง แตะใบหน้าเพื่อเล็ง ปรับขนาดและทิศทางได้ในปรับ\nถ่ายภาพหรือวิดีโอ วิดีโอไร้เสียงสูงสุด 15 วินาที",
+      "Cách chơi\nCamera: chọn phép rồi nhấn «Tung phép». Với camera trước, há miệng rộng cũng tung được phép.\nAR: chạm sàn để đặt, chạm khuôn mặt để nhắm. Chỉnh kích thước và hướng trong Điều chỉnh.\nChụp: ảnh hoặc video. Video không tiếng, tối đa 15 giây."
+    ],
+    "プライバシー・権限\n顔の位置は端末内で処理します。顔による個人識別は行いません。作品は撮影操作で保存します。": [
+      "プライバシー・権限\n顔の位置は端末内で処理します。顔による個人識別は行いません。作品は撮影操作で保存します。",
+      "Privacy & permissions\nFace positions are processed on the device and are never used to identify anyone. Captures are saved only when you ask.",
+      "隐私与权限\n人脸位置在设备内处理，不用于身份识别。仅在操作时保存作品。",
+      "隱私與權限\n人臉位置在裝置內處理，不用於身分識別。僅在操作時儲存作品。",
+      "개인정보 및 권한\n얼굴 위치는 기기에서 처리하며 개인 식별에 쓰지 않습니다. 촬영물은 조작했을 때만 저장합니다.",
+      "Privacidad y permisos\nLa posición del rostro se procesa en el dispositivo y nunca se usa para identificar a nadie. Solo se guardan capturas cuando lo pides.",
+      "Confidentialité et autorisations\nLa position du visage est traitée sur l’appareil et ne sert jamais à identifier qui que ce soit. Les captures ne sont enregistrées que sur demande.",
+      "Datenschutz & Berechtigungen\nDie Gesichtsposition wird lokal verarbeitet und nie zur Identifizierung genutzt. Aufnahmen werden nur auf Wunsch gespeichert.",
+      "Privacidade e permissões\nA posição do rosto é processada no aparelho e nunca usada para identificar pessoas. Capturas são salvas apenas quando você pede.",
+      "Privacy e permessi\nLa posizione del volto è elaborata sul dispositivo e non serve mai a identificare qualcuno. Le riprese si salvano solo su richiesta.",
+      "ความเป็นส่วนตัวและสิทธิ์\nตำแหน่งใบหน้าประมวลผลในเครื่อง ไม่ระบุตัวบุคคล บันทึกผลงานเมื่อสั่งเท่านั้น",
+      "Quyền riêng tư và quyền truy cập\nVị trí khuôn mặt được xử lý trên thiết bị, không dùng để nhận dạng ai. Chỉ lưu ảnh/video khi bạn yêu cầu."
+    ],
+    "配置しました。魔法を放つボタンで発射できます": [
+      "配置しました。魔法を放つボタンで発射できます",
+      "Placed. Tap the cast button to fire.",
+      "放置完成。点击「施法」即可发射。",
+      "放置完成。點擊「施法」即可發射。",
+      "배치 완료. 「마법 발사」 버튼으로 발사할 수 있습니다.",
+      "Colocado. Pulsa el botón de lanzar.",
+      "Placé. Touchez le bouton pour lancer.",
+      "Platziert. Tippe zum Zaubern auf die Taste.",
+      "Posicionado. Toque no botão para lançar.",
+      "Posizionato. Tocca il pulsante per lanciare.",
+      "วางแล้ว กดปุ่มเพื่อปล่อยเวท",
+      "Đã đặt. Nhấn nút để tung phép."
     ]
   }
 }

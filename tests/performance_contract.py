@@ -16,7 +16,10 @@ checks={
     # restart the timer after pause or clear. The timer stop itself must stay.
     'iOS timer stopped on pause and clear': 'c.stopTimer();c.suspend()' in a and 'func clear(){\n            placementGeneration+=1\n            stopTimer()' in a,
 'iOS particle shared geometry': 'particleShapes[p.effect]=sphere' in a,
-'iOS audio bounded': 'DispatchSemaphore(value:1)' in c and 'audioSlot.wait(timeout:.now())' in c and 'defer{self.audioSlot.signal()}' in c,
+# No.031: the microphone pipeline is gone. What must stay bounded is the face pass: one Vision
+# request at a time, and a frame is dropped rather than queued when the previous pass is busy.
+'iOS microphone pipeline removed': all(x not in c for x in ['AVAudioEngine()','installTap(onBus','requestMic()','audioSlot']),
+'iOS face pass bounded': 'enabled && !visionBusy && now-lastAnalysis >= 1.0/perSecond' in c and 'visionBusy = true' in c,
 # No.027-A4 turned the optional check into a required readiness guard that also takes the
     # pixel-buffer pool, and admits one frame at a time on the encode queue: a slow writer drops
     # the frame instead of queueing another image (see tests/no025_contract.py).

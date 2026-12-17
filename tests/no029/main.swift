@@ -293,5 +293,44 @@ let land = D.screenFractions(landscape, viewHeight: 390)
 check("a non-zero origin is handled (feet use the model's own bottom)",
       near(land.feet, D.groundFraction, 0.005) && near(land.feet - land.head, D.heightFraction, 0.005))
 
+
+// ------------------------------------------------------------------ 5. mouth opening (No.031)
+// The front camera casts while the mouth is open. The numbers below are the ones the phone runs:
+// Vision's lip landmarks in, the spell's strength out.
+let MO = MouthOpenCore.self
+let closedLips: [(x: Double, y: Double)] = [(0.30, 0.50), (0.50, 0.502), (0.70, 0.50), (0.50, 0.498)]
+let partedLips: [(x: Double, y: Double)] = [(0.30, 0.48), (0.50, 0.49), (0.70, 0.48), (0.50, 0.47)]
+let wideLips: [(x: Double, y: Double)] = [(0.30, 0.40), (0.50, 0.62), (0.70, 0.40), (0.50, 0.18)]
+let outer: [(x: Double, y: Double)] = [(0.25, 0.45), (0.50, 0.60), (0.75, 0.45), (0.50, 0.30)]
+
+let mouthShut = MO.measure(innerLips: closedLips, outerLips: outer)
+check("a shut mouth measures near zero", mouthShut != nil && mouthShut! < 0.05, "\(mouthShut ?? -1)")
+check("a shut mouth casts nothing", MO.target(openness: mouthShut, firing: false) == 0)
+let mouthParted = MO.measure(innerLips: partedLips, outerLips: outer)
+check("lips merely parted stay under the start threshold",
+      mouthParted != nil && mouthParted! < MO.openThreshold, "\(mouthParted ?? -1)")
+let mouthWide = MO.measure(innerLips: wideLips, outerLips: outer)
+check("a wide open mouth is measured as such", mouthWide != nil && mouthWide! > 0.2, "\(mouthWide ?? -1)")
+check("a wide open mouth casts", MO.target(openness: mouthWide, firing: false) > 0.3)
+check("a half open mouth keeps a spell alive that already started",
+      MO.target(openness: 0.14, firing: true) > 0)
+check("the same opening does not start a spell", MO.target(openness: 0.14, firing: false) == 0)
+check("no lips, no spell", MO.target(openness: nil, firing: true) == 0)
+check("a mouth getting wider gives a stronger spell",
+      MO.target(openness: 0.30, firing: true) < MO.target(openness: 0.45, firing: true))
+check("the same face at another distance measures the same",
+      MO.measure(innerLips: wideLips.map { (x: $0.x * 2, y: $0.y * 2) },
+                outerLips: outer.map { (x: $0.x * 2, y: $0.y * 2) }).map { near($0, mouthWide!) } == true)
+check("no lips in the frame is nil, not zero", MO.measure(innerLips: [], outerLips: outer) == nil)
+check("a degenerate face box is refused",
+      MO.measure(innerLips: [(0.5, 0.5), (0.5, 0.6)], outerLips: [(0.5, 0.5), (0.5, 0.6)]) == nil)
+var mouthOpen = 0.0
+for _ in 0..<3 { mouthOpen = MO.smooth(previous: mouthOpen, target: 1, dt: 0.1) }
+check("the spell rises within a third of a second", mouthOpen > 0.6, "\(mouthOpen)")
+var mouthShutAgain = mouthOpen
+for _ in 0..<8 { mouthShutAgain = MO.smooth(previous: mouthShutAgain, target: 0, dt: 0.1) }
+check("the spell fades out after the mouth closes", mouthShutAgain == 0, "\(mouthShutAgain)")
+check("smoothing never leaves 0…1", MO.smooth(previous: 0.5, target: 5, dt: 0.1) <= 1 && MO.smooth(previous: 0.5, target: -5, dt: 0.1) >= 0)
+
 print(failures == 0 ? "No.029 desktop checks: ALL PASS" : "No.029 desktop checks: \(failures) FAILED")
 if failures > 0 { exit(1) }

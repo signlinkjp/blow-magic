@@ -8,7 +8,9 @@ world=(r/'android/app/src/main/java/jp/signlink/blowmagic/ARPlacementActivity.kt
 manifest=(r/'android/app/src/main/AndroidManifest.xml').read_text()
 checks={
 'iOS home route':'WindowGroup { MagicHome() }' in app and 'case .ar:DirectARScreen()' in app,
-'iOS shared defaults':all('magic.mic' in x and 'magic.sensitivity' in x for x in [app,live]),
+'iOS shared defaults':all('magic.mouth' in x for x in [app,live]),
+# No.031: the microphone left the app; neither screen may store or read its switch again.
+'iOS has no microphone setting':all('magic.mic' not in x and 'magic.sensitivity' not in x for x in [app,live]),
 'iOS camera exits guarded':'guard !capture.media.busy,!arOpening' in live and '.disabled(arMedia.busy)' in ar,
 'iOS scrollable controls':'ScrollView { VStack' in live and 'ScrollView { VStack' in ar,
 'Android launcher':'android:name=".HomeActivity" android:exported="true"' in manifest and 'android:name=".MainActivity" android:exported="false"' in manifest,

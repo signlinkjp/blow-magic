@@ -1,18 +1,7 @@
 import Foundation
-var detector=BreathDetector()
-var seed: UInt32=1234
-func noise(_ amplitude:Float)->[Float] { (0..<320).map{_ in seed=1664525 &* seed &+ 1013904223; return (Float(seed)/Float(UInt32.max)*2-1)*amplitude } }
+// No.031: the microphone (and its PCM detector) left the app, so the breath checks that opened this
+// file went with it. The rest — the emitter, the creature mesh, the media sizes — is unchanged.
 func check(_ name:String,_ condition:Bool){ if !condition { fatalError(name) }; print("PASS \(name)") }
-let silence=[Float](repeating:0,count:320)
-check("silence",detector.process(silence)==0)
-let tone=(0..<320).map { 0.15*Float(sin(Double($0)*2*Double.pi*180/16000)) }
-for _ in 0..<20 { _=detector.process(tone) }; check("pure tone rejection",detector.power==0)
-_ = detector.process(noise(0.1)); check("single frame debounce",detector.power==0)
-for _ in 0..<8 { _=detector.process(noise(0.1)) }; let weak=detector.power; check("weak noise response",weak>0.1)
-for _ in 0..<8 { _=detector.process(noise(0.3)) }; check("stronger noise response",detector.power>weak)
-for _ in 0..<10 { _=detector.process(silence) }; check("release",detector.power==0)
-detector.reset(); for _ in 0..<8 { _=detector.process(noise(0.02),sensitivity:0.5) }; check("low sensitivity rejects",detector.power==0)
-detector.reset(); for _ in 0..<8 { _=detector.process(noise(0.02),sensitivity:2) }; check("high sensitivity detects",detector.power>0)
 
 check("emitter off",MagicMath.spawnCount(power:0,live:10)==0)
 check("emitter weak",MagicMath.spawnCount(power:0.2,live:0)==1)

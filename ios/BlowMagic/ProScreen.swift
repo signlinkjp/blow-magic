@@ -49,7 +49,7 @@ struct ProScreen: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("BLOW MAGIC!! PRO")
+            Text("AR MAGIC!! PRO")
                 .font(.system(size: 32, weight: .black, design: .rounded))
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)

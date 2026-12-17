@@ -1,23 +1,22 @@
-# BLOW MAGIC!! プライバシーポリシー / Privacy Policy
+# AR MAGIC!! プライバシーポリシー / Privacy Policy
 
-最終更新日 / Last updated: 2026年12月17日 / December 17, 2026
+最終更新日 / Last updated: 2026年12月18日 / December 18, 2026
 
-BLOW MAGIC!!（以下「本アプリ」）は、T-maks（以下「開発者」）が提供します。本アプリにおける情報の取り扱いを次のとおり定めます。
+AR MAGIC!!（以下「本アプリ」）は、T-maks（以下「開発者」）が提供します。本アプリにおける情報の取り扱いを次のとおり定めます。
 
 ## 1. 取得する情報と利用目的
 
 - **カメラ**: 魔法を重ねる映像の表示、写真・動画の撮影に使用します。映像は端末内で処理し、開発者のサーバーへ送信しません。
-- **マイク**: 「息で魔法を放つ」機能のための音量解析にのみ使用します。音声の録音・保存・送信は行いません。
 - **写真ライブラリ（追加のみ）**: 撮影した写真・動画を保存するときに、利用者が操作した場合だけ書き込みます。既存の写真を読み取ることはありません。
-- **顔の位置**: カメラ映像から端末内（Apple の Vision）で都度検出し、魔法の方向を決めるために使います。顔の画像や特徴点を保存せず、個人を識別する目的では使用しません。
+- **顔の位置と口の開き**: カメラ映像から端末内（Apple の Vision）で都度検出し、魔法の方向と、インカメラでの発射の判定に使います。顔の画像や特徴点を保存せず、個人を識別する目的では使用しません。
 - **アプリ内課金**: PRO（買い切り）の購入・復元は Apple の App Store が処理します。開発者が氏名・住所・クレジットカード番号を受け取ることはありません。購入済みかどうかのフラグのみを端末内に保存します。
 - **取り込みファイル**: 「MY MAGIC CREATURE」で選んだ GLB・PNG・JPEG は端末内で読み込み・保存します。外部へ送信しません。
 
-本アプリは、アカウント登録を必要とせず、広告 SDK・解析 SDK・行動追跡（ATT）を使用していません。開発者のサーバーへ送信される個人情報はありません。
+本アプリは、アカウント登録を必要とせず、広告 SDK・解析 SDK・行動追跡（ATT）を使用していません。開発者のサーバーへ送信される個人情報はありません。**マイク（音声入力）は使用しません。**
 
 ## 2. 保存される情報
 
-- 設定（言語、音量、感度、バイブなど）と PRO の購入状態は端末内にのみ保存されます。
+- 設定（言語、音量、バイブなど）と PRO の購入状態は端末内にのみ保存されます。
 - 撮影した写真・動画は、利用者の操作により写真ライブラリへ保存されます。削除は写真アプリから行えます。
 - 本アプリを削除すると、端末内に保存された設定・取り込みデータは削除されます（写真ライブラリの作品は残ります）。
 
@@ -44,22 +43,21 @@ BLOW MAGIC!!（以下「本アプリ」）は、T-maks（以下「開発者」�
 
 # Privacy Policy (English)
 
-BLOW MAGIC!! ("the App") is provided by T-maks ("the Developer"). This policy explains how the App handles information.
+AR MAGIC!! ("the App") is provided by T-maks ("the Developer"). This policy explains how the App handles information.
 
 ## 1. Information used
 
 - **Camera**: shows the magic over the live camera and records photos and videos. Frames are processed on the device and never sent to the Developer's servers.
-- **Microphone**: analyses loudness only, to cast magic with your breath. Audio is never recorded, stored or sent.
 - **Photo library (add only)**: written only when you tap save. Existing photos are not read.
-- **Face position**: detected on the device (Apple Vision) on each frame to aim the magic. No face image or feature data is stored, and it is never used to identify anyone.
+- **Face position and mouth opening**: detected on the device (Apple Vision) on each frame to aim the magic and, on the front camera, to tell when the mouth is open. No face image or feature data is stored, and it is never used to identify anyone.
 - **In-app purchase**: Apple's App Store processes the purchase and restore of PRO (one-time). The Developer never receives your name, address or card number; only a purchased flag is stored on the device.
 - **Imported files**: GLB, PNG and JPEG files you choose for MY MAGIC CREATURE are read and stored on the device only.
 
-The App needs no account, and includes no advertising SDK, analytics SDK or tracking (ATT). No personal data is sent to the Developer's servers.
+The App needs no account, and includes no advertising SDK, analytics SDK or tracking (ATT). No personal data is sent to the Developer's servers. **The App does not use the microphone.**
 
 ## 2. Stored information
 
-- Settings (language, volume, sensitivity, vibration and similar) and the PRO purchase state are stored on the device only.
+- Settings (language, volume, vibration and similar) and the PRO purchase state are stored on the device only.
 - Photos and videos you capture are saved to your photo library when you tap save; delete them from the Photos app.
 - Deleting the App removes its settings and imported data from the device. Items already saved to the photo library remain.
 

@@ -12,8 +12,6 @@ struct ARPlacementScreen: View {
     @Environment(\.scenePhase) private var phase
     @ObservedObject var capture:Capture
     @StateObject private var arMedia=MagicMedia()
-    @Binding var mic:Bool
-    @Binding var sensitivity:Double
     var backTitle=tr("〈 通常カメラ")
     @State private var effect=2
     @State private var touch=false
@@ -23,7 +21,6 @@ struct ARPlacementScreen: View {
     @State private var targetReady=false
     @State private var faceBoxes:[ARFaceTarget]=[]
     @State private var selectedFace:ARFaceTarget?
-    @State private var settings=false
     @State private var displayMode = 0 // 0 full, 1 essential controls, 2 viewing
     @State private var kind = 2
     @State private var proSheet=false
@@ -36,7 +33,7 @@ struct ARPlacementScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if ARWorldTrackingConfiguration.isSupported && allowed {
-                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, yaw:$yaw, reset:reset, effect:effect, input:Double(max(touch ? 0.75:0,capture.power)), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace)
+                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, yaw:$yaw, reset:reset, effect:effect, input:Double(touch ? 0.75:0), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace)
                     .ignoresSafeArea()
                 if displayMode != 2 { GeometryReader { geo in
                     ForEach(Array(faceBoxes.enumerated()),id:\.offset){item in
@@ -49,7 +46,7 @@ struct ARPlacementScreen: View {
             }
             VStack(spacing:8) {
                 if displayMode != 2 { VStack(spacing:6) {
-                    HStack { Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline); Button(tr("調整")) { settings.toggle() } }
+                    HStack { Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline) }
                     Text(status).font(.caption).frame(maxWidth:.infinity)
                 }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14)) }
                 Spacer(minLength:12)
@@ -87,11 +84,6 @@ struct ARPlacementScreen: View {
                     HStack { Text(tr("サイズ")); Slider(value:$scale,in:0.1...5,step:0.01).accessibilityLabel(tr("サイズ")); Text(String(format:"%.2f×",scale)).font(.caption.monospacedDigit()) }.disabled(arMedia.busy)
                     HStack { Text(tr("向き")); Slider(value:$yaw,in:-180...180,step:1).accessibilityLabel(tr("向き")).disabled(faceMode); Text("\(Int(yaw.rounded()))°").font(.caption.monospacedDigit()) }.disabled(arMedia.busy)
                     Button(tr("リセット")) { scale=1; yaw=0 }.disabled(arMedia.busy)
-                    if settings {
-                        HStack { Text(tr("感度")); Slider(value:$sensitivity,in:0.5...2).accessibilityLabel(tr("感度")) }
-                    }
-                    HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle(tr("息検知"),isOn:$mic).labelsHidden().accessibilityLabel(tr("息検知")) }
-                    ProgressView(value:Double(max(touch ? 0.75:0,capture.power))).tint(.mint).accessibilityLabel(tr("息の強さ"))
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:5) {
                         ForEach(Array(Magic.allCases.enumerated()),id:\.offset) { item in
                             let unlocked=MagicEditionAccess.magic(item.offset)
@@ -112,15 +104,13 @@ struct ARPlacementScreen: View {
             if kind == 0 { kind = 2 }
             if !MagicEditionAccess.magic(effect) { effect = 1 }
             arMedia.onSound={[weak capture] name in capture?.sfx.ui(name)}
-            if phase == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()}
+            if phase == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.startAudioOnly()}
             if AVCaptureDevice.authorizationStatus(for:.video) == .notDetermined {
-                AVCaptureDevice.requestAccess(for:.video) { ok in DispatchQueue.main.async { guard screenVisible else{return};allowed=ok;if ok && phase == .active && ARWorldTrackingConfiguration.isSupported {capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.startAudioOnly()} } }
+                AVCaptureDevice.requestAccess(for:.video) { ok in DispatchQueue.main.async { guard screenVisible else{return};allowed=ok;if ok && phase == .active && ARWorldTrackingConfiguration.isSupported {capture.startAudioOnly()} } }
             }
         }
         .onDisappear { screenVisible=false;touch=false;arMedia.stop() }
         .onChange(of:phase) { p in touch=false;if p == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.startAudioOnly()} else {arMedia.stop();capture.stop()} }
-        .onChange(of:mic) {capture.setMic($0)}
-        .onChange(of:sensitivity) {capture.setSensitivity(Float($0))}
         .onChange(of:placed) {if !$0 {touch=false}}
         .onChange(of:targetReady) {if !$0 && faceMode {touch=false}}
         .onChange(of:faceMode) {_ in touch=false;targetReady=false}
@@ -320,7 +310,7 @@ private struct WorldScene: UIViewRepresentable {
                     resetTarget();clear()
                     let next=ARAnchor(transform:hit.worldTransform)
                     anchor=next;view.session.add(anchor:next)
-                    message(tr("配置しました。息を吹くか長押しで魔法を放てます"))
+                    message(tr("配置しました。魔法を放つボタンで発射できます"))
                     return
                 }
             }

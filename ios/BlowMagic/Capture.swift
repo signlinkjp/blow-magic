@@ -15,6 +15,9 @@ struct MouthSample {
     /// nil until a face with a nose is seen.
     var direction: CGPoint? = nil
     var aimConfidence: Double = 0
+    /// No.031: how far the lips are apart, 0…1 (see `MouthOpenCore`). The front camera casts
+    /// the spell while the mouth is open; nil when the lips or the face were not found.
+    var openness: Double? = nil
 }
 
 final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
@@ -59,11 +62,6 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     private let sessionQueue = DispatchQueue(label:"magic.session",qos:.userInitiated)
     private let frameQueue = DispatchQueue(label:"magic.camera",qos:.userInteractive)
     private let visionQueue = DispatchQueue(label:"magic.vision",qos:.utility)
-    private let audioQueue = DispatchQueue(label:"magic.audio")
-    private let audioSlot=DispatchSemaphore(value:1)
-    private let engine = AVAudioEngine()
-    private var tapInstalled = false
-    private var detector = EnhancedBreathDetector()
     // State shared by the main queue, the session queue, the frame queue and Vision.
     private let stateLock = NSLock()
     private var active = false
@@ -97,11 +95,13 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     @Published private(set) var mouth: MouthSample?
     private var faces: [(id: UUID, center: CGPoint, size: CGSize)] = [] // main queue only
     private var selectedFacePoint: CGPoint?
-    private var micEnabled = true
     @Published private(set) var power: Float = 0
     @Published private(set) var cameraStatus = tr("カメラを準備中")
-    @Published private(set) var micStatus = tr("マイクを準備中")
-    private var sensitivity: Float = 1 // audio queue only
+    /// No.031: the front camera casts while the mouth is open. On by default; a player who would
+    /// rather cast only with the button can turn it off (the switch lives on the LIVE panel).
+    private var mouthCast = true
+    private var mouthFiring = false // main queue only
+    private var lastPowerAt: TimeInterval = 0 // main queue only
     // Session queue only.
     private var recovery = CameraRecovery.State()
     private var configured = false
@@ -130,14 +130,6 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         observers.append(center.addObserver(forName:UIApplication.willEnterForegroundNotification,object:nil,queue:.main){[weak self] _ in
             guard let self=self, self.isActive else{return}
             self.reconcileNow()
-            if self.micEnabled, !self.engine.isRunning { self.requestMic() }
-        })
-        observers.append(center.addObserver(forName:AVAudioSession.interruptionNotification,object:nil,queue:.main){[weak self] note in
-            guard let self=self,
-                  let raw=note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  let type=AVAudioSession.InterruptionType(rawValue:raw), type == .ended else{return}
-            // The breath detector's engine is stopped by the interruption and never restarted it.
-            if self.isActive, self.micEnabled, !self.engine.isRunning { self.requestMic() }
         })
         // No.029: one watchdog for the whole lifecycle. It runs on the capture queue and asks the
         // shared policy what to do, so there is exactly one place that starts a camera and no
@@ -231,50 +223,47 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     }
     private let videoOutput = AVCaptureVideoDataOutput()
 
-    func setSensitivity(_ value: Float) { audioQueue.async { self.sensitivity = value } }
     /// No.028: the screen lowers the face-pass rate when a 3D creature is on stage.
     func setAnalysisRate(_ hz: Double) {
         stateLock.lock(); analysisRate = min(10, max(3, hz)); stateLock.unlock()
     }
 
     /// No.029: the LIVE screen owns the camera. Entering it asks for a live camera; leaving (or
-    /// opening AR) asks for it off, and AR keeps the microphone with `audioOnly`. No other screen
-    /// starts or stops the session, so a late call cannot leave a screen frozen on its last frame.
+    /// opening AR) asks for it off. No other screen starts or stops the session, so a late call
+    /// cannot leave a screen frozen on its last frame.
     func start() {
         if isActive && desired == .live { return }
         setActive(true)
         stateLock.lock(); cameraDenied = false; stateLock.unlock()
         generation += 1
-        sfx.start("live",mic:micEnabled)
+        sfx.start("live")
         media.onSound={[weak self] name in self?.sfx.ui(name);self?.haptics.play(sound:name)}
         media.onHaptic={[weak self] event in self?.haptics.play(event)}
         requestCamera()
-        requestMic()
     }
-    /// AR uses the microphone and lets ARKit own the camera.
+    /// No.031: AR renders through ARKit, so this screen leaves the camera to it and only keeps the
+    /// sound-effect mode alive (no microphone is opened; the app never records audio).
     func startAudioOnly() {
         if isActive && desired == .audioOnly { return }
         setActive(true)
         stateLock.lock(); cameraDenied = false; stateLock.unlock()
         generation += 1
-        sfx.start("ar",mic:micEnabled)
+        sfx.start("ar")
         setMode(.audioOnly)
-        requestMic()
     }
     func stop(completion: (() -> Void)? = nil) {
         media.stop(); sfx.stop();haptics.reset();clearFrame()
         setMode(.off); setActive(false)
-        power = 0; mouth = nil
+        power = 0; mouth = nil; mouthFiring = false; lastPowerAt = 0
         sessionQueue.async { [weak self] in
             guard let self=self else{return}
             if self.session.isRunning { self.session.stopRunning() }
             if let completion = completion { DispatchQueue.main.async(execute:completion) }
         }
-        stopMic()
     }
     func switchCamera() {
         guard !media.busy else {return}
-        power=0;sfx.cancelCast();clearFrame(); front.toggle(); mouth = nil; faces=[]
+        power=0;mouthFiring=false;lastPowerAt=0;sfx.cancelCast();clearFrame(); front.toggle(); mouth = nil; faces=[]
         stateLock.lock(); selectedFacePoint=nil; cameraToken += 1; statusReady=false; stateLock.unlock()
         // No.028-C: the requested camera goes to the capture queue in the same step as the switch,
         // so the policy is never told 「切り替えた」 while the session still holds the old input. The
@@ -290,10 +279,12 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         cameraStatus=tr("カメラ切替中")
         if isActive { requestCamera() }
     }
-    func setMic(_ enabled: Bool) {
-        guard micEnabled != enabled else {return}
-        micEnabled = enabled;sfx.setMic(enabled);generation += 1; power = 0
-        if enabled && isActive { requestMic() } else { stopMic(); micStatus = tr("息検知 OFF") }
+    /// No.031: the front camera casts while the mouth is open. Turning it off drops the power to
+    /// zero at once so a spell already flying is the only thing left on screen.
+    func setMouthCast(_ enabled: Bool) {
+        guard mouthCast != enabled else {return}
+        mouthCast = enabled
+        if !enabled { power = 0; mouthFiring = false }
     }
 
     /// Main queue: the owner asked for a mode. Everything else is left to the capture queue.
@@ -584,9 +575,18 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
                             self.lastAim = nil
                             self.lastAimAt = 0
                         }
+                        // No.031: the lips are the only cast control left on the front camera;
+                        // how far apart they are becomes the spell's strength.
+                        var openness: Double? = nil
+                        if frontSide, let inner = face.landmarks?.innerLips?.normalizedPoints, inner.count >= 2 {
+                            openness = MouthOpenCore.measure(
+                                innerLips: inner.map { (x: Double($0.x), y: Double($0.y)) },
+                                outerLips: points.map { (x: Double($0.x), y: Double($0.y)) })
+                        }
                         sample = MouthSample(point: CGPoint(x:b.minX + x*b.width, y:1-b.minY-y*b.height),
                                              imageSize: size, time: now,
-                                             direction: aim, aimConfidence: confidence)
+                                             direction: aim, aimConfidence: confidence,
+                                             openness: openness)
                     }
                 } else {
                     self.lastAim = nil
@@ -598,57 +598,24 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
                 self.stateLock.lock(); self.visionBusy=false; let live=self.active, current=self.cameraToken; self.stateLock.unlock()
                 guard live, current == token else {return}
                 self.mouth = result; self.faces = detected
+                self.applyMouthPower(result, now: now)
             }
         }
     }
 
-    private func requestMic() {
-        guard micEnabled else { return }
-        let token = generation
-        AVCaptureDevice.requestAccess(for:.audio) { granted in
-            DispatchQueue.main.async {
-                guard self.isActive, self.micEnabled, self.generation == token else { return }
-                guard granted else { self.micStatus = tr("マイク許可なし・タッチで操作"); return }
-                self.audioQueue.async {
-                    guard !self.engine.isRunning else {
-                        DispatchQueue.main.async { if self.isActive && self.generation == token { self.micStatus = tr("息検知 ON") } }; return
-                    }
-                    do {
-                        let audio = AVAudioSession.sharedInstance()
-                        try audio.setCategory(.playAndRecord, mode:.measurement, options:[.defaultToSpeaker,.mixWithOthers])
-                        try audio.setActive(true)
-                        let node = self.engine.inputNode; let format = node.outputFormat(forBus:0)
-                        guard format.sampleRate > 0, format.channelCount > 0 else { throw NSError(domain:"Breath", code:1) }
-                        self.detector.reset()
-                        node.installTap(onBus:0, bufferSize:1024, format:format) { [weak self] buffer,_ in
-                            guard let self, let data = buffer.floatChannelData?[0] else { return }
-                            guard self.audioSlot.wait(timeout:.now()) == .success else{return}
-                            let pcm = Array(UnsafeBufferPointer(start:data,count:Int(buffer.frameLength)))
-                            self.audioQueue.async {
-                                guard self.engine.isRunning else {self.audioSlot.signal();return}
-                                let p = self.detector.process(pcm, sensitivity:self.sensitivity,sampleRate:format.sampleRate,suppressed:self.sfx.blocksMic())
-                                DispatchQueue.main.async { defer{self.audioSlot.signal()};if self.isActive && self.micEnabled && self.generation == token { let next:Float=self.sfx.blocksMic() ? 0:p;if (next==0 ? self.power != 0:abs(next-self.power)>=0.005) {self.power=next} } }
-                            }
-                        }
-                        self.tapInstalled = true; self.engine.prepare(); try self.engine.start()
-                        DispatchQueue.main.async { if self.isActive && self.generation == token { self.micStatus = tr("息検知 ON") } }
-                    } catch {
-                        self.engine.stop(); if self.tapInstalled { self.engine.inputNode.removeTap(onBus:0); self.tapInstalled = false }
-                        try? AVAudioSession.sharedInstance().setActive(false)
-                        DispatchQueue.main.async { if self.isActive && self.generation == token { self.power = 0; self.micStatus = tr("マイク利用不可・タッチで操作") } }
-                    }
-                }
-            }
-        }
+    /// Main queue. Turns the lip opening of this face pass into the spell's strength. Only the front
+    /// camera does this — on the back camera the faces in the picture belong to other people.
+    private func applyMouthPower(_ sample: MouthSample?, now: TimeInterval) {
+        guard mouthCast, front else { power = 0; mouthFiring = false; lastPowerAt = 0; return }
+        let dt = lastPowerAt == 0 ? 0.1 : now - lastPowerAt
+        lastPowerAt = now
+        let target = MouthOpenCore.target(openness: sample?.openness, firing: mouthFiring)
+        mouthFiring = target > 0
+        let next = Float(MouthOpenCore.smooth(previous: Double(power), target: target, dt: dt))
+        let changed = next == 0 ? power != 0 : abs(next - power) >= 0.005
+        if changed { power = next }
     }
-    private func stopMic() {
-        let keepPlayback=isActive && !micEnabled
-        audioQueue.async {
-            self.engine.stop()
-            if self.tapInstalled { self.engine.inputNode.removeTap(onBus:0); self.tapInstalled = false }
-            self.detector.reset(); if keepPlayback {try? AVAudioSession.sharedInstance().setCategory(.ambient,mode:.default);try? AVAudioSession.sharedInstance().setActive(true)}else{try? AVAudioSession.sharedInstance().setActive(false, options:.notifyOthersOnDeactivation)}
-        }
-    }
+
 }
 final class CameraLayerView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }

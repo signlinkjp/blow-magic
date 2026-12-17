@@ -40,8 +40,10 @@ need('iOS roar is a fixed quarter', 'strength:0.25,cast:true' in swift)
 need('Android roar is a fixed quarter', '.25f,cast=true' in kotlin)
 need('iOS loop level follows the breath', 'volume*power.audioUnit*0.25' in swift)
 need('Android loop level follows the breath', 'v=volume()*(if(power.isFinite())power.coerceIn(0f,1f) else 0f)*.25f' in kotlin)
-need('iOS release cue keeps its own ceiling', 'strength:0.4+0.6*strength,limit:0.30' in swift)
-need('Android release cue keeps its own ceiling', 'play(casts[selected],.4f+.6f*strength,limit=300' in kotlin)
+# No.031: the release cue existed because the microphone picked up the speaker; with no
+# microphone there is nothing to feed back, so the cue is gone.
+need('iOS has no breath release cue', 'lastCue' not in swift and 'limit:0.30' not in swift)
+need('Android still has its release cue (its microphone stays for now)', 'play(casts[selected],.4f+.6f*strength,limit=300' in kotlin)
 
 # the layered decision itself (which effects can stack with a bed and a roar)
 need('iOS layered rule covers wind, fire and any creature',
@@ -64,7 +66,8 @@ for effect in range(6):
         for step in range(101):
             power = step / 100.0
             cases += 1
-            # The release cue is played only after cancelCast(), so it never overlaps.
+            # No.031: iOS has no release cue any more; the model keeps it for Android, whose
+            # microphone is still there, and the ceiling is checked on that side.
             cue = CUE(power)
             if cue > 1.0 + 1e-9:
                 failures.append('cue %.3f at effect=%d kind=%d power=%.2f' % (cue, effect, kind, power))

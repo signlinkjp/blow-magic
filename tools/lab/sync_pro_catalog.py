@@ -334,6 +334,7 @@ TABLE = {
 
 # The development-build version strings are replaced by the shipping 1.0 ones.
 RENAME = {
+    "BLOW MAGIC!! v1.0": "AR MAGIC!! v1.0",
     "v0.5.0 • 開発版": "v1.0",
     "BLOW MAGIC!! v0.5.0（開発版）": "BLOW MAGIC!! v1.0",
     "AR非対応端末は通常カメラで遊べます。\nv0.5.0 • 開発版": "AR非対応端末は通常カメラで遊べます。\nv1.0",
@@ -360,6 +361,8 @@ def main() -> None:
         assert len(values) == 12, key
         assert values[0] == key, key
         strings[key] = values
+    for key in REMOVE:
+        strings.pop(key, None)
     catalog["strings"] = strings
     catalog_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
 
@@ -384,6 +387,130 @@ def main() -> None:
     kotlin_path.write_text(kotlin)
 
     print(f"catalog: {len(strings)} messages; swift and kotlin copies rewritten")
+
+
+
+# ---------------------------------------------------------------------------------------------
+# No.031: AR MAGIC!! — the rename and the microphone leaving.
+#
+# The app is no longer BLOW MAGIC!! and no longer listens to the microphone: the spell is cast
+# with the on-screen button or, on the front camera, by opening the mouth. The strings that only
+# existed to explain the breath are removed, and the ones that used to say 「息を吹く」 now say what
+# the button does. This block runs after TABLE so a rerun of the script keeps the catalog honest.
+# ---------------------------------------------------------------------------------------------
+
+# Android's unshipped screen still shows the microphone rows, so the keys it reads stay in the
+# catalog until the Android port follows this change (the iOS app no longer reads them).
+REMOVE = set()
+REMOVE.update({
+    "息で、世界に魔法を。",
+    "✦  息で、世界に魔法を。",
+    "✦ 息で、世界に魔法を。",
+    "息の強さ",
+    "マイクを使わない場合は長押しで魔法を放てます。",
+    "マイクを準備中",
+    "マイク許可なし・タッチで操作",
+    "マイク利用不可・タッチで操作",
+    "通常カメラ：カメラを切り替え、魔法を選択。息を吹くか長押しで発射。",
+    "カメラとマイクは魔法の表示・息検知に使用します。顔の位置は端末内で処理し、個人を識別するためには使用しません。マイク音声は保存しません。撮影した作品は操作したときだけ保存します。",
+    "息操作では誤反応防止のため息を止めた後に短く鳴ります。長押しでは発射中に鳴ります。",
+    "遊び方\n通常カメラ：魔法を選び、息を吹くか長押しで発射。\nAR：床をタップして配置。人物を狙うときは顔を選択。調整からサイズ・向きを変更。\n動画は最大15秒・無音。",
+    "プライバシー・権限\n顔の位置と息は端末内で処理します。顔による個人識別は行いません。音声は保存しません。作品は撮影操作で保存します。",
+    "感度 ",
+    "感度・追跡設定",
+    "感度・追跡設定 ▾",
+    "感度・追跡設定 ▴",
+})
+
+TABLE.update({
+    "✦  カメラに、魔法を。": [
+        "✦  カメラに、魔法を。", "✦ Magic in your camera.", "✦ 用相机施展魔法。", "✦ 用相機施展魔法。",
+        "✦ 카메라로 마법을.", "✦ Magia en tu cámara.", "✦ La magie dans votre caméra.",
+        "✦ Magie in deiner Kamera.", "✦ Magia na sua câmera.", "✦ Magia nella tua fotocamera.",
+        "✦ เวทมนตร์ในกล้องของคุณ", "✦ Phép màu trong camera của bạn."],
+    "追跡設定": [
+        "追跡設定", "Tracking", "追踪设置", "追蹤設定", "추적 설정", "Seguimiento", "Suivi",
+        "Tracking", "Rastreamento", "Tracciamento", "การติดตาม", "Theo dõi"],
+    "口を開けて発射（インカメラ）": [
+        "口を開けて発射（インカメラ）", "Cast by opening your mouth (front camera)",
+        "张嘴施法（前置相机）", "張嘴施法（前置相機）", "입을 벌려 발사 (전면 카메라)",
+        "Lanzar abriendo la boca (cámara frontal)", "Lancer en ouvrant la bouche (caméra avant)",
+        "Mit offenem Mund zaubern (Frontkamera)", "Lançar abrindo a boca (câmera frontal)",
+        "Lancia aprendo la bocca (fotocamera frontale)", "ปล่อยเวทด้วยการอ้าปาก (กล้องหน้า)",
+        "Tung phép bằng cách mở miệng (camera trước)"],
+    "インカメラで口を大きく開けると魔法が発射されます。": [
+        "インカメラで口を大きく開けると魔法が発射されます。",
+        "On the front camera, open your mouth wide to cast.",
+        "使用前置相机时，张大嘴巴即可施法。", "使用前置相機時，張大嘴巴即可施法。",
+        "전면 카메라에서 입을 크게 벌리면 마법이 발사됩니다.",
+        "En la cámara frontal, abre bien la boca para lanzar magia.",
+        "Avec la caméra avant, ouvrez grand la bouche pour lancer un sort.",
+        "Öffne vor der Frontkamera den Mund weit, um zu zaubern.",
+        "Na câmera frontal, abra bem a boca para lançar magia.",
+        "Con la fotocamera frontale, apri bene la bocca per lanciare la magia.",
+        "เมื่อใช้กล้องหน้า อ้าปากกว้างเพื่อปล่อยเวทมนตร์",
+        "Với camera trước, há miệng rộng để tung phép."],
+    "通常カメラ：カメラを切り替え、魔法を選んで「魔法を放つ」を押すと発射。インカメラでは口を大きく開けても発射できます。": [
+        "通常カメラ：カメラを切り替え、魔法を選んで「魔法を放つ」を押すと発射。インカメラでは口を大きく開けても発射できます。",
+        "Live: switch cameras, pick a spell, then tap Cast. On the front camera you can also open your mouth wide to cast.",
+        "普通相机：切换相机、选择魔法后点击「施法」即可发射。前置相机时张大嘴巴也能施法。",
+        "一般相機：切換相機、選擇魔法後點擊「施法」即可發射。前置相機時張大嘴巴也能施法。",
+        "일반 카메라: 카메라를 바꾸고 마법을 고른 뒤 「마법 발사」를 누르면 발사됩니다. 전면 카메라에서는 입을 크게 벌려도 발사할 수 있습니다.",
+        "Cámara: cambia de cámara, elige un hechizo y pulsa «Lanzar». En la cámara frontal también puedes abrir la boca.",
+        "Caméra : changez de caméra, choisissez un sort puis touchez « Lancer ». Avec la caméra avant, ouvrez aussi la bouche.",
+        "Kamera: Kamera wechseln, Zauber wählen und „Zaubern“ tippen. Vor der Frontkamera kannst du auch den Mund öffnen.",
+        "Câmera: troque de câmera, escolha a magia e toque em «Lançar». Na câmera frontal você também pode abrir a boca.",
+        "Fotocamera: cambia camera, scegli la magia e tocca «Lancia». Con la fotocamera frontale puoi anche aprire la bocca.",
+        "กล้องปกติ: สลับกล้อง เลือกเวทมนตร์ แล้วกด «ปล่อยเวท» กล้องหน้าอ้าปากกว้างก็ปล่อยเวทได้",
+        "Camera: đổi camera, chọn phép rồi nhấn «Tung phép». Với camera trước, há miệng rộng cũng tung được phép."],
+    "カメラは魔法の表示と顔の位置の検出に使用します。顔の位置は端末内で処理し、個人を識別するためには使用しません。撮影した作品は操作したときだけ保存します。": [
+        "カメラは魔法の表示と顔の位置の検出に使用します。顔の位置は端末内で処理し、個人を識別するためには使用しません。撮影した作品は操作したときだけ保存します。",
+        "The camera shows the magic and finds the face position. Face positions are processed on the device and never used to identify anyone. Captures are saved only when you ask.",
+        "相机用于显示魔法和检测人脸位置。人脸位置在设备内处理，不用于身份识别。仅在操作时保存作品。",
+        "相機用於顯示魔法和偵測人臉位置。人臉位置在裝置內處理，不用於身分識別。僅在操作時儲存作品。",
+        "카메라는 마법 표시와 얼굴 위치 감지에 사용합니다. 얼굴 위치는 기기에서 처리하며 개인 식별에 쓰지 않습니다. 촬영물은 조작했을 때만 저장합니다.",
+        "La cámara muestra la magia y detecta la posición del rostro. Se procesa en el dispositivo y nunca se usa para identificar a nadie. Solo se guardan capturas cuando lo pides.",
+        "La caméra affiche la magie et détecte la position du visage. Elle est traitée sur l’appareil et ne sert jamais à identifier qui que ce soit. Les captures ne sont enregistrées que sur demande.",
+        "Die Kamera zeigt die Magie und erkennt die Gesichtsposition. Sie wird lokal verarbeitet und nie zur Identifizierung genutzt. Aufnahmen werden nur auf Wunsch gespeichert.",
+        "A câmera mostra a magia e detecta a posição do rosto. Ela é processada no aparelho e nunca usada para identificar pessoas. Capturas são salvas apenas quando você pede.",
+        "La fotocamera mostra la magia e rileva la posizione del volto. Viene elaborata sul dispositivo e non serve mai a identificare qualcuno. Le riprese si salvano solo su richiesta.",
+        "กล้องใช้แสดงเวทมนตร์และตรวจจับตำแหน่งใบหน้า ประมวลผลในเครื่อง ไม่ใช้ระบุตัวบุคคล บันทึกผลงานเมื่อสั่งเท่านั้น",
+        "Camera hiển thị phép thuật và nhận vị trí khuôn mặt. Vị trí được xử lý trên thiết bị, không dùng để nhận dạng ai. Chỉ lưu ảnh/video khi bạn yêu cầu."],
+    "遊び方\n通常カメラ：魔法を選び「魔法を放つ」で発射。インカメラでは口を大きく開けても発射できます。\nAR：床をタップして配置。人物を狙うときは顔を選択。調整からサイズ・向きを変更。\n動画は最大15秒・無音。": [
+        "遊び方\n通常カメラ：魔法を選び「魔法を放つ」で発射。インカメラでは口を大きく開けても発射できます。\nAR：床をタップして配置。人物を狙うときは顔を選択。調整からサイズ・向きを変更。\n動画は最大15秒・無音。",
+        "How to play\nLive: pick a spell and tap Cast. On the front camera you can also open your mouth wide to cast.\nAR: tap the floor to place a creature; tap a face to target it. Change size and direction in Adjust.\nCapture: photo or video, videos are silent, up to 15 seconds.",
+        "玩法\n普通相机：选择魔法后点击「施法」发射。前置相机时张大嘴巴也能施法。\nAR：点击地面放置角色，点击人脸选择目标，在调整中修改大小和方向。\n拍摄：照片或视频，视频最长15秒、无声。",
+        "玩法\n一般相機：選擇魔法後點擊「施法」發射。前置相機時張大嘴巴也能施法。\nAR：點擊地面放置角色，點擊人臉選擇目標，在調整中修改大小和方向。\n拍攝：照片或影片，影片最長15秒、無聲。",
+        "플레이 방법\n일반 카메라: 마법을 고르고 「마법 발사」를 누르세요. 전면 카메라에서는 입을 크게 벌려도 발사됩니다.\nAR: 바닥을 탭해 배치하고 얼굴을 선택하세요. 조정에서 크기와 방향을 바꿀 수 있습니다.\n촬영: 사진 또는 영상. 영상은 최대 15초, 무음입니다.",
+        "Cómo jugar\nCámara: elige un hechizo y pulsa «Lanzar». En la cámara frontal también puedes abrir la boca.\nAR: toca el suelo para colocarlo y un rostro para apuntar. Cambia tamaño y dirección en Ajustes.\nCaptura: foto o vídeo. Vídeos sin audio de hasta 15 s.",
+        "Comment jouer\nCaméra : choisissez un sort et touchez « Lancer ». Avec la caméra avant, ouvrez aussi la bouche.\nRA : touchez le sol pour placer, un visage pour viser. Taille et direction dans Réglages.\nCapture : photo ou vidéo. Vidéos muettes de 15 s max.",
+        "Spielanleitung\nKamera: Zauber wählen und „Zaubern“ tippen. Vor der Frontkamera kannst du auch den Mund öffnen.\nAR: Boden antippen zum Platzieren, Gesicht antippen zum Zielen. Größe und Richtung unter Einstellen.\nAufnahme: Foto oder Video. Videos bis 15 s ohne Ton.",
+        "Como jogar\nCâmera: escolha a magia e toque em «Lançar». Na câmera frontal você também pode abrir a boca.\nAR: toque no chão para posicionar e num rosto para mirar. Tamanho e direção em Ajustar.\nCaptura: foto ou vídeo. Vídeos sem som de até 15 s.",
+        "Come giocare\nFotocamera: scegli la magia e tocca «Lancia». Con la fotocamera frontale puoi anche aprire la bocca.\nAR: tocca il pavimento per posizionare, un volto per mirare. Dimensioni e direzione in Regola.\nRipresa: foto o video. Video muti fino a 15 s.",
+        "วิธีเล่น\nกล้องปกติ: เลือกเวทมนตร์แล้วกด «ปล่อยเวท» กล้องหน้าอ้าปากกว้างก็ปล่อยเวทได้\nAR: แตะพื้นเพื่อวาง แตะใบหน้าเพื่อเล็ง ปรับขนาดและทิศทางได้ในปรับ\nถ่ายภาพหรือวิดีโอ วิดีโอไร้เสียงสูงสุด 15 วินาที",
+        "Cách chơi\nCamera: chọn phép rồi nhấn «Tung phép». Với camera trước, há miệng rộng cũng tung được phép.\nAR: chạm sàn để đặt, chạm khuôn mặt để nhắm. Chỉnh kích thước và hướng trong Điều chỉnh.\nChụp: ảnh hoặc video. Video không tiếng, tối đa 15 giây."],
+    "プライバシー・権限\n顔の位置は端末内で処理します。顔による個人識別は行いません。作品は撮影操作で保存します。": [
+        "プライバシー・権限\n顔の位置は端末内で処理します。顔による個人識別は行いません。作品は撮影操作で保存します。",
+        "Privacy & permissions\nFace positions are processed on the device and are never used to identify anyone. Captures are saved only when you ask.",
+        "隐私与权限\n人脸位置在设备内处理，不用于身份识别。仅在操作时保存作品。",
+        "隱私與權限\n人臉位置在裝置內處理，不用於身分識別。僅在操作時儲存作品。",
+        "개인정보 및 권한\n얼굴 위치는 기기에서 처리하며 개인 식별에 쓰지 않습니다. 촬영물은 조작했을 때만 저장합니다.",
+        "Privacidad y permisos\nLa posición del rostro se procesa en el dispositivo y nunca se usa para identificar a nadie. Solo se guardan capturas cuando lo pides.",
+        "Confidentialité et autorisations\nLa position du visage est traitée sur l’appareil et ne sert jamais à identifier qui que ce soit. Les captures ne sont enregistrées que sur demande.",
+        "Datenschutz & Berechtigungen\nDie Gesichtsposition wird lokal verarbeitet und nie zur Identifizierung genutzt. Aufnahmen werden nur auf Wunsch gespeichert.",
+        "Privacidade e permissões\nA posição do rosto é processada no aparelho e nunca usada para identificar pessoas. Capturas são salvas apenas quando você pede.",
+        "Privacy e permessi\nLa posizione del volto è elaborata sul dispositivo e non serve mai a identificare qualcuno. Le riprese si salvano solo su richiesta.",
+        "ความเป็นส่วนตัวและสิทธิ์\nตำแหน่งใบหน้าประมวลผลในเครื่อง ไม่ระบุตัวบุคคล บันทึกผลงานเมื่อสั่งเท่านั้น",
+        "Quyền riêng tư và quyền truy cập\nVị trí khuôn mặt được xử lý trên thiết bị, không dùng để nhận dạng ai. Chỉ lưu ảnh/video khi bạn yêu cầu."],
+    "配置しました。魔法を放つボタンで発射できます": [
+        "配置しました。魔法を放つボタンで発射できます",
+        "Placed. Tap the cast button to fire.", "放置完成。点击「施法」即可发射。",
+        "放置完成。點擊「施法」即可發射。", "배치 완료. 「마법 발사」 버튼으로 발사할 수 있습니다.",
+        "Colocado. Pulsa el botón de lanzar.", "Placé. Touchez le bouton pour lancer.",
+        "Platziert. Tippe zum Zaubern auf die Taste.", "Posicionado. Toque no botão para lançar.",
+        "Posizionato. Tocca il pulsante per lanciare.", "วางแล้ว กดปุ่มเพื่อปล่อยเวท",
+        "Đã đặt. Nhấn nút để tung phép."],
+})
 
 
 if __name__ == "__main__":

@@ -38,9 +38,10 @@ struct MagicScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var effect: Magic = .bubble
-    @AppStorage("magic.mic") private var mic = true
+    /// No.031: the front camera casts while the mouth is open. A player who would rather cast only
+    /// with the button keeps this off; it is also in the LIVE panel's tracking settings.
+    @AppStorage("magic.mouth") private var mouthCast = true
     @State private var touch = false
-    @AppStorage("magic.sensitivity") private var sensitivity = 1.0
     // No.025: the flame's size (-1 = automatic: the dragon keeps the No.024 plume, the T-Rex is
     // one step larger). Choosing 小/標準/大 stores the explicit level.
     @AppStorage("magic.flame") private var flameLevel = FlameStyle.auto
@@ -155,11 +156,9 @@ struct MagicScreen: View {
                 }
                 if displayMode == 0 {
                 ScrollView { VStack(spacing:10) {
-                    HStack { Text(capture.micStatus).font(.caption); Spacer(); Toggle(tr("息検知"),isOn:$mic).labelsHidden().onChange(of:mic){ capture.setMic($0) } }
-                    ProgressView(value:Double(max(touch ? 0.75 : 0,capture.power))).tint(.mint).accessibilityLabel(tr("息の強さ"))
-                    DisclosureGroup(tr("感度・追跡設定"),isExpanded:$advanced) {
-                    HStack { Text(tr("感度")).font(.caption); Slider(value:$sensitivity,in:0.5...2).onChange(of:sensitivity){ capture.setSensitivity(Float($0)) } }
+                    DisclosureGroup(tr("追跡設定"),isExpanded:$advanced) {
                     Toggle(capture.front ? tr("口元自動追跡") : tr("相手の顔を自動追跡"), isOn:$autoTrack).font(.caption)
+                    Toggle(tr("口を開けて発射（インカメラ）"),isOn:$mouthCast).font(.caption).onChange(of:mouthCast){ capture.setMouthCast($0) }
                     }.font(.caption)
                     HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{ on in creature = on ? MagicEditionAccess.creature(creatureChoice) : 0 })).font(.caption).onChange(of:creature){_ in capture.haptics.play(.creatureToggle)}; if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { if MagicEditionAccess.pro {Text(tr("🐉 ドラゴン")).tag(1)} else {Text(tr("🐉 ドラゴン")+" PRO").tag(1)}; Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented).onChange(of:creatureChoice){choice in
                         // No.030: the dragon is the PRO creature. Tapping it without a purchase opens
@@ -208,7 +207,7 @@ struct MagicScreen: View {
                 }
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
-        .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.resumeAfterAR() } }) { ARPlacementScreen(capture:capture,mic:$mic,sensitivity:$sensitivity) }
+        .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.resumeAfterAR() } }) { ARPlacementScreen(capture:capture) }
         .sheet(isPresented:$proSheet){ ProScreen() }
         .fileImporter(isPresented:$customPicker,allowedContentTypes:[.png,.jpeg,UTType(filenameExtension:"glb") ?? .data]) { result in
             guard !capture.media.busy else{return}
@@ -241,7 +240,7 @@ struct MagicScreen: View {
                 DispatchQueue.main.asyncAfter(deadline:.now()+1.0) { importLabFile(path) }
             }
             capture.setAnalysisRate(creature != 0 ? 6 : 10)
-            if phase == .active && !showAR && !arOpening { capture.setMic(mic);capture.setSensitivity(Float(sensitivity));capture.start() }
+            if phase == .active && !showAR && !arOpening { capture.setMouthCast(mouthCast);capture.start() }
         }
         .onDisappear { invalidateImport(); if !showAR && !arOpening {capture.stop()}; touch=false }
         .onChange(of:phase) { p in guard !showAR && !arOpening else {return}; if p == .active { capture.start() } else { capture.stop(); touch=false } }
@@ -457,7 +456,7 @@ struct MagicParticles: View {
         if power > 0.025 { lastShot = nowT }
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
         let sourceReady = !custom3D || stage.mouthPoint() != nil
-        capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:sourceReady ? power : 0,touch:touch && sourceReady,ready:sourceReady && size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
+        capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:sourceReady ? power : 0,ready:sourceReady && size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
         // No.028-C: the same moment that makes the sound makes the buzz (T-set「バイブ」).
         capture.haptics.update(power:Double(sourceReady ? power : 0),touch:touch && sourceReady,ready:sourceReady && size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
         stage.setEffect(Magic.allCases.firstIndex(of:effect) ?? 0)

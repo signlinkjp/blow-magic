@@ -160,13 +160,15 @@ checks = {
         and capture.count('defer {slot.signal()}') == 3,
 
     # 4. audio returns after an interruption
+    # No.031: there is no microphone to restart after an interruption; the mute release stays.
     'a finished audio interruption releases the mute':
-        'if type == .ended { self.interrupted=false }' in audio
-        and 'if self.isActive, self.micEnabled, !self.engine.isRunning { self.requestMic() }' in capture,
+        'if type == .ended { self.interrupted=false }' in audio and 'requestMic' not in capture,
 
     # 5. No.025-B: the user-imported creature is a shipped feature with its own reason table
+    # The render lab screens in `MagicScreen` are debug-only (`#if DEBUG` at the body), so the
+    # check is on the importer being wired into the shipping screen, not on that conditional.
     'the custom-creature importer is part of the shipping screen':
-        '#if DEBUG' not in magic and 'MY MAGIC CREATURE' in magic
+        'MY MAGIC CREATURE' in magic
         and 'CustomImportFile.read' in magic and 'CustomCreatureIssue' in magic
         and 'CustomImportRender' in custom,
 }

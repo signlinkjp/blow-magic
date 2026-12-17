@@ -8,7 +8,7 @@ KOTLINC="${KOTLINC:-kotlinc}"
 JAVA="${JAVA:-java}"
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 
-echo "== Swift core (BreathDetector + main)"
+echo "== Swift core (creature mesh, emitter + main)"
 "$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/BreathDetector.swift tests/main.swift -o "$D/swift-test"
 "$D/swift-test" | tee tests/no007-swift-results.txt | tail -1
 
@@ -70,9 +70,8 @@ python3 tests/home_settings_contract.py
 # No.014 localization catalog parity and completeness
 python3 tests/localization_contract.py
 
-# No.015 enhanced breath tests, original detector/rig retained
-"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/BreathDetector.swift ios/BlowMagic/EnhancedBreathDetector.swift tests/breath-enhanced/main.swift -o "$D/breath-enhanced-swift"
-"$D/breath-enhanced-swift"
+# No.015 enhanced breath tests. No.031 removed the microphone from the iOS app, so only the
+# Android detector is left to test (the Kotlin port still has it).
 "$KOTLINC" android/app/src/main/java/jp/signlink/blowmagic/BreathDetector.kt android/app/src/main/java/jp/signlink/blowmagic/EnhancedBreathDetector.kt tests/BreathEnhancedTest.kt -include-runtime -d "$D/breath-enhanced.jar"
 "$JAVA" -jar "$D/breath-enhanced.jar"
 

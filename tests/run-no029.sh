@@ -12,7 +12,8 @@ trap 'rm -rf "$D"' EXIT
 SWIFTC="${SWIFTC:-swiftc}"
 "$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} -O \
     ios/BlowMagic/CameraRecovery.swift ios/BlowMagic/PhotoSave.swift \
-    ios/BlowMagic/MouthAimCore.swift ios/BlowMagic/CustomStagePlacement.swift \
+    ios/BlowMagic/MouthAimCore.swift ios/BlowMagic/MouthOpenCore.swift \
+    ios/BlowMagic/CustomStagePlacement.swift \
     tests/no029/main.swift -o "$D/no029"
 "$D/no029"
 python3 tests/no029_contract.py

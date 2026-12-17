@@ -1,11 +1,3 @@
-PASS silence
-PASS pure tone rejection
-PASS single frame debounce
-PASS weak noise response
-PASS stronger noise response
-PASS release
-PASS low sensitivity rejects
-PASS high sensitivity detects
 PASS emitter off
 PASS emitter weak
 PASS emitter strong
