@@ -15,6 +15,19 @@ extension MagicScreen {
     }
 }
 
+/// No.030: the App Store screenshots are taken on the simulator, which has no camera, so the
+/// screens would carry the "camera unavailable" line a device never shows. A Debug launch with
+/// `-storeShots` leaves that line out; the shipping build never reaches this code.
+enum StoreShotFixture {
+    static let on:Bool = {
+        #if DEBUG
+        return CommandLine.arguments.contains("-storeShots")
+        #else
+        return false
+        #endif
+    }()
+}
+
 enum Magic: String, CaseIterable { case wind="🌪️ 風", bubble="🫧 泡", fire="🔥 炎", ice="🧊 氷", water="💧 水", petals="🌸 花" }
 
 struct MagicScreen: View {
@@ -109,7 +122,7 @@ struct MagicScreen: View {
                     }.disabled(capture.media.busy || arOpening).accessibilityLabel(tr("AR空間配置（試作）"))
                     Button { guard !capture.media.busy else{return}; touch=false;autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.haptics.play(.cameraSwitch);capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
                 }.padding(12).glassPanel(18) }
-                if displayMode == 0 && !capture.cameraStatus.isEmpty { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
+                if displayMode == 0 && !capture.cameraStatus.isEmpty && !StoreShotFixture.on { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
                 Spacer()
                 HStack {
                     Spacer()

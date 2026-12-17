@@ -41,10 +41,17 @@ shot() {
   sleep 1
 }
 
-shot 01-home
-WAIT=12 shot 02-live-trex-cast -stage trex -stageCast
-WAIT=14 shot 03-live-dragon-cast -stage dragon -stageCast
-WAIT=6 shot 04-pro -proSheet
+# One set per App Store localization: the app's own language switch (`magic.language`) and the
+# `-storeShots` fixture (no camera on the simulator) are launch arguments, so the same build
+# produces the Japanese and the English set. `-AppleLocale ja_JP` asks StoreKit for the Japanese
+# storefront price on the purchase screen.
+for lang in ja en; do
+  if [ "$lang" = ja ]; then LOCALE=ja_JP; else LOCALE=en_US; fi
+  WAIT=8 shot "$lang-01-home" -storeShots -AppleLocale "$LOCALE" -AppleLanguages "($lang)" -magic.language "$lang"
+  WAIT=12 shot "$lang-02-live-trex-cast" -storeShots -AppleLocale "$LOCALE" -AppleLanguages "($lang)" -magic.language "$lang" -stage trex -stageCast
+  WAIT=14 shot "$lang-03-live-dragon-cast" -storeShots -AppleLocale "$LOCALE" -AppleLanguages "($lang)" -magic.language "$lang" -stage dragon -stageCast
+  WAIT=10 shot "$lang-04-pro" -storeShots -AppleLocale "$LOCALE" -AppleLanguages "($lang)" -magic.language "$lang" -proSheet
+done
 
 python3 - "$OUT" <<'PY'
 import glob, sys

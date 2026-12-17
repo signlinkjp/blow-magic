@@ -47,7 +47,8 @@ struct MagicHome:View {
                     Text(MagicEditionAccess.pro ? tr("PRO") : tr("無料版")).font(.caption.bold()).foregroundStyle(.mint)
                 }
                 mode("LIVE MAGIC",detail:tr("通常カメラ • 自撮り・相手の顔・6種類の魔法"),icon:"camera.fill",color:.teal){route = .live}
-                if ARWorldTrackingConfiguration.isSupported {
+                // No.030: the simulator has no ARKit; a store shot still shows the AR card a phone shows.
+                if StoreShotFixture.on || ARWorldTrackingConfiguration.isSupported {
                     mode("AR MAGIC",detail:tr("床にドラゴンや恐竜を置いて魔法を放つ"),icon:"arkit",color:.indigo){route = .ar}
                 } else {
                     Label(tr("この端末はAR非対応です。通常カメラで遊べます。"),systemImage:"info.circle").font(.subheadline)
