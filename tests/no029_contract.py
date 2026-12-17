@@ -49,8 +49,8 @@ main_kt = read('android/app/src/main/java/jp/signlink/blowmagic/MainActivity.kt'
 
 # ---------------------------------------------------------------- 1. the camera cannot stay stopped
 check('one state machine decides every camera action',
-      'CameraRecovery.decide(mode:desired, running:session.isRunning, state:&recovery, now:now)' in capture
-      and 'static func decide(mode: Mode, running: Bool, state: inout State, now: TimeInterval) -> Action' in recovery)
+      'CameraRecovery.decide(mode:desired, wired:wired, running:session.isRunning, state:&recovery, now:now)' in capture
+      and 'static func decide(mode: Mode, wired: Bool = true, running: Bool, state: inout State, now: TimeInterval) -> Action' in recovery)
 check('a live screen asks for the camera even when the object still thinks it is active',
       'if isActive && desired == .live { return }' in capture
       and 'guard !isActive else { return }' not in capture)
@@ -98,6 +98,30 @@ check('a stall after the first-frame window is recovered, not waited on forever'
       and 'static let silentTimeout: TimeInterval = 1.0' in recovery
       and 'static let backoff: [TimeInterval] = [0.30, 0.60, 1.20, 2.40]' in recovery
       and 'static let maxAttempts = 4' in recovery)
+
+# No.028-C: device report #78842, 「カメラ切り替えしたらインカメラじゃなくて、画面反転しただけ」.
+# The camera being left stayed running and kept delivering frames; those frames read as health,
+# the policy answered 「何もしない」, `configure()` never ran and only the mirror flipped.
+check('a switch is settled by the input the session really holds, not by frames',
+      'let wired = inputPosition == wantedPosition' in capture
+      and 'private var inputPosition: AVCaptureDevice.Position?' in capture
+      and 'if wired && !state.switchPending && healthy(state: state, running: running, now: now) {' in recovery)
+check('a pending switch cannot be cleared by a frame from the camera being left',
+      'var switchPending = false' in recovery
+      and 'static func noteSwitch(state: inout State, now: TimeInterval) {' in recovery
+      and 'state.switchPending = true' in recovery
+      and 'state.switchPending = false' in recovery)
+check('the switch is handed over with the camera it switches to, in one step',
+      'let position: AVCaptureDevice.Position = front ? .front : .back' in capture
+      and capture.index('CameraRecovery.noteSwitch(state:&self.recovery', capture.index('func switchCamera()'))
+          < capture.index('self.configuredPosition = position', capture.index('func switchCamera()')))
+check('a camera request does not restart a session that already has that camera',
+      'if configured && wired && !session.isRunning {' in capture
+      and capture.count('CameraRecovery.noteSwitch') == 1)
+check('the preview mirror follows the camera the preview really shows',
+      '@Published private(set) var previewFront = false' in capture
+      and 'CameraPreview(session:capture.previewSession,front:capture.previewFront)' in screen
+      and 'if self.previewFront != showing { self.previewFront = showing }' in capture)
 
 # ---------------------------------------------------------------- 2. saving works and explains itself
 check('both photo-library usage descriptions ship',
@@ -188,7 +212,7 @@ check('a scene without a mesh is released rather than left on screen',
 
 # ---------------------------------------------------------------- the four checks are exercised
 desktop = read('tests/no029/main.swift')
-for name in ['camera recovery', 'photo library', 'mouth aim', 'imported character placement']:
+for name in ['camera recovery', 'the camera switch', 'photo library', 'mouth aim', 'imported character placement']:
     check('the desktop test covers %s' % name, name in desktop)
 check('the desktop test runs with the shipping sources',
       'ios/BlowMagic/CameraRecovery.swift' in read('tests/run-no029.sh')

@@ -116,6 +116,73 @@ for _ in 0..<40 {
 }
 check("a camera that never starts keeps trying and rebuilds periodically", rebuilds >= 2, "\(rebuilds)")
 
+// ------------------------------------------------------------------ 1b. the camera switch
+// Device report #78842: 「カメラ切り替えしたらインカメラじゃなくて、画面反転しただけになってますよ」.
+// The camera being left was still running and still delivering frames, those frames read as
+// health, the policy answered 「何もしない」 and `configure()` (the input swap) was never called —
+// only the preview mirror flipped. `wired` is what settles a switch now.
+var flip = C.State()
+let tapAt = 4000.0
+flip.running = true
+C.noteFrame(state: &flip, now: tapAt - 1)
+check("a wired, delivering camera needs no work",
+      C.decide(mode: .live, wired: true, running: true, state: &flip, now: tapAt - 0.99) == .none)
+C.noteSwitch(state: &flip, now: tapAt)
+check("the switch request is remembered", flip.switchPending)
+let atTap = C.decide(mode: .live, wired: false, running: true, state: &flip, now: tapAt + 0.01)
+check("a switch on a running session rebuilds the input instead of doing nothing",
+      atTap == .restart, atTap.rawValue)
+check("the switch that was acted on is no longer pending", !flip.switchPending)
+// Frames from the camera being left keep arriving while the input is swapped.
+var swallowed = false
+var clock2 = tapAt + 0.02
+var oldCameraKeepsSending = true
+var rebuildsWhileUnwired = 0
+for _ in 0..<4 {
+    clock2 += 1.05
+    if oldCameraKeepsSending { C.noteFrame(state: &flip, now: clock2 - 0.01) }
+    let act = C.decide(mode: .live, wired: false, running: true, state: &flip, now: clock2)
+    if act == .none { swallowed = true }
+    if act == .rebuild { rebuildsWhileUnwired += 1 }
+}
+check("frames from the old camera never make an unwired session look switched", !swallowed)
+check("a switch that cannot complete is retried, not rebuilt into a loop", rebuildsWhileUnwired <= 1,
+      "\(rebuildsWhileUnwired)")
+// The new camera is in the session and delivering.
+C.noteFrame(state: &flip, now: clock2 + 0.5)
+check("once the new camera is wired and delivering, the pipeline is left alone",
+      C.decide(mode: .live, wired: true, running: true, state: &flip, now: clock2 + 0.51) == .none)
+
+// A switch before the session runs asks for the new camera to be built.
+var coldFlip = C.State()
+C.noteSwitch(state: &coldFlip, now: 5000)
+check("a switch on a stopped session builds the new camera",
+      C.decide(mode: .live, wired: false, running: false, state: &coldFlip, now: 5000.01) == .start)
+check("a pending switch is not lost by the start action", !coldFlip.switchPending)
+
+// Two taps in a row: the second one is not dropped by the first one's backoff.
+var doubleTap = C.State()
+doubleTap.running = true
+C.noteFrame(state: &doubleTap, now: 6000)
+C.noteSwitch(state: &doubleTap, now: 6000.10)
+_ = C.decide(mode: .live, wired: false, running: true, state: &doubleTap, now: 6000.11)
+C.noteSwitch(state: &doubleTap, now: 6000.20)
+let secondTap = C.decide(mode: .live, wired: false, running: true, state: &doubleTap, now: 6000.21)
+check("a second tap during the switch is answered at once", secondTap == .restart, secondTap.rawValue)
+
+// An unwired session is worked on even when nothing asked for a switch (a failed input swap).
+var unwired = C.State()
+unwired.running = true
+unwired.lastLifeAt = 7000
+unwired.requestedAt = 7000
+check("a session holding the wrong camera is not healthy",
+      C.decide(mode: .live, wired: false, running: true, state: &unwired, now: 7000.02) == .restart)
+// Leaving the live screen drops a request that never landed.
+var abandoned = C.State()
+C.noteSwitch(state: &abandoned, now: 8000)
+_ = C.decide(mode: .audioOnly, wired: false, running: true, state: &abandoned, now: 8000.01)
+check("closing the screen abandons a switch that never landed", !abandoned.switchPending)
+
 // ------------------------------------------------------------------ 2. photo library
 let P = PhotoSave.self
 check("a first save asks for the add-only prompt",

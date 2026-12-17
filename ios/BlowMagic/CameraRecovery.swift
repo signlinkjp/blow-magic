@@ -36,6 +36,10 @@ enum CameraRecovery {
         /// Consecutive failed recoveries inside one stall, reset by a fresh frame.
         var attempts = 0
         var waitUntil: TimeInterval = 0
+        /// The user asked for the other camera. A frame from the camera being left is not
+        /// evidence that the switch happened, so this is never cleared by a frame: it clears when
+        /// an action that rebuilds the input is issued, or when the camera is not wanted.
+        var switchPending = false
     }
 
     // AVCaptureSession.InterruptionReason raw values. The enum is @available(iOS 9+), but this
@@ -81,17 +85,26 @@ enum CameraRecovery {
         return now - reference <= timeout(state: state)
     }
 
-    /// Decide the next action and move the state on. `mode` is what the owner wants and `running`
-    /// is what AVFoundation says; the pair is enough to tell a wanted session from a stopped one.
-    static func decide(mode: Mode, running: Bool, state: inout State, now: TimeInterval) -> Action {
+    /// Decide the next action and move the state on. `mode` is what the owner wants, `running` is
+    /// what AVFoundation says, and `wired` is whether the session really holds the camera that was
+    /// asked for.
+    ///
+    /// No.028-C: `wired` is what settles a camera switch. The camera being left keeps running and
+    /// keeps delivering frames after the user taps the switch button, and those frames read as
+    /// health: the answer was 「何もしない」, `configure()` was never called, the session kept its
+    /// old input, and the only thing that changed was the preview mirror — the device report
+    /// #78842 「カメラ切り替えしたらインカメラじゃなくて、画面反転しただけ」.
+    static func decide(mode: Mode, wired: Bool = true, running: Bool, state: inout State, now: TimeInterval) -> Action {
         state.running = running
         if mode != .live {
             state.attempts = 0
             state.waitUntil = 0
             state.interruptedAt = nil
+            state.switchPending = false
             return running ? .stop : .none
         }
-        if healthy(state: state, running: running, now: now) {
+        // A switch or an unwired session is an unfinished job, whatever the frames say.
+        if wired && !state.switchPending && healthy(state: state, running: running, now: now) {
             state.attempts = 0
             state.interruptedAt = nil
             return .none
@@ -113,10 +126,13 @@ enum CameraRecovery {
             state.attempts = 0
             state.requestedAt = now
             state.waitUntil = now + backoff[backoff.count - 1]
+            state.switchPending = false
             return .rebuild
         }
         state.requestedAt = now
         state.waitUntil = now + backoff[min(state.attempts - 1, backoff.count - 1)]
+        // These two are the actions that rebuild the input, so the switch is now on its way.
+        state.switchPending = false
         return running ? .restart : .start
     }
 
@@ -140,7 +156,8 @@ enum CameraRecovery {
         state.requestedAt = now
     }
 
-    /// The user tapped the camera switch: the old session is stopped, so nothing is trusted.
+    /// The user tapped the camera switch: the old session is stopped, so nothing is trusted, and
+    /// no frame that arrives from the camera being left can end the switch before it is made.
     static func noteSwitch(state: inout State, now: TimeInterval) {
         state.running = false
         state.lastLifeAt = 0
@@ -148,5 +165,6 @@ enum CameraRecovery {
         state.attempts = 0
         state.waitUntil = 0
         state.interruptedAt = nil
+        state.switchPending = true
     }
 }

@@ -94,7 +94,8 @@ struct MagicScreen: View {
     }
     var body: some View {
         ZStack {
-            CameraPreview(session:capture.previewSession,front:capture.front).ignoresSafeArea()
+            // No.028-C: the mirror follows the camera the preview really shows, not the tap.
+            CameraPreview(session:capture.previewSession,front:capture.previewFront).ignoresSafeArea()
             CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
                 MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil,flameSize:flameLevel).id("\(capture.front)-\(customRevision)")

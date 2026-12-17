@@ -125,7 +125,7 @@ check('the capture drawable is rendered at the output scale, not the screen scal
 # No.029 replaced the "running but silent" branch with one watchdog and one policy: a stopped
 # session is started, a silent one restarted, and a session that keeps failing is rebuilt.
 check('a session that stopped or went silent while wanted is recovered',
-      'CameraRecovery.decide(mode:desired, running:session.isRunning, state:&recovery, now:now)' in capture
+      'CameraRecovery.decide(mode:desired, wired:wired, running:session.isRunning, state:&recovery, now:now)' in capture
       and 'private func heartbeat()' in capture
       and 'private func rebuildSession()' in capture)
 check('three silent restarts rebuild the session from the device up',

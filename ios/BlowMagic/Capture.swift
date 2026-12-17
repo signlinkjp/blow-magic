@@ -89,6 +89,11 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     private var generation = 0 // main queue only
     private var pendingStart: DispatchWorkItem? // main queue only
     @Published private(set) var front = false
+    /// No.028-C: the camera the preview is really showing. `front` flips at the tap because the
+    /// screen's labels and the cast origin follow it at once, but the preview's mirror only follows
+    /// once the session holds that camera: flipping the mirror first is what showed the leaving
+    /// camera reversed — 「画面反転しただけ」.
+    @Published private(set) var previewFront = false
     @Published private(set) var mouth: MouthSample?
     private var faces: [(id: UUID, center: CGPoint, size: CGSize)] = [] // main queue only
     private var selectedFacePoint: CGPoint?
@@ -271,10 +276,16 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         guard !media.busy else {return}
         power=0;sfx.cancelCast();clearFrame(); front.toggle(); mouth = nil; faces=[]
         stateLock.lock(); selectedFacePoint=nil; cameraToken += 1; statusReady=false; stateLock.unlock()
+        // No.028-C: the requested camera goes to the capture queue in the same step as the switch,
+        // so the policy is never told 「切り替えた」 while the session still holds the old input. The
+        // old camera keeps delivering frames for a moment; only `configure()` can end the switch.
+        let position: AVCaptureDevice.Position = front ? .front : .back
         sessionQueue.async { [weak self] in
             guard let self=self else{return}
             CameraRecovery.noteSwitch(state:&self.recovery, now:ProcessInfo.processInfo.systemUptime)
+            self.configuredPosition = position
             self.configured = false
+            self.reconcile()
         }
         cameraStatus=tr("カメラ切替中")
         if isActive { requestCamera() }
@@ -307,6 +318,8 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         AVCaptureDevice.requestAccess(for:.video) { granted in
             DispatchQueue.main.async {
                 guard self.isActive else { return }
+                // A newer tap already asked for something else: it owns the next request.
+                guard (self.front ? AVCaptureDevice.Position.front : .back) == position else { return }
                 guard granted else {
                     self.stateLock.lock(); self.cameraDenied = true; self.statusReady = false; self.stateLock.unlock()
                     self.cameraStatus = tr("カメラ許可が必要（設定で変更）")
@@ -314,12 +327,13 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
                 }
                 self.stateLock.lock(); self.cameraDenied = false; self.desiredMode = .live; self.statusReady = false; self.stateLock.unlock()
                 if self.cameraStatus.isEmpty { self.cameraStatus = tr("カメラを準備中") }
+                // No.028-C: only the camera that was asked for is handed on. Whether the session
+                // has to be rebuilt is decided against the input it really holds, so a request for
+                // the camera it already has does not restart a working preview.
                 let apply = { [weak self] in
                     guard let self=self else{return}
                     self.sessionQueue.async {
                         self.configuredPosition = position
-                        CameraRecovery.noteSwitch(state:&self.recovery, now:ProcessInfo.processInfo.systemUptime)
-                        self.configured = false
                         self.reconcile()
                     }
                 }
@@ -351,7 +365,10 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
             CameraRecovery.noteFrame(state:&recovery, now:frameAt)
             rebuildsWithoutFrame = 0
         }
-        let action = CameraRecovery.decide(mode:desired, running:session.isRunning, state:&recovery, now:now)
+        // No.028-C: whether the session really holds the camera that was asked for. A switch is
+        // settled by this, not by frames — the camera being left keeps delivering them.
+        let wired = inputPosition == wantedPosition
+        let action = CameraRecovery.decide(mode:desired, wired:wired, running:session.isRunning, state:&recovery, now:now)
         switch action {
         case .none, .wait:
             break
@@ -360,7 +377,7 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
             stateLock.lock(); analysisEnabled = false; analysisIsFront = false; stateLock.unlock()
             recovery.running = false
         case .start:
-            if configured && configuredPosition == wantedPosition && !session.isRunning {
+            if configured && wired && !session.isRunning {
                 // Reusing a configured session: a stop cleared the analysis flags, so they come
                 // back with the session (otherwise the preview runs but no frame is ever
                 // analysed and the “準備中” note would never clear).
@@ -385,6 +402,12 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
     }
     /// Session queue only: the position the main queue last asked for.
     private var wantedPosition: AVCaptureDevice.Position { configuredPosition }
+
+    /// Session queue only: the camera the session really holds, or nil while it has no input. The
+    /// pair with `configuredPosition` is what tells a finished switch from a requested one.
+    private var inputPosition: AVCaptureDevice.Position? {
+        session.inputs.compactMap { ($0 as? AVCaptureDeviceInput)?.device.position }.first
+    }
 
     /// session queue only. Builds (or rebuilds) the input and output of the current session.
     private func configure() {
@@ -428,6 +451,15 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         if ok && !session.isRunning { session.startRunning() }
         recovery.running = session.isRunning
         recovery.requestedAt = ProcessInfo.processInfo.systemUptime
+        if ok && wired {
+            // No.028-C: the preview mirrors the camera it is showing, and only that one. Until this
+            // point the preview was still the other camera, so its mirror must not have moved yet.
+            DispatchQueue.main.async { [weak self] in
+                guard let self=self else{return}
+                let showing = position == .front
+                if self.previewFront != showing { self.previewFront = showing }
+            }
+        }
         publishStatus(ok && wired ? tr("カメラを準備中") : tr("カメラ利用不可"))
     }
 
@@ -622,18 +654,25 @@ final class CameraLayerView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var front = false
     var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
-    override func layoutSubviews() { super.layoutSubviews(); if let c=preview.connection { if c.isVideoOrientationSupported { c.videoOrientation = .portrait }; if c.isVideoMirroringSupported { c.automaticallyAdjustsVideoMirroring = false; c.isVideoMirrored = front } } }
+    override func layoutSubviews() { super.layoutSubviews(); apply() }
+    /// No.028-C: the connection exists only once a session is attached and is replaced with the
+    /// session, so the mirror is applied wherever the view or its session changes.
+    func apply() {
+        guard let c=preview.connection else { return }
+        if c.isVideoOrientationSupported { c.videoOrientation = .portrait }
+        if c.isVideoMirroringSupported { c.automaticallyAdjustsVideoMirroring = false; c.isVideoMirrored = front }
+    }
 }
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
     let front: Bool
     func makeUIView(context: Context) -> CameraLayerView {
-        let view=CameraLayerView(); view.backgroundColor = .black; view.front=front; view.preview.session=session; view.preview.videoGravity = .resizeAspectFill; return view
+        let view=CameraLayerView(); view.backgroundColor = .black; view.front=front; view.preview.session=session; view.preview.videoGravity = .resizeAspectFill; view.apply(); return view
     }
     func updateUIView(_ view: CameraLayerView, context: Context) {
         // No.029: the session object is replaced when it has to be rebuilt.
         if view.preview.session !== session { view.preview.session = session }
-        view.front=front; view.setNeedsLayout()
+        view.front=front; view.apply(); view.setNeedsLayout()
     }
 }
 

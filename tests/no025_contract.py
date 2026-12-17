@@ -126,7 +126,7 @@ checks = {
         'private func heartbeat()' in capture and 'private func reconcile() {' in capture
         and 'timer.setEventHandler{[weak self] in self?.heartbeat()}' in capture
         and 'static let silentTimeout: TimeInterval = 1.0' in (root/'ios/BlowMagic/CameraRecovery.swift').read_text()
-        and 'static func decide(mode: Mode, running: Bool, state: inout State, now: TimeInterval) -> Action' in (root/'ios/BlowMagic/CameraRecovery.swift').read_text(),
+        and 'static func decide(mode: Mode, wired: Bool = true, running: Bool, state: inout State, now: TimeInterval) -> Action' in (root/'ios/BlowMagic/CameraRecovery.swift').read_text(),
     'interruption, runtime error and foreground return all recover':
         'AVCaptureSessionWasInterrupted' in capture and 'AVCaptureSessionInterruptionEnded' in capture
         and 'AVCaptureSessionRuntimeError' in capture and 'UIApplication.willEnterForegroundNotification' in capture
