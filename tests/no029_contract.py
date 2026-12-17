@@ -150,7 +150,7 @@ check('the mouth sample carries the direction in the same space as its point',
       'var direction: CGPoint? = nil' in capture and 'let direction: CGPoint? = nil' not in capture
       and 'aimConfidence' in capture)
 check('the back camera keeps its flight-to-target behaviour',
-      'if let flight {' in screen and 'MagicMath.flightVelocity(from:Double(start.x),to:Double(aim.x+jitter),seconds:flight)' in screen)
+      'if let flight = flight {' in screen and 'MagicMath.flightVelocity(from:Double(start.x),to:Double(aim.x+jitter),seconds:flight)' in screen)
 
 # ---------------------------------------------------------------- 4. the imported character lands properly
 check('the imported mesh is taken out of the preview scene it arrived in',

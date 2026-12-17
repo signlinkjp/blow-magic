@@ -353,6 +353,15 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
             recovery.running = false
         case .start:
             if configured && configuredPosition == wantedPosition && !session.isRunning {
+                // Reusing a configured session: a stop cleared the analysis flags, so they come
+                // back with the session (otherwise the preview runs but no frame is ever
+                // analysed and the “準備中” note would never clear).
+                stateLock.lock()
+                analysisEnabled = true
+                analysisIsFront = configuredPosition == .front
+                lastFrameAt = 0
+                statusReady = false
+                stateLock.unlock()
                 session.startRunning()
                 recovery.requestedAt = ProcessInfo.processInfo.systemUptime
             } else {
