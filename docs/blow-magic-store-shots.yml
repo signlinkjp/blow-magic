@@ -1,0 +1,48 @@
+name: BLOW MAGIC store screenshots
+
+# App Store のスクリーンショットと、アプリ内課金（PRO）の審査用スクリーンショットを
+# シミュレータの実画面から撮る。手動実行のみ。署名・アップロード・審査提出はしない。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    if: github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare the exact free-kit sound assets
+        run: |
+          python -m pip install numpy==2.3.5 pillow==11.0.0
+          python tools/prepare_kit_audio.py
+
+      - name: Convert the rigged GLBs for SceneKit
+        run: |
+          python tools/lab/convert_model.py assets/creaturelab/models/trex.glb ios/BlowMagic/models/trex.bmc
+          python tools/lab/convert_model.py assets/creaturelab/models/fire-dragon.glb ios/BlowMagic/models/fire-dragon.bmc
+
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project ios/BlowMagic.xcodeproj -scheme BlowMagic -sdk iphonesimulator \
+            -configuration Debug -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build \
+            | tail -40
+
+      - name: Capture the shipping screens
+        run: bash tools/lab/store_shots.sh "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/BlowMagic.app" "$RUNNER_TEMP/store"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BLOW-MAGIC-store-screenshots
+          path: ${{ runner.temp }}/store/
+          retention-days: 14
+          if-no-files-found: warn
