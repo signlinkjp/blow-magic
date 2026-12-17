@@ -57,6 +57,9 @@ for lang in ja en; do
   WAIT=12 shot "$lang-03-live-dragon-a" "${base[@]}" -stage dragon -stageCast
   WAIT=16 shot "$lang-03-live-dragon-b" "${base[@]}" -stage dragon -stageCast
   WAIT=10 shot "$lang-04-pro" "${base[@]}" -proSheet
+  # No.031: the settings screen and the whole LIVE panel (where the microphone switch was).
+  WAIT=8  shot "$lang-05-settings" "${base[@]}" -settingsSheet
+  WAIT=10 shot "$lang-06-live-panel" "${base[@]}" -stage trex -stageCast -storeShotsFull
 done
 
 python3 - "$OUT" <<'PY'

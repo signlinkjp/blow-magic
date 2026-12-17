@@ -16,7 +16,8 @@ struct MagicHome:View {
     @AppStorage("magic.language") private var language="ja"
     @AppStorage("magic.previewPro") private var previewPro=true
     @State private var route:HomeRoute?
-    @State private var settings=false
+    /// No.031: the store set shows the settings screen too (it used to hold the microphone switch).
+    @State private var settings=StoreShotFixture.settingsSheet
     /// No.030: the App Store screenshots and the IAP review shot are taken on the simulator, which
     /// cannot tap through the app, so `-proSheet` opens the purchase screen on launch.
     @State private var proLaunch=CommandLine.arguments.contains("-proSheet")

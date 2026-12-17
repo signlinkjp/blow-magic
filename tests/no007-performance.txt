@@ -1,5 +1,5 @@
-kind=1 CPU pose+projection+sort+muzzle average_ms=1.1843837666666666 JVM_used_bytes=26827640
-kind=1 CPU AR pose+transform+normals average_ms=0.5757821666666667 vertices=486456 (desktop JVM, no GL upload)
-kind=2 CPU pose+projection+sort+muzzle average_ms=1.0908797833333332 JVM_used_bytes=58891776
-kind=2 CPU AR pose+transform+normals average_ms=0.30455505 vertices=657816 (desktop JVM, no GL upload)
+kind=1 CPU pose+projection+sort+muzzle average_ms=1.1987946083333334 JVM_used_bytes=26360976
+kind=1 CPU AR pose+transform+normals average_ms=0.5342769583333333 vertices=486456 (desktop JVM, no GL upload)
+kind=2 CPU pose+projection+sort+muzzle average_ms=0.9519895166666666 JVM_used_bytes=18124544
+kind=2 CPU AR pose+transform+normals average_ms=0.4451987416666666 vertices=657816 (desktop JVM, no GL upload)
 Desktop JVM only; excludes native Canvas, camera, encoding and device heat

@@ -26,6 +26,22 @@ enum StoreShotFixture {
         return false
         #endif
     }()
+    /// No.031: the store set also shows the whole control panel and the settings screen, which is
+    /// where the microphone rows used to be. Both are Debug launches of the shipping screens.
+    static let fullPanel: Bool = {
+        #if DEBUG
+        return CommandLine.arguments.contains("-storeShotsFull")
+        #else
+        return false
+        #endif
+    }()
+    static let settingsSheet: Bool = {
+        #if DEBUG
+        return CommandLine.arguments.contains("-settingsSheet")
+        #else
+        return false
+        #endif
+    }()
 }
 
 enum Magic: String, CaseIterable { case wind="🌪️ 風", bubble="🫧 泡", fire="🔥 炎", ice="🧊 氷", water="💧 水", petals="🌸 花" }
@@ -231,6 +247,7 @@ struct MagicScreen: View {
             // No.025: the render lab keeps the compact cast panel, so the capture shows the flame
             // size control next to the cast button (it used to hide every control).
             if let labEffect {effect=labEffect;displayMode=1}
+            if StoreShotFixture.fullPanel { displayMode = 0 }
             runImportSmokeTest()
             capture.runMediaSmokeIfRequested()
             // No.029: the lab import waits one turn. The `-stage` launch also sets `creature`,
