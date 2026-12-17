@@ -159,8 +159,20 @@ CI（simulator の media smoke）は `simctl privacy grant photos-add` 済みの
 | `tests/no028_contract.py`（既存契約、No.029 の設計変更に合わせて2項目を更新） | 64/64 PASS |
 | `tests/run-no007.sh`（既存の全ローカル回帰＋No.029） | 全 PASS（Swift/Kotlin/parity/AR/契約/12言語） |
 | `tests/localization_contract.py` | 184文言 × 12言語 PASS |
-| CI `no027-a2-verification.yml`（regression / android-render / ios-render） | 実行中（Run 50052517990）。結果は報告に記載 |
+| CI `no027-a2-verification.yml` Run **50053244257** | regression: 旧契約3項目の文言で fail（修正済み）／ android-render **success**（APK・単体テスト・実描画）／ ios-render **success**（simulator ビルド・5枚のスクショ・media smoke PASS・unsigned IPA ビルド） |
+| CI 最終 Run（`0457e6a`） | regression / ios-render / android-render（結果は報告） |
 | 実機（iPhone） | **未実施**。カメラ復帰・許可ダイアログ・インカメの向き・持ち込み3Dの見え方は実機でのみ判定できる |
+
+## 追加で直したもの（検証中に見つかった実バグ）
+
+- **起動できないカメラでの再構築ループ**: simulator のように「デバイスはあるが起動しない」環境では
+  `AVCaptureSessionRuntimeError` が即座に返る。当初はそこで `rebuildSession()` を即実行していたため、
+  新しいセッションを作り続けるループになっていた（CI の simulator で発覚）。runtime error は
+  **6秒待ってから** watchdog に任せ、3秒以内の再構築は拒否するよう制限。
+- **CI の持ち込み3D撮影が効いていなかった**: `-customGLB` の取り込みを `onAppear` 内で即実行して
+  いたため、`-stage` の `creature` 変更による `onChange(of: creature)` のクリアと競合し、結果が
+  捨てられていた（04-stage-custom.png が T-REX のまま＝従来から同じ）。1テンポ遅らせ、
+  取り込みの成否を `CUSTOM_LAB` ログに出すようにした。
 
 ## 実機で確認してほしいこと（ビルド後）
 
