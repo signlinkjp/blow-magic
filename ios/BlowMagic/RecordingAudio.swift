@@ -13,10 +13,15 @@ struct RecordingAudioChunk {
 /// microphone input, aligns them on the recording clock, mixes them with `AudioMix` and emits
 /// PCM chunks for the MP4's AAC audio track.
 ///
-/// The microphone input node is only tapped here: it is never connected to the main mixer or the
+/// The microphone input node is only tapped: it is never connected to the main mixer or the
 /// output node, so the recorded voice cannot loop back to the speaker. The effect signal comes
 /// from a tap on the main mixer, i.e. exactly what the player nodes send to the speaker after
 /// their per-node volumes (volume slider × effect strength).
+///
+/// No.033: this class never touches AVAudioEngine. MagicAudio installs the taps while the engine
+/// is stopped and forwards copied buffers into `pushSfx` / `pushMic`; everything here is plain
+/// sample math on its own serial queue, so an audio-format problem can never raise an
+/// AVAudioEngine exception.
 final class RecordingAudio {
     static let sampleRate: Double = 44100
     /// 16-bit mono PCM: the layout of the CMSampleBuffers MagicMedia feeds to the writer input.
@@ -26,7 +31,6 @@ final class RecordingAudio {
     private struct PCMBlock { var start: Int64; var samples: [Float] }
     private enum Source { case sfx, mic }
 
-    private let engine: AVAudioEngine
     private let started: TimeInterval
     private let emit: (RecordingAudioChunk) -> Void
     private let queue = DispatchQueue(label: "magic.record.mix", qos: .userInitiated)
@@ -44,36 +48,22 @@ final class RecordingAudio {
     private var micEnabled = false
     private var stopped = false
     private var emittedAny = false
-    private var sfxTapInstalled = false
 
-    init(engine: AVAudioEngine, started: TimeInterval, emit: @escaping (RecordingAudioChunk) -> Void) {
-        self.engine = engine
+    init(started: TimeInterval, emit: @escaping (RecordingAudioChunk) -> Void) {
         self.started = started
         self.emit = emit
     }
 
-    // MARK: Taps
+    // MARK: Tap input (called on the tap threads; the copy is the only work done there)
 
-    /// Installs the tap on the engine's main mixer (all effect player nodes sum here). The tap
-    /// sees the effects only; the microphone is not connected to the mixer. Returns false when
-    /// the mixer has no usable format yet so the caller can retry once the engine is running.
-    @discardableResult
-    func installSfxTap() -> Bool {
-        guard !sfxTapInstalled else { return true }
-        let mixer = engine.mainMixerNode
-        let format = mixer.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { return false }
-        mixer.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, time in
-            guard let self, let copy = RecordingAudio.copy(buffer) else { return }
-            self.queue.async { self.ingest(copy, time: time, source: .sfx) }
-        }
-        sfxTapInstalled = true
-        return true
+    /// Main-mixer tap buffer: copied synchronously and mixed on the queue.
+    func pushSfx(_ buffer: AVAudioPCMBuffer, time: AVAudioTime) {
+        guard let copy = RecordingAudio.copy(buffer) else { return }
+        queue.async { self.ingest(copy, time: time, source: .sfx) }
     }
 
-    /// Tap thread (the shared microphone tap in MagicAudio forwards every buffer here).
+    /// Microphone tap buffer (the input tap in MagicAudio forwards every buffer here).
     func pushMic(_ buffer: AVAudioPCMBuffer, time: AVAudioTime) {
-        guard !stopped else { return }
         guard let copy = RecordingAudio.copy(buffer) else { return }
         queue.async { self.ingest(copy, time: time, source: .mic) }
     }
@@ -87,14 +77,13 @@ final class RecordingAudio {
 
     // MARK: Stop / abort
 
-    /// Finishes the stream: emits the remaining frames, removes the mixer tap and calls
-    /// `completion` on the mix queue after the last `emit`.
+    /// Finishes the stream: emits the remaining frames and calls `completion` on the mix queue
+    /// after the last `emit`.
     func stop(completion: @escaping () -> Void) {
         queue.async {
             guard !self.stopped else { completion(); return }
             self.stopped = true
             self.flush()
-            self.removeSfxTap()
             completion()
         }
     }
@@ -105,14 +94,7 @@ final class RecordingAudio {
             self.stopped = true
             self.sfxBlocks.removeAll()
             self.micBlocks.removeAll()
-            self.removeSfxTap()
         }
-    }
-
-    private func removeSfxTap() {
-        guard sfxTapInstalled else { return }
-        sfxTapInstalled = false
-        engine.mainMixerNode.removeTap(onBus: 0)
     }
 
     // MARK: Mix queue
@@ -120,10 +102,12 @@ final class RecordingAudio {
     private func ingest(_ buffer: AVAudioPCMBuffer, time: AVAudioTime, source: Source) {
         guard !stopped else { return }
         if source == .mic && !micEnabled { return }
+        let rate = buffer.format.sampleRate
+        guard rate.isFinite, rate > 0 else { return }
         guard let samples = convert(buffer, source: source), !samples.isEmpty else { return }
         let host = time.isHostTimeValid
             ? AVAudioTime.seconds(forHostTime: time.hostTime)
-            : ProcessInfo.processInfo.systemUptime - Double(buffer.frameLength) / buffer.format.sampleRate
+            : ProcessInfo.processInfo.systemUptime - Double(buffer.frameLength) / rate
         var frame = Int64(((host - started) * RecordingAudio.sampleRate).rounded())
         var data = samples
         if frame < 0 {
@@ -231,6 +215,7 @@ final class RecordingAudio {
     }
 
     private func emitChunk(frames: Int) {
+        guard frames > 0 else { return }
         let start = nextFrame
         let sfx = take(&sfxBlocks, from: start, count: frames)
         let mic = micEnabled ? take(&micBlocks, from: start, count: frames) : [Float](repeating: 0, count: frames)
@@ -287,7 +272,7 @@ final class RecordingAudio {
     /// 44.1 kHz; the writer's output settings encode it as AAC).
     static func makeSampleBuffer(samples: [Int16], presentationTime: CMTime) -> CMSampleBuffer? {
         let frames = samples.count
-        guard frames > 0 else { return nil }
+        guard frames > 0, presentationTime.isValid, presentationTime.seconds.isFinite, presentationTime.seconds >= 0 else { return nil }
         let byteCount = frames * MemoryLayout<Int16>.size
         var block: CMBlockBuffer?
         let created = CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: byteCount, blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0, dataLength: byteCount, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)

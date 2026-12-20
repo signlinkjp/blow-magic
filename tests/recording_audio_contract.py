@@ -1,5 +1,6 @@
-"""No.032 source contract: recorded video audio (app sound effects + microphone), ported from
-the No.027 branch onto the AR MAGIC!! mouth-open base.
+"""No.032/No.033 source contract: recorded video audio (app sound effects + microphone), ported
+from the No.027 branch onto the AR MAGIC!! mouth-open base and hardened after the Build 16
+recording crash.
 
 What this pins (iOS; the Android recorder is unchanged and still writes video only):
 
@@ -8,25 +9,37 @@ What this pins (iOS; the Android recorder is unchanged and still writes video on
    the writer is finished. A failure to start the audio engine falls back to the old video-only
    recording instead of failing the recording.
 2. **Effects + microphone mixed in software.** During a recording MagicAudio plays the same
-   cues through `AVAudioPlayerNode`s connected to the engine's main mixer; RecordingAudio taps
-   that mixer (the actual speaker signal) and the microphone tap, aligns both on the recording
-   clock, and mixes them with `AudioMix.int16` (soft limiter + clamp). The microphone input
-   node is never connected to the mixer or the output, so the recorded voice cannot loop back
-   to the speaker.
-3. **One audio session, one engine.** The microphone tap lives in MagicAudio's engine and is
-   installed only while a recording is active. Recording switches the session to
-   `.playAndRecord` / `.videoRecording` with `.defaultToSpeaker` and `.allowBluetoothHFP` and
-   restores `.playback` for the effect player afterwards (or releases the session if the screen
-   is gone). No.031 removed breath detection; the app never opens the microphone outside a
+   cues through `AVAudioPlayerNode`s connected to the engine's main mixer; a tap on that mixer
+   (the actual speaker signal) and a tap on the microphone input are forwarded to RecordingAudio,
+   which aligns both on the recording clock and mixes them with `AudioMix.int16` (soft limiter +
+   clamp). The microphone input node is never connected to the mixer or the output, so the
+   recorded voice cannot loop back to the speaker.
+3. **No AVAudioEngine graph change while the engine runs (No.033).** Build 16 called
+   `engine.start()` first and then attached/connected player nodes, installed taps and reached
+   `inputNode` on a running engine — AVAudioEngine answers those with ObjC NSExceptions that
+   Swift's try/catch cannot catch (the device crash on tapping 動画). Now a fresh engine is
+   created per recording: the session is configured, every effect node is attached and connected
+   and every tap is installed while the engine is still stopped, its format is checked for a
+   non-zero sample rate and channel count first, and `start()` is called once at the end. After
+   start the graph is read-only: `play()` only schedules buffers on already connected nodes and
+   only while `engine.isRunning`; nothing in the class attaches, connects, installs or removes a
+   tap/tap while running. RecordingAudio no longer touches AVAudioEngine at all.
+4. **One audio session, one engine.** Recording switches the session to `.playAndRecord` /
+   `.videoRecording` with `.defaultToSpeaker` and `.allowBluetoothHFP` and restores `.playback`
+   for the effect player afterwards (or releases the session if the screen is gone). The capture
+   session leaves the app's audio session alone (`automaticallyConfiguresApplicationAudioSession
+   = false`). No.031 removed breath detection; the app never opens the microphone outside a
    recording.
-4. **Permission and fallback.** Recording start checks the microphone permission and asks for
-   it when undetermined (`AVAudioApplication` on iOS 17+, `AVAudioSession` before). A denied
-   microphone still records the effects only; a missing engine still records video only.
-5. **Copy that matches the behaviour.** Info.plist describes in-video voice/sound recording only
+5. **Permission and fallback.** Recording start checks the microphone permission and asks for
+   it when undetermined (`AVAudioApplication` on iOS 17+, `AVAudioSession` before). While the
+   prompt is up nothing is started: the engine is built only after the answer (granted = with
+   the microphone tap, denied = effects only). Any engine failure tears the engine down and
+   falls back to video only (or, after the prompt, a silent chunk so the video still completes).
+6. **Copy that matches the behaviour.** Info.plist describes in-video voice/sound recording only
    (no breath wording); iOS screens no longer say the video is silent; README and the privacy
    policy describe the microphone and recorded audio without any breath detection.
-6. **Project wiring.** The two new Swift files are part of the Xcode target.
-7. **The mix math itself** is compiled and run (`tests/audio-mix/main.swift`) when a Swift
+7. **Project wiring.** The two new Swift files are part of the Xcode target.
+8. **The mix math itself** is compiled and run (`tests/audio-mix/main.swift`) when a Swift
    toolchain is available, and the changed Swift files are syntax-parsed with `swiftc -parse`.
 
     python3 tests/recording_audio_contract.py
@@ -53,6 +66,20 @@ pbx = (root / 'ios/BlowMagic.xcodeproj/project.pbxproj').read_text()
 readme = (root / 'README.md').read_text()
 privacy = (root / 'docs/privacy.md').read_text()
 catalog = json.loads((root / 'localization/catalog.json').read_text())['strings']
+
+
+def slice_between(text, start, end):
+    """The text from `start` (inclusive) up to the first `end` after it (exclusive)."""
+    i = text.index(start)
+    j = text.index(end, i + len(start))
+    return text[i:j]
+
+
+play_body = slice_between(audio, 'private func play(', 'private func scheduleStop')
+begin_body = slice_between(audio, 'func beginRecording(', 'private func activateRecording')
+activate = slice_between(audio, 'private func activateRecording', '/// Main thread. Flushes')
+teardown_body = slice_between(audio, 'private func teardown(', '/// Main thread (MagicMedia.start)')
+interruption = slice_between(audio, 'observer=NotificationCenter', 'deinit{')
 
 MIC_PRIVACY = ('カメラは魔法の表示と顔の位置の検出に、マイクは魔法動画の撮影時に周囲の音や声を録音するために使用します。'
                '顔の位置は端末内で処理し、個人を識別するためには使用しません。録画中は効果音とマイクの音声を動画に収録します。'
@@ -83,26 +110,31 @@ checks['audio chunks queue on the encode queue in arrival order'] = (
     and 'encodeQueue.async { [weak self] in' in capture
     and 'pendingAudio' in capture and 'private func appendAudioChunk' in capture)
 checks['an audio engine failure keeps the old video-only recording'] = (
-    'return false' in audio and 'recorder=nil;rec.abort();restoreSession()' in audio
+    'return false' in audio and 'rec.abort();restoreSession();return false' in audio
     and 'audioRequested=sfx?.beginRecording' in capture)
 
 # 2. effects through the engine mixer + microphone, software mix
 checks['effects play through engine player nodes while recording'] = (
-    'AVAudioPlayerNode' in audio and 'scheduleBuffer(b,at:nil,options:loop ? AVAudioPlayerNodeBufferOptions.loops : []' in audio
-    and 'engine.attach(n);engine.connect(n,to:engine.mainMixerNode,format:b.format)' in audio)
+    'AVAudioPlayerNode' in audio and 'n.scheduleBuffer(b,at:nil,options:loop ? AVAudioPlayerNodeBufferOptions.loops : []' in audio
+    and 'engine.attach(n)' in activate
+    and 'engine.connect(n,to:engine.mainMixerNode,format:b.format)' in activate
+    and 'for name in MagicAudio.sounds' in activate)
 checks['recording tap sits on the main mixer (speaker signal)'] = (
-    'let mixer = engine.mainMixerNode' in recording
-    and 'mixer.installTap(onBus: 0, bufferSize: 1024, format: format)' in recording)
+    'let mixer=engine.mainMixerNode' in activate
+    and 'let mixerFormat=mixer.outputFormat(forBus:0)' in activate
+    and 'mixer.installTap(onBus:0,bufferSize:1024,format:mixerFormat){[weak rec] buffer,time in rec?.pushSfx(buffer,time:time)}' in activate)
 checks['microphone input is never routed to the mixer or output'] = (
     'connect(engine.inputNode' not in (audio + recording)
     and 'connect(inputNode' not in (audio + recording)
     and 'inputNode,to:' not in (audio + recording)
     and 'inputNode, to:' not in (audio + recording))
 checks['microphone buffers are copied and forwarded to the active recording'] = (
-    'node.installTap(onBus:0,bufferSize:1024,format:format)' in audio
-    and 'rec?(buffer,time)' in audio
-    and 'rec?.pushMic(buffer,time:time)' in audio
-    and 'queue.async { self.ingest(copy, time: time, source: .mic) }' in recording)
+    'input.installTap(onBus:0,bufferSize:1024,format:tapFormat){[weak rec] buffer,time in rec?.pushMic(buffer,time:time)}' in activate
+    and 'rec?.pushMic(buffer,time:time)' in audio and 'rec?.pushSfx(buffer,time:time)' in audio
+    and 'func pushMic(_ buffer: AVAudioPCMBuffer, time: AVAudioTime)' in recording
+    and 'func pushSfx(_ buffer: AVAudioPCMBuffer, time: AVAudioTime)' in recording
+    and 'queue.async { self.ingest(copy, time: time, source: .mic) }' in recording
+    and 'queue.async { self.ingest(copy, time: time, source: .sfx) }' in recording)
 checks['mix is a soft-limited sum, not a raw cast'] = (
     'AudioMix.int16(sfx: sfx[i], mic: mic[i])' in recording
     and 'Int16(' not in recording.replace('AVAudioFrameCount', '')
@@ -117,11 +149,13 @@ checks['audio and video share the recording start clock'] = (
 checks['a recording that captured no samples still writes a valid silent chunk'] = (
     'AudioMix.silence(count: chunkFrames)' in recording and 'emittedAny' in recording)
 checks['stopping flushes the queued samples'] = (
-    'private func flush()' in recording and 'self.flush()' in recording and 'self.removeSfxTap()' in recording)
+    'private func flush()' in recording and 'self.flush()' in recording and 'self.stopped = true' in recording)
+checks['sample buffers are refused unless the presentation time is valid and non-negative'] = (
+    'presentationTime.isValid, presentationTime.seconds.isFinite, presentationTime.seconds >= 0' in recording)
 
 # 3. one engine, one session policy
 checks['Capture uses the shared engine owned by MagicAudio'] = (
-    'let engine=AVAudioEngine()' in audio and 'AVAudioEngine()' not in capture
+    'private var engine:AVAudioEngine?' in audio and 'AVAudioEngine(' not in capture
     and 'media.sfx = sfx' in capture and 'weak var sfx:MagicAudio?' in capture)
 checks['there is no breath detection or microphone switch in the app'] = (
     'beginBreathCapture' not in audio and 'breathHandler' not in audio
@@ -134,22 +168,79 @@ checks['the playback session is restored after recording'] = (
     and 'try? session.setCategory(.playback,mode:.default,options:[.mixWithOthers])' in audio
     and 'try? session.setActive(false,options:[.notifyOthersOnDeactivation])' in audio
     and 'mode == .measurement' not in audio)
+checks['a fresh recording engine is built per recording and discarded when it ends'] = (
+    'let engine=AVAudioEngine()' in activate
+    and 'self.engine=engine' in activate
+    and 'self.engine=nil' in audio
+    and 'nodes.removeAll()' in audio
+    and 'engine.stop()' in teardown_body)
+checks['the whole audio graph is wired while the engine is stopped, before the single start()'] = (
+    activate.count('engine.start()') == 1
+    and activate.index('engine.attach(n)') < activate.index('engine.start()')
+    and activate.index('engine.connect(n,to:engine.mainMixerNode,format:b.format)') < activate.index('engine.start()')
+    and activate.index('mixer.installTap(') < activate.index('engine.start()')
+    and activate.index('input.installTap(') < activate.index('engine.start()')
+    and activate.index('engine.prepare()') < activate.index('engine.start()')
+    and 'engine.prepare()\n        do{try engine.start()}catch{' in activate)
+checks['the graph is never edited while the engine runs'] = (
+    'attach(' not in play_body and 'connect(' not in play_body
+    and 'installTap' not in play_body and 'removeTap' not in play_body
+    and audio.count('engine.attach(') == 1 and audio.count('engine.connect(') == 1
+    and audio.count('installTap(') == 2 and audio.count('removeTap(onBus:0)') == 2
+    and 'removeTap(onBus:0)' not in activate
+    and 'AVAudioEngine(' not in recording and 'installTap' not in recording and 'removeTap' not in recording)
+checks['every tap format is validated before installTap'] = (
+    'guard mixerFormat.sampleRate>0,mixerFormat.channelCount>0 else{return false}' in activate
+    and 'let available=input.inputFormat(forBus:0)' in activate
+    and 'let tapFormat=input.outputFormat(forBus:0)' in activate
+    and 'if available.sampleRate>0,available.channelCount>0,tapFormat.sampleRate>0,tapFormat.channelCount>0{' in activate
+    and activate.index('if available.sampleRate>0') < activate.index('input.installTap('))
+checks['the input node is created before the engine starts'] = (
+    'var input:AVAudioInputNode?=nil' in activate and 'if mic{ input=engine.inputNode }' in activate
+    and activate.index('engine.inputNode') < activate.index('engine.start()'))
+checks['player nodes only play while the engine is running'] = (
+    'if !engine.isRunning{engine.prepare();try? engine.start()}' in play_body
+    and 'if engine.isRunning{' in play_body
+    and play_body.index('if engine.isRunning{') < play_body.index('n.play()')
+    and 'guard engine.isRunning else{ teardown(engine); rec.setMicEnabled(false); return false }' in activate)
+checks['an engine failure tears the taps down and falls back to video only'] = (
+    'do{try engine.start()}catch{\n            teardown(engine)' in activate
+    and teardown_body.index('engine.stop()') == teardown_body.index('engine.stop()')
+    and teardown_body.index('engine.stop()') < teardown_body.index('removeTap(onBus:0)')
+    and 'engine.mainMixerNode.removeTap(onBus:0)' in teardown_body
+    and 'engine.inputNode.removeTap(onBus:0)' in teardown_body)
+checks['a finished interruption restarts only the wired graph and never forces play'] = (
+    'if type == .ended, let engine=self.engine, !engine.isRunning { engine.prepare();try? engine.start() }' in interruption
+    and 'n.play()' not in interruption)
+checks['the capture session leaves the app audio session alone'] = (
+    capture.count('automaticallyConfiguresApplicationAudioSession = false') == 2)
 
 # 4. permission + fallback
 checks['recording start checks and requests microphone permission'] = (
-    'switch MagicAudio.microphonePermission()' in audio
+    'switch MagicAudio.microphonePermission()' in begin_body
     and 'AVAudioApplication.requestRecordPermission' in audio
     and 'AVAudioSession.sharedInstance().requestRecordPermission' in audio
     and 'if #available(iOS 17.0,*)' in audio)
-checks['granted permission attaches the microphone to the recording'] = (
-    'case .granted: attachRecordingMic(rec)' in audio
-    and 'rec.setMicEnabled(true)' in audio
-    and 'recordingMicHandler={[weak rec] buffer,time in rec?.pushMic(buffer,time:time)}' in audio)
+checks['granted permission builds the recording engine with the microphone tap'] = (
+    'case .granted:\n            if activateRecording(rec,mic:true){return true}' in begin_body
+    and 'rec.setMicEnabled(mic)' in activate
+    and 'if mic{ input=engine.inputNode }' in activate)
 checks['denied permission continues with the effects only'] = (
-    'case .denied: break' in audio
-    and 'if granted{self.attachRecordingMic(rec)}' in audio
+    'case .denied:\n            if activateRecording(rec,mic:false){return true}' in begin_body
+    and 'rec.setMicEnabled(false)' in audio
     and 'if source == .mic && !micEnabled { return }' in recording
     and 'let holdback = micEnabled ? Int64(holdbackFrames) : 0' in recording)
+checks['the permission prompt is answered before any engine work starts'] = (
+    'case .undetermined:' in begin_body
+    and 'pendingRecorder=rec' in begin_body
+    and 'self.pendingRecorder === rec' in begin_body
+    and 'guard !self.activateRecording(rec,mic:granted) else{return}' in begin_body
+    and 'AVAudioEngine(' not in begin_body and 'installTap' not in begin_body
+    and '.start()' not in begin_body and 'setCategory' not in begin_body
+    and 'requestMicrophonePermission' in begin_body)
+checks['a waiting permission recording still flushes a valid silent chunk when stopped'] = (
+    'guard let rec=recorder ?? pendingRecorder else{completion();return}' in audio
+    and 'self.recorder=rec\n                rec.setMicEnabled(false)' in audio)
 checks['AR and LIVE recordings both use the shared sound engine'] = (
     'arMedia.sfx=capture.sfx' in ar
     and 'media.sfx = sfx' in capture
@@ -251,5 +342,5 @@ else:
 for note in toolchain_notes:
     print(note)
 
-print('No.032 recording audio contract: %d/%d PASS (source level)' % (len(checks) - len([n for n in failed if n in checks]), len(checks)))
+print('No.032/No.033 recording audio contract: %d/%d PASS (source level)' % (len(checks) - len([n for n in failed if n in checks]), len(checks)))
 sys.exit(1 if failed else 0)

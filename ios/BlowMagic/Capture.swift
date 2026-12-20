@@ -119,6 +119,10 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
 
     override init() {
         super.init()
+        // No.033: the app manages its own AVAudioSession (playback for the effects, playAndRecord
+        // only while a video is recording). The capture session is video-only, so it must not
+        // reconfigure or interrupt that session when it starts, stops or is rebuilt.
+        session.automaticallyConfiguresApplicationAudioSession = false
         // No.032: recordings take their effects and microphone audio through the shared audio engine.
         media.sfx = sfx
         previewSession = session
@@ -476,6 +480,7 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         session.commitConfiguration()
         stateLock.lock(); analysisEnabled = false; statusReady = false; lastFrameAt = 0; stateLock.unlock()
         let fresh = AVCaptureSession()
+        fresh.automaticallyConfiguresApplicationAudioSession = false
         session = fresh
         installSessionObservers()
         DispatchQueue.main.async { [weak self] in

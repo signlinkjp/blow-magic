@@ -3,6 +3,10 @@
 2026-12-20 / ブランチ `feat/ar-magic-recording-audio-and-mic`（基点 `no028-camera-dragon-quality` = `ee98a29`）
 **main / `no028-camera-dragon-quality` へのマージ・TestFlight 発火は未実施。**
 
+> **2026-12-21 追記（No.033）**: Build 16 の実機で「動画ボタンを押した瞬間にクラッシュ」が発生したため、
+> `AVAudioEngine` の起動順・配線・タップ設置を作り直した。真因と修正は [NO033-STATUS.md](NO033-STATUS.md) を参照。
+> 以下の本文は No.032 時点の記録（「共有エンジン」「`attachRecordingMic`」等の記述は No.033 で置き換え済み）。
+
 No.027 ブランチ（`feat/recording-audio-and-mic` = `4f5d056`）で実装した「アプリ内効果音＋マイク音声の録画ミックス」を、Build 15 の現行コード（AR MAGIC!! / 口開け認識 / 息検知なし）へ移植したもの。
 Android の録画（`MagicMedia.kt`）は従来どおり映像のみ（音声トラックなし）。カタログの旧「無音」文言は Android 用に残している。
 
