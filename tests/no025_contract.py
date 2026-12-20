@@ -150,12 +150,16 @@ checks = {
         and capture.count('encodeQueue.async') >= 3,
     'stop queues the finish behind the pending frames':
         'encodeQueue.async { [weak self] in\n            guard let self=self else{return}\n            guard !self.encodeFailed else{return}\n            guard self.count>0' in capture,
+    # No.034: the sink now takes the composed frame as a CIImage (one Core Image pass straight
+    # into the writer's pixel buffer), so the pinned signature is the CIImage one.
     'the writer is only touched on the encode queue':
-        'private func accept(_ image:UIImage,size:CGSize,now:TimeInterval,recordingStart:TimeInterval,photo shot:Bool)' in capture
+        'private func accept(_ image:CIImage,size:CGSize,now:TimeInterval,recordingStart:TimeInterval,photo shot:Bool)' in capture
         and 'DispatchQueue.main.async { [weak self] in\n            guard let self=self else{return}\n            self.recording=false; self.busy=false; self.photo=false; self.status=message' in capture
         # No.028: admission moved into one helper (`admit`) so the three paths — still/video from
         # a UIImage, the same from the camera pixel buffer, and the AR composite — cannot drift.
-        and 'guard frameSlot.wait(timeout:.now()) == .success else{return}' in capture
+        # No.034: all three use it, so the wait lives only inside admit.
+        and 'guard frameSlot.wait(timeout:.now()) == .success else{return nil}' in capture
+        and capture.count('guard frameSlot.wait(timeout:.now())') == 1
         and 'private func admit(_ viewSize:CGSize, now:TimeInterval)' in capture
         and capture.count('defer {slot.signal()}') == 3,
 

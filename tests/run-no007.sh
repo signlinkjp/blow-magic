@@ -92,3 +92,7 @@ python3 tests/dev_metrics_contract.py
 # No.029: the camera recovery policy, the photo-library decision, the mouth aim and the
 # imported-character placement (desktop decisions + source contract).
 bash tests/run-no029.sh
+
+# No.034: smooth recording (30 fps pacing, admission before the overlay render, one Core Image
+# composite straight into the writer buffer, offscreen SceneKit snapshots, idempotent preview).
+python3 tests/recording_smooth_contract.py

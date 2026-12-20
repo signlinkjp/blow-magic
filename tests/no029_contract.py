@@ -201,8 +201,13 @@ check('the imported character gets a contact shadow like the built-in ones',
 check('turning the character rotates it around its own centre',
       'rig.eulerAngles=SCNVector3(0,Float(customYawValue)*Float.pi/180,0)' in stage
       and 'mesh.position=SCNVector3(-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-(lo.z+hi.z)/2)' in stage)
+# No.034: the imported scene is rendered by its own offscreen SCNRenderer at the output size; the
+# old drawable-scale snapshot is kept only as the no-Metal fallback.
 check('a recording does not snapshot the imported scene at screen scale',
       'func customSnapshot(size:CGSize)->UIImage?' in stage
+      and 'renderer.scene=scene; renderer.pointOfView=camera; customRenderer=renderer' in stage
+      and 'renderer.snapshot(atTime:0,with:size,antialiasingMode:.multisampling2X)' in stage
+      and 'return drawableCustomSnapshot(size:size)' in stage
       and 'sceneView.contentScaleFactor=CGFloat(needed)' in stage
       and 'customView?.customSnapshot(size: size)' in stage)
 check('the placement is re-solved on layout',

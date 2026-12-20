@@ -66,8 +66,9 @@ checks = {
     'iOS magic starts at the 3D mouth':
         'if stage.ready { start = stage.mouthPoint() ?? start }' in live,
     # No.023-I: an imported static 3D scene takes the same capture path as the built-in model.
+    # No.034: the snapshot is rendered at the output's pixel size (outSize), not the point size.
     'iOS photo and video composite the 3D layer':
-        'if (creature != 0 || custom3D), let scene=stage.snapshot(size:geo.size)' in live,
+        'if (creature != 0 || custom3D), let scene=stage.snapshot(size:outSize)' in live,
     'iOS software creature is skipped when the 3D one draws':
         'if creature != 0 && !stage.ready {' in live,
     # No.024: the mouth is model space, so it is placed by creatureRoot before the same camera

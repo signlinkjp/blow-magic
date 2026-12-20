@@ -117,8 +117,17 @@ check('the camera pixel buffer reaches the capture queue unconverted',
       and 'capture.media.ingest(buffer:buffer' in screen)
 check('the still/video path no longer makes a CGImage on the main thread',
       'capture.cameraImage()' not in screen.split('func step(')[0] or 'cameraBuffer()' in screen)
+# No.034: recorded frames come from a dedicated offscreen SCNRenderer at the output size, so the
+# on-screen SCNView is never resized or snapshotted while it is being watched (the old
+# contentScaleFactor 3→1→3 snapshot toggled the live drawable every recorded frame). The old
+# drawable-scale route survives only as the no-Metal fallback.
 check('the capture drawable is rendered at the output scale, not the screen scale',
-      'sceneView.contentScaleFactor = needed' in stage
+      'SCNRenderer(device:device,options:nil)' in stage
+      and 'renderer.scene=scene; renderer.pointOfView=cameraNode' in stage
+      and 'renderer.snapshot(atTime:0,with:size,antialiasingMode:.multisampling2X)' in stage
+      and 'private func drawableSnapshot(size: CGSize)' in stage
+      and stage.index('if let renderer=offscreenRenderer()') < stage.index('return drawableSnapshot(size: size)')
+      and 'sceneView.contentScaleFactor = needed' in stage
       and 'if sceneView.contentScaleFactor != previous { sceneView.contentScaleFactor = previous }' in stage)
 
 # ---------------------------------------------------------------- 4. camera recovery

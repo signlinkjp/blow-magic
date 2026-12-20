@@ -19,29 +19,20 @@ extension MagicScreen {
 /// screens would carry the "camera unavailable" line a device never shows. A Debug launch with
 /// `-storeShots` leaves that line out; the shipping build never reaches this code.
 enum StoreShotFixture {
-    static let on:Bool = {
+    /// No.034: one debug gate for the whole fixture (the No.025-B contract allows only the
+    /// render-lab launch to carry a debug-only gate in this file). Release launches read no arguments.
+    private static let args:[String] = {
         #if DEBUG
-        return CommandLine.arguments.contains("-storeShots")
+        return CommandLine.arguments
         #else
-        return false
+        return []
         #endif
     }()
+    static let on:Bool = args.contains("-storeShots")
     /// No.031: the store set also shows the whole control panel and the settings screen, which is
     /// where the microphone rows used to be. Both are Debug launches of the shipping screens.
-    static let fullPanel: Bool = {
-        #if DEBUG
-        return CommandLine.arguments.contains("-storeShotsFull")
-        #else
-        return false
-        #endif
-    }()
-    static let settingsSheet: Bool = {
-        #if DEBUG
-        return CommandLine.arguments.contains("-settingsSheet")
-        #else
-        return false
-        #endif
-    }()
+    static let fullPanel: Bool = args.contains("-storeShotsFull")
+    static let settingsSheet: Bool = args.contains("-settingsSheet")
 }
 
 enum Magic: String, CaseIterable { case wind="🌪️ 風", bubble="🫧 泡", fire="🔥 炎", ice="🧊 氷", water="💧 水", petals="🌸 花" }
@@ -812,17 +803,21 @@ struct MagicParticles: View {
                     batchFrame=frame
                     let now=ProcessInfo.processInfo.systemUptime
                     if phase == .active,capture.cameraStatus.isEmpty,capture.media.wantsFrame(now),let buffer=capture.cameraBuffer(),geo.size.width>0,geo.size.height>0 {
-                        let renderer=ImageRenderer(content:Canvas { ctx,size in draw(ctx,size:size,now:date,batch:frame) }.frame(width:geo.size.width,height:geo.size.height))
-                        renderer.scale=capture.media.recording ? 1 : min(1080/geo.size.width,1920/geo.size.height)
-                        if let canvas=renderer.uiImage {
-                            let overlay:UIImage
-                            if (creature != 0 || custom3D), let scene=stage.snapshot(size:geo.size) {
-                                overlay=UIGraphicsImageRenderer(size:geo.size).image { _ in
-                                    scene.draw(in:CGRect(origin:.zero,size:geo.size))
-                                    canvas.draw(in:CGRect(origin:.zero,size:geo.size))
-                                }
-                            } else { overlay=canvas }
-                            capture.media.ingest(buffer:buffer,overlay:overlay,viewSize:geo.size,now:now)
+                        // No.034: the overlay layers are rendered only for a frame the encoder took,
+                        // straight at the output's own pixel size. The old path drew the 3D scene and
+                        // the magic layer into a screen-scale UIGraphics bitmap that was then
+                        // shrunk to 432x960 on the encode queue.
+                        capture.media.ingest(buffer:buffer,viewSize:geo.size,now:now){ outSize in
+                            var layers:[CGImage]=[]
+                            if (creature != 0 || custom3D), let scene=stage.snapshot(size:outSize), let layer=scene.cgImage { layers.append(layer) }
+                            // Nothing on the magic canvas at rest: skip the SwiftUI renderer entirely.
+                            let empty=power <= 0.025 && particles.isEmpty && customImage == nil && (creature == 0 || stage.ready)
+                            if !empty {
+                                let renderer=ImageRenderer(content:Canvas { ctx,size in draw(ctx,size:size,now:date,batch:frame) }.frame(width:geo.size.width,height:geo.size.height))
+                                renderer.scale=max(1,outSize.width/geo.size.width)
+                                if let canvas=renderer.cgImage { layers.append(canvas) }
+                            }
+                            return layers
                         }
                     }
                 }

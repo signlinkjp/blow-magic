@@ -1,6 +1,7 @@
 import SwiftUI
 import SceneKit
 import UIKit
+import Metal
 import simd
 
 // No.028: the bundled fire dragon stores its whole colour scheme in COLOR_0 over near-white
@@ -85,6 +86,8 @@ final class CreatureStageUIView: UIView {
     private var customCamera:SCNNode?
     private var customShadow:SCNNode?
     private var customYawValue:Double=0
+    /// No.034: renders the imported scene offscreen at the output size (see customSnapshot).
+    private var customRenderer:SCNRenderer?
     /// No.028: bumps on every 3D selection so a slower worker result cannot replace a newer one.
     private var stageGeneration = 0
     private let customColors:[UIColor]=[.systemCyan,.systemTeal,.systemOrange,.systemCyan,.systemBlue,.systemPink]
@@ -133,6 +136,7 @@ final class CreatureStageUIView: UIView {
         customCamera?.removeFromParentNode();customCamera=nil
         customShadow?.removeFromParentNode();customShadow=nil
         customScene=custom
+        customRenderer=nil
         customLamp.removeFromParentNode()
         custom.background.contents=UIColor.clear
         sceneView.backgroundColor = .clear
@@ -178,6 +182,7 @@ final class CreatureStageUIView: UIView {
     }
 
     private func releaseCustom() {
+        customRenderer=nil
         customLamp.removeFromParentNode()
         customRig?.removeFromParentNode();customRig=nil;customMesh=nil
         customCamera?.removeFromParentNode();customCamera=nil
@@ -255,10 +260,20 @@ final class CreatureStageUIView: UIView {
     }
     /// No.029: the imported scene used to be snapshotted at the screen's 3x scale for every
     /// recorded or photographed frame (tens of milliseconds on the main thread, the same stutter
-    /// No.028 removed from the bundled creature). The drawable scale is lowered to what the
-    /// output needs and restored afterwards.
+    /// No.028 removed from the bundled creature).
+    /// No.034: it is rendered by its own offscreen SCNRenderer at the output size. Touching the
+    /// on-screen SCNView's contentScaleFactor for a snapshot resized the live drawable several
+    /// times a second, which is what made the preview wobble while recording.
     func customSnapshot(size:CGSize)->UIImage? {
-        guard customScene != nil,bounds.width>0,bounds.height>0 else{return nil}
+        guard customScene != nil,bounds.width>0,bounds.height>0,size.width>1,size.height>1 else{return nil}
+        if customRenderer == nil, let scene=customScene, let camera=customCamera, let device=MTLCreateSystemDefaultDevice(), let renderer=SCNRenderer(device:device,options:nil) {
+            renderer.scene=scene; renderer.pointOfView=camera; customRenderer=renderer
+        }
+        if let renderer=customRenderer { return renderer.snapshot(atTime:0,with:size,antialiasingMode:.multisampling2X) }
+        return drawableCustomSnapshot(size:size)
+    }
+    /// Fallback only when no Metal device exists (an older simulator).
+    private func drawableCustomSnapshot(size:CGSize)->UIImage? {
         let needed=max(1,min(3,Double(size.width)/Double(bounds.width)))
         let previous=sceneView.contentScaleFactor
         if needed < Double(previous)-0.01 { sceneView.contentScaleFactor=CGFloat(needed) }
@@ -423,7 +438,10 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     func setEffect(_ index: Int) { lock.lock(); effectIndex = min(5,max(0,index)); lock.unlock() }
 
     func setAim(_ point: CGPoint?, in size: CGSize) {
-        stageSize = size
+        // No.034: the view owns its size (layoutSubviews). The magic overlay's geometry used to
+        // overwrite stageSize on every cast step; when the two differed by a point the framing
+        // was re-solved back and forth and the creature jumped between two sizes mid-cast.
+        if stageSize.width <= 1 || stageSize.height <= 1 { stageSize = size }
         aimScreen = point
     }
 
@@ -850,11 +868,33 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     }
 
     /// The scene alone, transparent, at the requested size (for photo/video compositing).
+    /// No.034: a dedicated offscreen SCNRenderer renders it at the output's pixel size. The old
+    /// version lowered the ON-SCREEN SCNView's contentScaleFactor to 1x, called its snapshot() and
+    /// restored the scale — for every recorded frame. Changing the content scale of a visible view
+    /// resizes its Metal drawable and forces a re-render, so the live 3D preview kept flickering,
+    /// dimming and jumping while a video was recorded (and the main thread paid a synchronous
+    /// SceneKit pass per frame on top of it). The on-screen view is now never touched.
+    private var offscreen:SCNRenderer?
+    private var offscreenChecked=false
+    private func offscreenRenderer()->SCNRenderer?{
+        if !offscreenChecked {
+            offscreenChecked=true
+            if let device=MTLCreateSystemDefaultDevice(),let renderer=SCNRenderer(device:device,options:nil){
+                renderer.scene=scene; renderer.pointOfView=cameraNode; offscreen=renderer
+            }
+        }
+        return offscreen
+    }
     func snapshot(size: CGSize) -> UIImage? {
         guard size.width > 1, size.height > 1 else { return nil }
-        // No.028: `snapshot()` renders the drawable at the screen's 3x scale, which costs tens of
-        // milliseconds on the main thread — at 15 fps that is what made recording stutter. A video
-        // frame only needs about 480x960, so the drawable scale is lowered to match, then restored.
+        if let renderer=offscreenRenderer() { return renderer.snapshot(atTime:0,with:size,antialiasingMode:.multisampling2X) }
+        return drawableSnapshot(size: size)
+    }
+    /// Fallback only when no Metal device exists (an older simulator): the live view is asked for
+    /// its image at the output scale and immediately restored.
+    private func drawableSnapshot(size: CGSize) -> UIImage? {
+        // No.028: a video frame only needs about 480x960, so the drawable scale is lowered to
+        // match, then restored.
         let boundsWidth = max(1, sceneView.bounds.width)
         let needed = max(1, min(3, size.width / boundsWidth))
         let previous = sceneView.contentScaleFactor

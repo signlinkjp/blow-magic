@@ -632,10 +632,18 @@ final class CameraLayerView: UIView {
     override func layoutSubviews() { super.layoutSubviews(); apply() }
     /// No.028-C: the connection exists only once a session is attached and is replaced with the
     /// session, so the mirror is applied wherever the view or its session changes.
+    /// No.034: only write a value that really differs. SwiftUI re-runs updateUIView for every face
+    /// pass (6-10 Hz) and this used to set videoOrientation / isVideoMirrored on every update;
+    /// AVFoundation answers a write on a live preview connection by re-laying out the layer, and
+    /// with videoGravity .resizeAspectFill that is what made the preview visibly zoom in and out
+    /// while the user was watching it record.
     func apply() {
         guard let c=preview.connection else { return }
-        if c.isVideoOrientationSupported { c.videoOrientation = .portrait }
-        if c.isVideoMirroringSupported { c.automaticallyAdjustsVideoMirroring = false; c.isVideoMirrored = front }
+        if c.isVideoOrientationSupported, c.videoOrientation != .portrait { c.videoOrientation = .portrait }
+        if c.isVideoMirroringSupported {
+            if c.automaticallyAdjustsVideoMirroring { c.automaticallyAdjustsVideoMirroring = false }
+            if c.isVideoMirrored != front { c.isVideoMirrored = front }
+        }
     }
 }
 struct CameraPreview: UIViewRepresentable {
@@ -647,7 +655,9 @@ struct CameraPreview: UIViewRepresentable {
     func updateUIView(_ view: CameraLayerView, context: Context) {
         // No.029: the session object is replaced when it has to be rebuilt.
         if view.preview.session !== session { view.preview.session = session }
-        view.front=front; view.apply(); view.setNeedsLayout()
+        // No.034: apply() is idempotent now, and the unconditional setNeedsLayout() is gone: a
+        // layout pass on every face pass re-applied the connection and re-laid out the preview.
+        view.front=front; view.apply()
     }
 }
 
@@ -703,8 +713,12 @@ final class MagicMedia: ObservableObject {
         onSound?("rec_start")
         DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} }
     }
-    func wantsFrame(_ now:TimeInterval)->Bool { photo || (recording && now-last>=1.0/15.0) }
-    /// Main thread: one frame of admission, shared by both ingest paths.
+    /// No.034: 30 fps target for video (was 15). Build 17 landed at ~5 fps (68 frames in 13.7 s):
+    /// a 15 fps admission cap, a 1080p camera→CGImage→UIImage→CGImage→CIImage round trip per
+    /// frame, and a main-thread SceneKit snapshot that also resized the on-screen 3D view.
+    static let videoFrameInterval:TimeInterval=1.0/30.0
+    func wantsFrame(_ now:TimeInterval)->Bool { photo || (recording && now-last>=MagicMedia.videoFrameInterval-0.002) }
+    /// Main thread: one frame of admission, shared by every ingest path.
     private func admit(_ viewSize:CGSize, now:TimeInterval)->(CGSize,Bool,TimeInterval)? {
         guard wantsFrame(now),viewSize.width>0,viewSize.height>0 else{return nil}
         let size:CGSize
@@ -718,6 +732,24 @@ final class MagicMedia: ObservableObject {
         if shot {photo=false} else {last=now; dimensions=size}
         return (size,shot,started)
     }
+    /// Main thread. The LIVE camera path (No.034). Admission is cheap and happens first; `layers`
+    /// renders the overlay only for a frame the encoder really takes — the old code drew the
+    /// SwiftUI canvas and a SceneKit snapshot on every tick and admit() then threw the frame away
+    /// while the encoder was busy. `layers` returns the overlay layers bottom to top, each one
+    /// stretched over the camera image in output pixels (the same layout the single UIGraphics
+    /// bitmap used to draw).
+    func ingest(buffer:CVPixelBuffer,viewSize:CGSize,now:TimeInterval,layers:()->[CGImage]) {
+        guard let (size,shot,recordingStart)=admit(viewSize,now:now) else{return}
+        let slot=frameSlot
+        let parts=layers()
+        encodeQueue.async { [weak self] in
+            defer {slot.signal()}
+            guard let self=self else{return}
+            guard let composite=self.composite(buffer:buffer,layers:parts,viewSize:viewSize,size:size) else{return}
+            self.accept(composite,size:size,now:now,recordingStart:recordingStart,photo:shot)
+        }
+    }
+    /// Main thread: a full-frame UIImage pair (debug media smoke). Stills and video both work.
     func ingest(camera:UIImage, overlay:UIImage, viewSize:CGSize, now:TimeInterval) {
         guard let (size,shot,recordingStart)=admit(viewSize,now:now) else{return}
         let slot=frameSlot
@@ -733,67 +765,64 @@ final class MagicMedia: ObservableObject {
                 camera.draw(in:CGRect(x:(viewSize.width-w)/2*sx,y:(viewSize.height-h)/2*sy,width:w*sx,height:h*sy))
                 overlay.draw(in:CGRect(origin:.zero,size:size))
             }
-            self.accept(image,size:size,now:now,recordingStart:recordingStart,photo:shot)
+            guard let cg=image.cgImage else{return}
+            self.accept(CIImage(cgImage:cg),size:size,now:now,recordingStart:recordingStart,photo:shot)
         }
     }
-    /// No.028: the camera pixel buffer is handed over as-is and turned into an image on the encode
-    /// queue, so the main thread never pays for a 1080p Core Image render per recorded frame.
-    func ingest(buffer:CVPixelBuffer, overlay:UIImage, viewSize:CGSize, now:TimeInterval) {
+    // AR renders camera + virtual objects in one view; the interface is not exported.
+    func ingestComposite(_ image:UIImage,viewSize:CGSize,now:TimeInterval) {
+        guard let cg=image.cgImage else{return}
         guard let (size,shot,recordingStart)=admit(viewSize,now:now) else{return}
         let slot=frameSlot
         encodeQueue.async { [weak self] in
             defer {slot.signal()}
             guard let self=self else{return}
-            let source=CIImage(cvPixelBuffer:buffer)
-            guard let cg=self.ci.createCGImage(source,from:source.extent) else{return}
-            let camera=UIImage(cgImage:cg)
-            let format=UIGraphicsImageRendererFormat(); format.scale=1; format.opaque=true
-            let image=UIGraphicsImageRenderer(size:size,format:format).image { _ in
-                UIColor.black.setFill(); UIRectFill(CGRect(origin:.zero,size:size))
-                let scale=max(viewSize.width/camera.size.width,viewSize.height/camera.size.height)
-                let w=camera.size.width*scale,h=camera.size.height*scale
-                let sx=size.width/viewSize.width,sy=size.height/viewSize.height
-                camera.draw(in:CGRect(x:(viewSize.width-w)/2*sx,y:(viewSize.height-h)/2*sy,width:w*sx,height:h*sy))
-                overlay.draw(in:CGRect(origin:.zero,size:size))
-            }
-            self.accept(image,size:size,now:now,recordingStart:recordingStart,photo:shot)
+            let w=CGFloat(cg.width),h=CGFloat(cg.height)
+            guard w>0,h>0 else{return}
+            let target=CGRect(origin:.zero,size:size)
+            let placed=CIImage(cgImage:cg).transformed(by:CGAffineTransform(scaleX:size.width/w,y:size.height/h)).cropped(to:target)
+            self.accept(placed,size:size,now:now,recordingStart:recordingStart,photo:shot)
         }
     }
-    // AR renders camera + virtual objects in one view; the interface is not exported.
-    func ingestComposite(_ image:UIImage,viewSize:CGSize,now:TimeInterval) {
-        guard wantsFrame(now),viewSize.width>0,viewSize.height>0,image.size.width>0,image.size.height>0 else{return}
-        let size:CGSize
-        if recording && dimensions != .zero {size=dimensions} else {
-            guard let (w,h)=MediaMath.dimensions(width:Double(viewSize.width),height:Double(viewSize.height),video:!photo) else{return}
-            size=CGSize(width:w,height:h)
+    /// Encode queue only. No.034: the camera pixel buffer and the overlay layers become one Core
+    /// Image graph at the output size. Nothing is turned into a CGImage on the way: the old route
+    /// read the 1080p camera frame back to the CPU (`ci.createCGImage`), drew it and the overlay
+    /// into a UIGraphics bitmap (a second CGImage), then uploaded that to Core Image again for
+    /// `ci.render` — three full-size copies per frame, which is what held recording at ~5 fps.
+    private func composite(buffer:CVPixelBuffer,layers:[CGImage],viewSize:CGSize,size:CGSize)->CIImage? {
+        let source=CIImage(cvPixelBuffer:buffer)
+        let extent=source.extent
+        guard extent.width>0,extent.height>0,viewSize.width>0,viewSize.height>0 else{return nil}
+        let target=CGRect(origin:.zero,size:size)
+        // Aspect fill of the camera into the view size, then the same view-size→output-size mapping
+        // the UIGraphics path used (MediaMath rounds the output width to 16 px).
+        let scale=max(viewSize.width/extent.width,viewSize.height/extent.height)
+        let w=extent.width*scale,h=extent.height*scale
+        let sx=size.width/viewSize.width,sy=size.height/viewSize.height
+        let frame=CGRect(x:(viewSize.width-w)/2*sx,y:(viewSize.height-h)/2*sy,width:w*sx,height:h*sy)
+        var result=source
+            .transformed(by:CGAffineTransform(scaleX:frame.width/extent.width,y:frame.height/extent.height))
+            .transformed(by:CGAffineTransform(translationX:frame.minX,y:frame.minY))
+            .cropped(to:target)
+        for layer in layers {
+            let lw=CGFloat(layer.width),lh=CGFloat(layer.height)
+            guard lw>0,lh>0 else{continue}
+            let placed=CIImage(cgImage:layer).transformed(by:CGAffineTransform(scaleX:size.width/lw,y:size.height/lh))
+            result=placed.composited(over:result)
         }
-        // Admit one frame at a time; never accumulate large images on the encode queue.
-        guard frameSlot.wait(timeout:.now()) == .success else{return}
-        let shot=photo
-        let recordingStart=started
-        if shot {photo=false} else {last=now; dimensions=size}
-        let slot=frameSlot
-        encodeQueue.async { [weak self] in
-            defer {slot.signal()}
-            guard let self=self else{return}
-            let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
-            let scaled=UIGraphicsImageRenderer(size:size,format:format).image{_ in
-                UIColor.black.setFill();UIRectFill(CGRect(origin:.zero,size:size));image.draw(in:CGRect(origin:.zero,size:size))
-            }
-            self.accept(scaled,size:size,now:now,recordingStart:recordingStart,photo:shot)
-        }
+        return result.cropped(to:target)
     }
     /// encode queue only.
-    private func accept(_ image:UIImage,size:CGSize,now:TimeInterval,recordingStart:TimeInterval,photo shot:Bool) {
-        if shot {savePhoto(image); return}
+    private func accept(_ image:CIImage,size:CGSize,now:TimeInterval,recordingStart:TimeInterval,photo shot:Bool) {
+        if shot {savePhoto(image,size:size); return}
         // Frames admitted before stop must finish before the queued writer finalization.
         guard !encodeFailed else{return}
         do {
             if writer == nil {try setup(size)}
             guard let writer,let input,let adapter,writer.status == .writing else{throw NSError(domain:"MagicMedia",code:1)}
             guard input.isReadyForMoreMediaData, let pool=adapter.pixelBufferPool else{return}
-            var buffer:CVPixelBuffer?; guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&buffer)==kCVReturnSuccess,let buffer,let cg=image.cgImage else{return}
-            ci.render(CIImage(cgImage:cg),to:buffer)
+            var buffer:CVPixelBuffer?; guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&buffer)==kCVReturnSuccess,let buffer else{return}
+            ci.render(image,to:buffer)
             let pts=CMTime(seconds:max(0,now-recordingStart),preferredTimescale:60000)
             guard adapter.append(buffer,withPresentationTime:pts) else {throw NSError(domain:"MagicMedia",code:2)}
             count+=1
@@ -875,6 +904,11 @@ final class MagicMedia: ObservableObject {
             self.recording=false; self.busy=false; self.photo=false; self.status=message
         }
         DispatchQueue.main.async { [weak self] in self?.sfx?.cancelRecording() }
+    }
+    /// encode queue only: the still composite (a CIImage) becomes one UIImage for Photos.
+    private func savePhoto(_ image:CIImage,size:CGSize){
+        guard let cg=ci.createCGImage(image,from:CGRect(origin:.zero,size:size)) else{return}
+        savePhoto(UIImage(cgImage:cg))
     }
     private func savePhoto(_ image:UIImage){
         let share=FileManager.default.temporaryDirectory.appendingPathComponent("BLOW-MAGIC-"+UUID().uuidString+".jpg")
