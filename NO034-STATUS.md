@@ -89,4 +89,9 @@ Build 17 の録画ループ（LIVE MAGIC）は 1 フレームあたりにこう�
 - 音声（効果音＋マイク）が従来どおり同期して入ること。
 
 ## CI
-- Run: 下の完了報告に記載（`native.yml` / headSha はこのコミット）。
+- `native.yml`（workflow_dispatch、アップロードなしの検証ビルド）**Run 50660005092 = success**
+  （headSha `30a2e2e`、https://github.com/signlinkjp/blow-magic/actions/runs/50660005092 ）。
+  ios-and-core（core/sync/rig/parity テスト、iOS simulator ビルド、iPhone arm64 署名なしビルド）success、
+  android（Gradle assembleDebug + testDebugUnitTest）success（1回目は Maven Central の 429 Too Many Requests で失敗し、rerun --failed で success）。
+- 途中の Run 50659192066（`54efb58`）と Run 50659588686（`8dd4b85`）は、`SCNRenderer(device:options:)` が非フォールブルである点と
+  `layers` クロージャの引数（出力サイズ）の型で Xcode ビルドだけが落ちたため修正コミットを追加（`8dd4b85`, `30a2e2e`）。
