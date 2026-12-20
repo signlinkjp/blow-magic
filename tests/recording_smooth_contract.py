@@ -129,7 +129,8 @@ checks['the LIVE screen no longer builds a screen-scale UIGraphics overlay'] = (
 # 5. offscreen SceneKit snapshot, the on-screen view untouched
 checks['the bundled creature is snapshotted by an offscreen SCNRenderer'] = (
     'private var offscreen:SCNRenderer?' in stage
-    and 'if let device=MTLCreateSystemDefaultDevice(),let renderer=SCNRenderer(device:device,options:nil){' in stage
+    and 'if let device=MTLCreateSystemDefaultDevice(){' in stage
+    and 'let renderer=SCNRenderer(device:device,options:nil)' in stage
     and 'renderer.scene=scene; renderer.pointOfView=cameraNode; offscreen=renderer' in stage
     and 'if let renderer=offscreenRenderer() { return renderer.snapshot(atTime:0,with:size,antialiasingMode:.multisampling2X) }' in controller_snapshot
     and 'contentScaleFactor' not in controller_snapshot

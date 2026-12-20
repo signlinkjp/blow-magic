@@ -266,7 +266,8 @@ final class CreatureStageUIView: UIView {
     /// times a second, which is what made the preview wobble while recording.
     func customSnapshot(size:CGSize)->UIImage? {
         guard customScene != nil,bounds.width>0,bounds.height>0,size.width>1,size.height>1 else{return nil}
-        if customRenderer == nil, let scene=customScene, let camera=customCamera, let device=MTLCreateSystemDefaultDevice(), let renderer=SCNRenderer(device:device,options:nil) {
+        if customRenderer == nil, let scene=customScene, let camera=customCamera, let device=MTLCreateSystemDefaultDevice() {
+            let renderer=SCNRenderer(device:device,options:nil)
             renderer.scene=scene; renderer.pointOfView=camera; customRenderer=renderer
         }
         if let renderer=customRenderer { return renderer.snapshot(atTime:0,with:size,antialiasingMode:.multisampling2X) }
@@ -879,7 +880,8 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     private func offscreenRenderer()->SCNRenderer?{
         if !offscreenChecked {
             offscreenChecked=true
-            if let device=MTLCreateSystemDefaultDevice(),let renderer=SCNRenderer(device:device,options:nil){
+            if let device=MTLCreateSystemDefaultDevice(){
+                let renderer=SCNRenderer(device:device,options:nil)
                 renderer.scene=scene; renderer.pointOfView=cameraNode; offscreen=renderer
             }
         }
