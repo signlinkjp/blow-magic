@@ -93,7 +93,7 @@ struct ARPlacementScreen: View {
                     }
                     HoldCastButton(label:!placed ? tr("床をタップして配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
                     MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("床をタップして配置"))
-                    HStack { Button(tr("配置を解除")) { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text(tr("最大15秒・無音")).font(.caption2) }
+                    HStack { Button(tr("配置を解除")) { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text(tr("最大15秒・音声つき")).font(.caption2) }
                 }.padding(12) }.frame(maxHeight:UIScreen.main.bounds.height*0.62).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
                 }
             }.padding(12).buttonStyle(.bordered)
@@ -104,6 +104,7 @@ struct ARPlacementScreen: View {
             if kind == 0 { kind = 2 }
             if !MagicEditionAccess.magic(effect) { effect = 1 }
             arMedia.onSound={[weak capture] name in capture?.sfx.ui(name)}
+            arMedia.sfx=capture.sfx
             if phase == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.startAudioOnly()}
             if AVCaptureDevice.authorizationStatus(for:.video) == .notDetermined {
                 AVCaptureDevice.requestAccess(for:.video) { ok in DispatchQueue.main.async { guard screenVisible else{return};allowed=ok;if ok && phase == .active && ARWorldTrackingConfiguration.isSupported {capture.startAudioOnly()} } }

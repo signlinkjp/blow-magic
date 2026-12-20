@@ -119,6 +119,8 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
 
     override init() {
         super.init()
+        // No.032: recordings take their effects and microphone audio through the shared audio engine.
+        media.sfx = sfx
         previewSession = session
         // SwiftUI observes Capture, not its nested MagicMedia. Forward media state so idle
         // capture schedules, recording controls and navigation guards refresh immediately.
@@ -242,7 +244,8 @@ final class Capture: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleB
         requestCamera()
     }
     /// No.031: AR renders through ARKit, so this screen leaves the camera to it and only keeps the
-    /// sound-effect mode alive (no microphone is opened; the app never records audio).
+    /// sound-effect mode alive. No.032: the microphone is opened only while a video is recording,
+    /// and only for the video's audio track.
     func startAudioOnly() {
         if isActive && desired == .audioOnly { return }
         setActive(true)
@@ -644,9 +647,12 @@ struct CameraPreview: UIViewRepresentable {
 }
 
 
-// Only camera + effect layers are exported; no UI and no audio track.
+// Only camera + effect layers are exported; no UI. No.032 (ported from No.027) writes the
+// effects + microphone mix as an AAC audio track next to the H.264 video (RecordingAudio).
 final class MagicMedia: ObservableObject {
     var onSound:((String)->Void)?
+    /// No.032: the shared effect engine that also carries the recorded microphone audio.
+    weak var sfx:MagicAudio?
     /// No.028-C: the outcome of a capture, so 設定「バイブ」 can confirm or warn.
     var onHaptic:((HapticCore.Event)->Void)?
     @Published private(set) var recording=false
@@ -662,7 +668,10 @@ final class MagicMedia: ObservableObject {
     private var photoToken=0
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
+    private var audioInput: AVAssetWriterInput?
     private var adapter: AVAssetWriterInputPixelBufferAdaptor?
+    private var pendingAudio:[RecordingAudioChunk]=[]
+    private var audioRequested=false
     private var url: URL?
     private var started: TimeInterval=0
     private var last: TimeInterval=0
@@ -678,7 +687,17 @@ final class MagicMedia: ObservableObject {
     // pending instead of racing them.
     private let encodeQueue=DispatchQueue(label:"magic.encode",qos:.userInitiated)
     func requestPhoto() { guard !busy else{return}; photo=true;onSound?("ui_shutter"); photoToken+=1; let token=photoToken; busy=true; status=tr("写真を準備中"); DispatchQueue.main.asyncAfter(deadline:.now()+2) { if self.photo && self.photoToken==token {self.photo=false; self.busy=false; self.status=tr("カメラ映像を取得できません")} } }
-    func start() { guard !busy,MagicEditionAccess.video else{return}; recording=true; onSound?("rec_start");busy=true; started=ProcessInfo.processInfo.systemUptime; last=0; dimensions = .zero; status=tr("● 録画中（最大15秒・無音）"); encodeQueue.async { self.count=0; self.encodeFailed=false }; DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} } }
+    func start() {
+        guard !busy,MagicEditionAccess.video else{return}
+        recording=true; busy=true
+        let uptime=ProcessInfo.processInfo.systemUptime
+        started=uptime; last=0; dimensions = .zero; status=tr("● 録画中（最大15秒）")
+        encodeQueue.async { self.count=0; self.encodeFailed=false; self.pendingAudio.removeAll() }
+        // No.032: the effect engine has to be in place before rec_start so the cue itself is recorded.
+        audioRequested=sfx?.beginRecording(started:uptime,emit:{[weak self] chunk in self?.audioArrived(chunk)}) ?? false
+        onSound?("rec_start")
+        DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in if let self, self.recording, ProcessInfo.processInfo.systemUptime-self.started>=14.9 {self.stop()} }
+    }
     func wantsFrame(_ now:TimeInterval)->Bool { photo || (recording && now-last>=1.0/15.0) }
     /// Main thread: one frame of admission, shared by both ingest paths.
     private func admit(_ viewSize:CGSize, now:TimeInterval)->(CGSize,Bool,TimeInterval)? {
@@ -735,7 +754,7 @@ final class MagicMedia: ObservableObject {
             self.accept(image,size:size,now:now,recordingStart:recordingStart,photo:shot)
         }
     }
-    // AR renders camera + virtual objects in one view. No interface or microphone track.
+    // AR renders camera + virtual objects in one view; the interface is not exported.
     func ingestComposite(_ image:UIImage,viewSize:CGSize,now:TimeInterval) {
         guard wantsFrame(now),viewSize.width>0,viewSize.height>0,image.size.width>0,image.size.height>0 else{return}
         let size:CGSize
@@ -782,33 +801,75 @@ final class MagicMedia: ObservableObject {
         i.expectsMediaDataInRealTime=true
         let a=AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:i,sourcePixelBufferAttributes:[kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,kCVPixelBufferWidthKey as String:Int(size.width),kCVPixelBufferHeightKey as String:Int(size.height),kCVPixelBufferIOSurfacePropertiesKey as String:[:]])
         guard w.canAdd(i) else{throw NSError(domain:"MagicMedia",code:3)}; w.add(i)
+        // No.032: AAC track fed with the 44.1 kHz mono mixed PCM (effects + microphone).
+        var sound:AVAssetWriterInput?=nil
+        if audioRequested {
+            let track=AVAssetWriterInput(mediaType:.audio,outputSettings:[AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:RecordingAudio.sampleRate,AVNumberOfChannelsKey:1,AVEncoderBitRateKey:96000],sourceFormatHint:RecordingAudio.formatDescription)
+            track.expectsMediaDataInRealTime=true
+            if w.canAdd(track) { w.add(track); sound=track }
+        }
         guard w.startWriting() else{throw w.error ?? NSError(domain:"MagicMedia",code:4)}
-        w.startSession(atSourceTime:.zero); writer=w; input=i; adapter=a
+        w.startSession(atSourceTime:.zero); writer=w; input=i; adapter=a; audioInput=sound
+        // Audio that arrived before the first video frame set the writer up.
+        if let sound, !pendingAudio.isEmpty {
+            for chunk in pendingAudio { appendAudioChunk(chunk,to:sound,writer:w) }
+            pendingAudio.removeAll()
+        }
     }
     func stop() {
         if photo {photo=false; busy=false; status=tr("撮影を中止しました")}
-        guard recording else{return}; recording=false;onSound?("rec_stop")
+        guard recording else{return}
+        recording=false;onSound?("rec_stop")
         status=tr("動画を保存中")
+        // No.032: flush the audio pipeline first so its last chunks reach encodeQueue before the
+        // finish block marks both inputs finished.
+        if let sfx, sfx.isRecordingAudio {
+            sfx.endRecording { [weak self] in self?.finishVideo() }
+        } else {
+            finishVideo()
+        }
+    }
+    /// Encode queue: finish both tracks after the audio has been flushed.
+    private func finishVideo() {
         encodeQueue.async { [weak self] in
             guard let self=self else{return}
             guard !self.encodeFailed else{return}
             guard self.count>0,let writer=self.writer,let input=self.input,let url=self.url else {
                 self.fail(tr("録画できる映像がありません")); return
             }
-            input.markAsFinished(); self.writer=nil; self.input=nil; self.adapter=nil; self.url=nil
+            input.markAsFinished(); self.audioInput?.markAsFinished()
+            self.writer=nil; self.input=nil; self.audioInput=nil; self.adapter=nil; self.url=nil
             writer.finishWriting { DispatchQueue.main.async { if writer.status == .completed {self.saveVideo(url)} else {try? FileManager.default.removeItem(at:url); self.busy=false;self.status=tr("動画生成に失敗しました");self.onHaptic?(.failed)} } }
         }
+    }
+    /// Any queue (RecordingAudio's mix queue). Chunks are appended in order on the encode queue.
+    private func audioArrived(_ chunk:RecordingAudioChunk) {
+        encodeQueue.async { [weak self] in
+            guard let self else{return}
+            if self.writer == nil {
+                if self.pendingAudio.count<600 { self.pendingAudio.append(chunk) }
+                return
+            }
+            if let input=self.audioInput,let writer=self.writer { self.appendAudioChunk(chunk,to:input,writer:writer) }
+        }
+    }
+    /// encode queue only.
+    private func appendAudioChunk(_ chunk:RecordingAudioChunk,to input:AVAssetWriterInput,writer:AVAssetWriter) {
+        guard writer.status == .writing,input.isReadyForMoreMediaData,
+              let sample=RecordingAudio.makeSampleBuffer(samples:chunk.samples,presentationTime:chunk.presentationTime) else{return}
+        _ = input.append(sample)
     }
     /// Encode queue only: finish cleanup before unlocking UI for a new recording.
     private func fail(_ message:String){
         guard !encodeFailed else{return}
         encodeFailed=true
-        writer?.cancelWriting(); writer=nil; input=nil; adapter=nil
+        writer?.cancelWriting(); writer=nil; input=nil; audioInput=nil; adapter=nil; pendingAudio.removeAll()
         if let url {try? FileManager.default.removeItem(at:url)}; url=nil
         DispatchQueue.main.async { [weak self] in
             guard let self=self else{return}
             self.recording=false; self.busy=false; self.photo=false; self.status=message
         }
+        DispatchQueue.main.async { [weak self] in self?.sfx?.cancelRecording() }
     }
     private func savePhoto(_ image:UIImage){
         let share=FileManager.default.temporaryDirectory.appendingPathComponent("BLOW-MAGIC-"+UUID().uuidString+".jpg")

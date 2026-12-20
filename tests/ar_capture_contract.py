@@ -8,7 +8,7 @@ checks={
 'iOS AR snapshot only': 'let image=view.snapshot()' in s and 'parent.media.ingestComposite(image' in s,
 'iOS separate media owner': '@StateObject private var arMedia=MagicMedia()' in s,
 'iOS view lifecycle stops recording': 'arMedia.stop();capture.stop()' in s and 'coordinator.parent.media.stop()' in s,
-'iOS single video track': 'AVAssetWriterInput(mediaType:.video' in c and 'AVAssetWriterInput(mediaType:.audio' not in c,
+'iOS video and AAC audio tracks': 'AVAssetWriterInput(mediaType:.video' in c and 'AVAssetWriterInput(mediaType:.audio' in c and 'AVFormatIDKey:kAudioFormatMPEG4AAC' in c,
 'iOS Photos add-only': 'requestAuthorization(for:.addOnly)' in c,
 'Android surface-only copy': 'PixelCopy.request(surface,image' in k and 'root.addView(faceOverlay' in k,
 'Android async result invalidation': 'generation!=token' in m and 'image?.recycle();return@obtain' in m,
