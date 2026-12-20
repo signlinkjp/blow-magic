@@ -82,9 +82,9 @@ checks['the high-rate timeline still yields to recording'] = (
 
 # 2. admission before the expensive overlay render
 checks['LIVE frames are admitted before the overlay is rendered'] = (
-    'func ingest(buffer:CVPixelBuffer,viewSize:CGSize,now:TimeInterval,layers:()->[CGImage])' in capture
-    and ingest_buffer.index('admit(viewSize,now:now)') < ingest_buffer.index('let parts=layers()')
-    and ingest_buffer.index('let parts=layers()') < ingest_buffer.index('encodeQueue.async')
+    'func ingest(buffer:CVPixelBuffer,viewSize:CGSize,now:TimeInterval,layers:(CGSize)->[CGImage])' in capture
+    and ingest_buffer.index('admit(viewSize,now:now)') < ingest_buffer.index('let parts=layers(size)')
+    and ingest_buffer.index('let parts=layers(size)') < ingest_buffer.index('encodeQueue.async')
     and 'guard let (size,shot,recordingStart)=admit(viewSize,now:now) else{return}' in ingest_buffer)
 checks['every ingest path shares the one admission helper'] = (
     capture.count('guard frameSlot.wait(timeout:.now())') == 1

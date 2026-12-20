@@ -735,13 +735,13 @@ final class MagicMedia: ObservableObject {
     /// Main thread. The LIVE camera path (No.034). Admission is cheap and happens first; `layers`
     /// renders the overlay only for a frame the encoder really takes — the old code drew the
     /// SwiftUI canvas and a SceneKit snapshot on every tick and admit() then threw the frame away
-    /// while the encoder was busy. `layers` returns the overlay layers bottom to top, each one
-    /// stretched over the camera image in output pixels (the same layout the single UIGraphics
-    /// bitmap used to draw).
-    func ingest(buffer:CVPixelBuffer,viewSize:CGSize,now:TimeInterval,layers:()->[CGImage]) {
+    /// while the encoder was busy. `layers` receives the output pixel size and returns the overlay
+    /// layers bottom to top, each one stretched over the camera image in output pixels (the same
+    /// layout the single UIGraphics bitmap used to draw).
+    func ingest(buffer:CVPixelBuffer,viewSize:CGSize,now:TimeInterval,layers:(CGSize)->[CGImage]) {
         guard let (size,shot,recordingStart)=admit(viewSize,now:now) else{return}
         let slot=frameSlot
-        let parts=layers()
+        let parts=layers(size)
         encodeQueue.async { [weak self] in
             defer {slot.signal()}
             guard let self=self else{return}
