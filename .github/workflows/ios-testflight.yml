@@ -209,13 +209,9 @@ jobs:
           test "$VER" = "$MARKETING_VERSION"
           test "$BLD" = "$BUILD_NUMBER"
           test "$ENC" = "false"
-          for key in NSCameraUsageDescription NSPhotoLibraryAddUsageDescription; do
+          for key in NSCameraUsageDescription NSMicrophoneUsageDescription NSPhotoLibraryAddUsageDescription; do
             /usr/libexec/PlistBuddy -c "Print :$key" "$APP/Info.plist" > /dev/null
           done
-          if /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$APP/Info.plist" > /dev/null 2>&1; then
-            echo "NSMicrophoneUsageDescription must not be present (microphone was removed in No.031)" >&2
-            exit 1
-          fi
           if [ "${{ inputs.internal_beta }}" = "yes" ]; then
             test "$(/usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$APP/Info.plist")" = "true"
             test "$(/usr/libexec/PlistBuddy -c 'Print :LSSupportsOpeningDocumentsInPlace' "$APP/Info.plist")" = "true"
@@ -232,6 +228,7 @@ jobs:
             echo "signing=${{ inputs.signing }}"
             echo "audio_wavs=$(find "$APP/audio" -name '*.wav' | wc -l | tr -d ' ')"
             /usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$APP/Info.plist"
+            /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$APP/Info.plist"
             /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryAddUsageDescription' "$APP/Info.plist"
           } | tee "$RUNNER_TEMP/verification.txt"
           mkdir -p "$RUNNER_TEMP/artifacts"
