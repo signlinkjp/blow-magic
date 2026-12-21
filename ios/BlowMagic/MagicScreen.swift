@@ -172,35 +172,16 @@ struct MagicScreen: View {
                         // the purchase screen and leaves the free T-Rex in place.
                         if !MagicEditionAccess.pro && choice == 1 { creatureChoice = 2; creature = MagicEditionAccess.creature(2); proSheet = true; return }
                         creature = MagicEditionAccess.creature(choice); capture.haptics.play(.creatureToggle) } } }
-                    DisclosureGroup(tr("MY MAGIC CREATURE（持ち込み3D）")) {
-                        if MagicEditionAccess.custom {
-                        Text(tr("端末内のGLB・PNG・JPEGを読み込みます。外部に送信しません。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
-                        Text(tr("対応：GLB（30MBまで）。静的・骨格付き・アニメーション付き・複数パーツに対応。アニメーションは先頭フレームのポーズで表示します。テクスチャは埋め込みPNG（各2048pxまで）。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
-                        Button(tr("ファイルを選ぶ（GLB / PNG / JPEG）")){touch=false;customPicker=true}.disabled(capture.media.busy)
-                        if customImage != nil {
-                            Text(tr("画像の口の位置をタップしてください")).font(.caption2)
-                            HStack{Text(tr("大きさ")).font(.caption2);Slider(value:$customScale,in:0.2...0.85).disabled(capture.media.busy).accessibilityLabel(tr("大きさ"))}
-                            Text("\(Int(customAnchor.x*100))%, \(Int(customAnchor.y*100))%").font(.caption2)
-                            Button(tr("このキャラクターを取り除く")){removeCustom()}.disabled(capture.media.busy)
+                    // No.035: the import panel reads at a glance — headline title, large left-aligned
+                    // description card, and real filled buttons instead of caption-sized text.
+                    DisclosureGroup {
+                        customCreaturePanel
+                    } label: {
+                        HStack(alignment:.firstTextBaseline,spacing:8) {
+                            Image(systemName:"cube.transparent").font(.headline.weight(.semibold)).accessibilityHidden(true)
+                            Text(tr("MY MAGIC CREATURE（持ち込み3D）")).font(.headline.weight(.semibold)).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
                         }
-                        if customScene != nil {
-                            Text(tr("表面をタップするか X / Y / Z で口の位置を調整")).font(.caption2)
-                            ForEach(0..<3,id:\.self){i in HStack{Text(["X","Y","Z"][i]).font(.caption2);Slider(value:Binding(get:{customXYZ[i]},set:{customXYZ[i]=$0}),in:0...1).disabled(capture.media.busy)}}
-                            HStack{Text(tr("向き")).font(.caption2);Slider(value:$customYaw,in:-180...180,step:1).disabled(capture.media.busy).accessibilityLabel(tr("向き"));Text("\(Int(customYaw.rounded()))°").font(.caption2.monospacedDigit())}
-                            Button(tr("このキャラクターを取り除く")){removeCustom()}.disabled(capture.media.busy)
-                        }
-                        HStack{
-                            Button(tr("端末に保存")){saveCustom()}.disabled(capture.media.busy || customBytes==nil || (customScene==nil && customImage==nil))
-                            Button(tr("呼び出す")){loadCustom()}.disabled(capture.media.busy)
-                            Button(tr("保存を削除")){deleteCustom()}.disabled(capture.media.busy)
-                        }.font(.caption)
-                        if let issue=customIssue{Text(tr(issue.message)).font(.caption2).foregroundColor(.orange).fixedSize(horizontal:false,vertical:true)}
-                        if !customMessage.isEmpty{Text(customMessage).font(.caption2).fixedSize(horizontal:false,vertical:true)}
-                        } else {
-                            Text(tr("MY MAGIC CREATUREはPROで使えます。手持ちのGLBや画像を読み込み、口から魔法を放たせられます。")).font(.caption2).fixedSize(horizontal:false,vertical:true)
-                            Button(tr("PROで解放する")){touch=false;proSheet=true}.disabled(capture.media.busy)
-                        }
-                    }.font(.caption)
+                    }
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) { ForEach(Array(Magic.allCases.enumerated()),id:\.element) { item in
                         let m=item.element; let index=item.offset; let unlocked=MagicEditionAccess.magic(index)
                         let chosen = effect == m
@@ -359,6 +340,246 @@ struct MagicScreen: View {
         NSLog("CUSTOM_LAB applying %@ bytes=%d",url.lastPathComponent,bytes.count)
         applyCustom(CustomSavedAsset(bytes:bytes,glb:true,anchor:[0.5,0.65,0.5],scale:0.65))
         touch=true
+    }
+}
+
+// MARK: - No.035 large-type MY MAGIC CREATURE panel
+
+/// No.035: the LIVE panel's importer used to be caption/caption2 lines centered in the
+/// DisclosureGroup, with the file picker and the save / load / delete controls indistinguishable
+/// from plain text. Each action is now its own button: at least 52 pt tall, a filled or outlined
+/// plate, a headline font, a full-width tap area, and a vertical layout that does not squeeze at
+/// 特大 Dynamic Type (labels wrap, nothing is scaled down to fit).
+private extension MagicScreen {
+    @ViewBuilder var customCreaturePanel: some View {
+        if MagicEditionAccess.custom {
+            VStack(alignment:.leading,spacing:12) {
+                customCreatureIntroCard
+                Button { touch=false;customPicker=true } label: {
+                    customCreatureButtonLabel(tr("ファイルを選ぶ（GLB / PNG / JPEG）"),icon:"folder.fill")
+                }
+                .buttonStyle(CustomCreatureButtonStyle(kind:.primary))
+                .disabled(capture.media.busy)
+                if let issue=customIssue { customCreatureNote(tr(issue.message),tint:.orange) }
+                if !customMessage.isEmpty { customCreatureNote(customMessage,tint:.white) }
+                if customImage != nil { customCreatureImageAdjust }
+                if customScene != nil { customCreatureSceneAdjust }
+                customCreatureStoreButtons
+            }
+            .padding(.top,6)
+            .frame(maxWidth:.infinity,alignment:.leading)
+        } else {
+            VStack(alignment:.leading,spacing:12) {
+                customCreatureIntroText(tr("MY MAGIC CREATUREはPROで使えます。手持ちのGLBや画像を読み込み、口から魔法を放たせられます。"))
+                Button { touch=false;proSheet=true } label: {
+                    customCreatureButtonLabel(tr("PROで解放する"),icon:"lock.open.fill")
+                }
+                .buttonStyle(CustomCreatureButtonStyle(kind:.primary))
+                .disabled(capture.media.busy)
+            }
+            .padding(.top,6)
+            .frame(maxWidth:.infinity,alignment:.leading)
+        }
+    }
+
+    var customCreatureIntroCard: some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack(alignment:.top,spacing:8) {
+                Image(systemName:"iphone").font(.subheadline.weight(.semibold)).foregroundStyle(.mint).accessibilityHidden(true)
+                Text(tr("端末内のGLB・PNG・JPEGを読み込みます。外部に送信しません。"))
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal:false,vertical:true)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }
+            Text(tr("対応：GLB（30MBまで）。静的・骨格付き・アニメーション付き・複数パーツに対応。アニメーションは先頭フレームのポーズで表示します。テクスチャは埋め込みPNG（各2048pxまで）。"))
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.92))
+                .lineSpacing(4)
+                .fixedSize(horizontal:false,vertical:true)
+                .frame(maxWidth:.infinity,alignment:.leading)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .customCreatureCard()
+    }
+
+    var customCreatureImageAdjust: some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack(alignment:.top,spacing:8) {
+                Image(systemName:"hand.tap.fill").font(.subheadline.weight(.semibold)).foregroundStyle(.yellow).accessibilityHidden(true)
+                Text(tr("画像の口の位置をタップしてください"))
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal:false,vertical:true)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }
+            VStack(alignment:.leading,spacing:2) {
+                Text(tr("大きさ")).font(.subheadline.weight(.semibold))
+                Slider(value:$customScale,in:0.2...0.85).disabled(capture.media.busy).accessibilityLabel(tr("大きさ"))
+                Text("\(Int(customAnchor.x*100))%, \(Int(customAnchor.y*100))%")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            Button { removeCustom() } label: {
+                customCreatureButtonLabel(tr("このキャラクターを取り除く"),icon:"xmark.circle.fill")
+            }
+            .buttonStyle(CustomCreatureButtonStyle(kind:.destructive))
+            .disabled(capture.media.busy)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .customCreatureCard()
+    }
+
+    var customCreatureSceneAdjust: some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack(alignment:.top,spacing:8) {
+                Image(systemName:"hand.tap.fill").font(.subheadline.weight(.semibold)).foregroundStyle(.yellow).accessibilityHidden(true)
+                Text(tr("表面をタップするか X / Y / Z で口の位置を調整"))
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal:false,vertical:true)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }
+            ForEach(0..<3,id:\.self) { i in
+                HStack(spacing:8) {
+                    Text(["X","Y","Z"][i]).font(.subheadline.weight(.bold)).frame(minWidth:20,alignment:.leading)
+                    Slider(value:Binding(get:{customXYZ[i]},set:{customXYZ[i]=$0}),in:0...1)
+                        .disabled(capture.media.busy)
+                        .accessibilityLabel(["X","Y","Z"][i])
+                }
+            }
+            VStack(alignment:.leading,spacing:2) {
+                HStack {
+                    Text(tr("向き")).font(.subheadline.weight(.semibold))
+                    Spacer(minLength:8)
+                    Text("\(Int(customYaw.rounded()))°")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+                Slider(value:$customYaw,in:-180...180,step:1).disabled(capture.media.busy).accessibilityLabel(tr("向き"))
+            }
+            Button { removeCustom() } label: {
+                customCreatureButtonLabel(tr("このキャラクターを取り除く"),icon:"xmark.circle.fill")
+            }
+            .buttonStyle(CustomCreatureButtonStyle(kind:.destructive))
+            .disabled(capture.media.busy)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .customCreatureCard()
+    }
+
+    var customCreatureStoreButtons: some View {
+        VStack(spacing:10) {
+            Button { saveCustom() } label: {
+                customCreatureButtonLabel(tr("端末に保存"),icon:"square.and.arrow.down.fill")
+            }
+            .buttonStyle(CustomCreatureButtonStyle(kind:.save))
+            .disabled(capture.media.busy || customBytes==nil || (customScene==nil && customImage==nil))
+            Button { loadCustom() } label: {
+                customCreatureButtonLabel(tr("呼び出す"),icon:"arrow.down.doc.fill")
+            }
+            .buttonStyle(CustomCreatureButtonStyle(kind:.secondary))
+            .disabled(capture.media.busy)
+            Button { deleteCustom() } label: {
+                customCreatureButtonLabel(tr("保存を削除"),icon:"trash.fill")
+            }
+            .buttonStyle(CustomCreatureButtonStyle(kind:.destructive))
+            .disabled(capture.media.busy)
+        }
+    }
+
+    func customCreatureNote(_ text:String,tint:Color) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(tint)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal:false,vertical:true)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .padding(12)
+            .background(tint.opacity(0.16),in:RoundedRectangle(cornerRadius:12,style:.continuous))
+    }
+
+    func customCreatureIntroText(_ text:String) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.semibold))
+            .lineSpacing(3)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal:false,vertical:true)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .customCreatureCard()
+    }
+}
+
+@ViewBuilder private func customCreatureButtonLabel(_ title:String,icon:String) -> some View {
+    HStack(spacing:8) {
+        Image(systemName:icon).accessibilityHidden(true)
+        Text(title).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+    }
+}
+
+/// No.035: filled / outlined action plates for the MY MAGIC CREATURE panel. The system styles
+/// are kept for the other panels; these are the big tap targets the import flow needs.
+struct CustomCreatureButtonStyle: ButtonStyle {
+    enum Kind { case primary, save, secondary, destructive }
+    let kind: Kind
+    func makeBody(configuration:Configuration) -> some View {
+        StyledBody(configuration:configuration,kind:kind)
+    }
+    private struct StyledBody: View {
+        let configuration: ButtonStyleConfiguration
+        let kind: Kind
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            configuration.label
+                .font(.headline.bold())
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal:false,vertical:true)
+                .frame(maxWidth:.infinity,minHeight:52)
+                .padding(.horizontal,14)
+                .padding(.vertical,6)
+                .background(fill,in:RoundedRectangle(cornerRadius:16,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).stroke(stroke,lineWidth:1.2))
+                .shadow(color:shadow,radius:8,y:3)
+                .opacity(enabled ? 1 : 0.42)
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .animation(.easeOut(duration:0.12),value:configuration.isPressed)
+        }
+        private var fill: AnyShapeStyle {
+            switch kind {
+            case .primary: return AnyShapeStyle(LinearGradient(colors:[Color(red:0.08,green:0.50,blue:1.0),Color(red:0.32,green:0.28,blue:0.95)],startPoint:.topLeading,endPoint:.bottomTrailing))
+            case .save: return AnyShapeStyle(LinearGradient(colors:[Color(red:0.02,green:0.60,blue:0.48),Color(red:0.02,green:0.46,blue:0.62)],startPoint:.topLeading,endPoint:.bottomTrailing))
+            case .secondary: return AnyShapeStyle(Color.white.opacity(0.17))
+            case .destructive: return AnyShapeStyle(Color.red.opacity(0.28))
+            }
+        }
+        private var stroke: Color {
+            switch kind {
+            case .primary: return Color.white.opacity(0.35)
+            case .save: return Color.white.opacity(0.32)
+            case .secondary: return Color.white.opacity(0.42)
+            case .destructive: return Color.red.opacity(0.85)
+            }
+        }
+        private var shadow: Color {
+            switch kind {
+            case .primary: return Color.blue.opacity(0.35)
+            case .save: return Color.green.opacity(0.28)
+            case .secondary: return Color.black.opacity(0.18)
+            case .destructive: return Color.black.opacity(0.18)
+            }
+        }
+    }
+}
+
+private extension View {
+    /// No.035: the translucent inner card the description and adjustment blocks sit in.
+    func customCreatureCard() -> some View {
+        self
+            .padding(12)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .background(Color.white.opacity(0.08),in:RoundedRectangle(cornerRadius:14,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).stroke(Color.white.opacity(0.16),lineWidth:1))
     }
 }
 
