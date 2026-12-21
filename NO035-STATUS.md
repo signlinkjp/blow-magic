@@ -56,7 +56,15 @@
 - ローカル Swift 6.0.3 で `swiftc -parse ios/BlowMagic/MagicScreen.swift` 構文エラー0。
 - 見た目: SwiftUI の寸法・色・Dynamic Type（L / XXXL=特大 / AX1）を再現した HTML プレビューで確認。
   12言語 × 3サイズ × 4状態（画像読込済／GLB読込済／未読込／PRO未購入）の **144セルで横はみ出し・見切れ0件**。
-- macOS ビルド確認: `native.yml`（workflow_dispatch）の結果を下記「CI」に追記予定。
+- macOS ビルド確認: `native.yml`（workflow_dispatch）**Run 50827650963 = success**
+  （headSha `0f33e85`、https://github.com/signlinkjp/blow-magic/actions/runs/50827650963 ）。
+
+## CI
+
+- `native.yml` Run 50827650963（`0f33e85`）: success。
+  - ios-and-core: Core/sync/rig/parity テスト、iOS simulator build（署名なし）、iPhone arm64 build（署名なし）すべて success。
+  - android: Gradle assembleDebug + testDebugUnitTest success。
+- TestFlight ワークフロー（`ios-testflight.yml`）は未実行・workflow ファイルは未変更。
 
 ## 実機での確認が必要な項目（未検証）
 
