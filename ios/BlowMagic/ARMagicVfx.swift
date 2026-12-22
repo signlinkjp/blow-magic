@@ -22,7 +22,8 @@ import UIKit
 ///
 /// Every system runs in the rig's local space (`isLocal = true`) so the same numbers work at any
 /// AR size scale (0.45× T-Rex … 5× user scale), and emission is driven per frame from
-/// `MagicVfxCore.layers(effect)` by breath power.
+/// `MagicVfxCore.layers(effect)` by breath power: `birthRate` carries the emission (0 stops new
+/// particles while the live ones finish their life), so no extra emitting flag is needed.
 
 final class ARMagicVfxRig {
     private struct Attached {
@@ -56,8 +57,8 @@ final class ARMagicVfxRig {
 
     /// Called once per AR frame. `origin` is the mouth point in the content node's space — the
     /// same point the old sphere particles started from. `effect` is the `Magic.allCases` index
-    /// (0 wind, 2 fire, 4 water); anything else silences every layer and lets the live sprites
-    /// finish their life.
+    /// (0 wind, 2 fire, 4 water); anything else drops every layer's birth rate to 0 and lets the
+    /// live sprites finish their life.
     func update(power raw: Double, effect: Int, origin: SCNVector3) {
         mouth.position = origin
         let p = raw.isFinite ? min(1, max(0, raw)) : 0
@@ -65,7 +66,6 @@ final class ARMagicVfxRig {
             // A new magic starts clean instead of burning the old one's trailing sprites.
             for item in attached where item.effect != effect {
                 item.system.reset()
-                item.system.isEmitting = false
                 item.system.birthRate = 0
             }
             lastEffect = effect
@@ -74,8 +74,6 @@ final class ARMagicVfxRig {
             let rate = item.effect == effect ? MagicVfxCore.birthRate(item.layer, power: p) : 0
             let cg = CGFloat(rate)
             if item.system.birthRate != cg { item.system.birthRate = cg }
-            let emitting = rate > 0.05
-            if item.system.isEmitting != emitting { item.system.isEmitting = emitting }
         }
     }
 }
@@ -131,7 +129,6 @@ enum ARMagicVfxBuilder {
         system.emissionDuration = 1
         system.idleDuration = 0
         system.birthRate = 0
-        system.isEmitting = false
         system.isLocal = true
         system.isLightingEnabled = false
         system.isAffectedByGravity = false

@@ -86,7 +86,8 @@ checks = {
         and 'func update(power raw: Double, effect: Int, origin: SCNVector3)' in vfx
         and 'mouth.position = origin' in vfx,
     'a new magic resets the old layers':
-        'item.system.reset()' in vfx and 'item.system.isEmitting = false' in vfx,
+        'item.system.reset()' in vfx and 'item.system.birthRate = 0' in vfx
+        and 'isEmitting' not in vfx,
 
     # 2. layers match the shared table
     'four layer cases per handled effect, names match the shared table':
@@ -99,7 +100,7 @@ checks = {
     'SCNParticleSystem layers with the required features':
         all(token in vfx for token in (
             'SCNParticleSystem()', 'system.stretchFactor = s.stretch', 'system.propertyControllers = controllers',
-            'system.particleImage = image', 'system.birthRate = cg', 'system.isEmitting = emitting',
+            'system.particleImage = image', 'system.birthRate = cg',
             'controllers[.opacity] = curve(s.opacityCurve, s.opacityTimes)',
             'controllers[.size] = curve(s.sizeCurve, nil)', 'controllers[.color] = colorCurve(ramp, s.colorTimes)',
         )),
