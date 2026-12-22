@@ -46,3 +46,20 @@
   - https://github.com/signlinkjp/blow-magic/actions/runs/51005343786
   - ios-and-core: Core/sync/rig/parity テスト（Swift/Kotlin Edition含む）、CPU比較、iOS simulator build（署名なし）、iPhone arm64 build（署名なし）すべて success。
   - android: Gradle assembleDebug + testDebugUnitTest success。
+
+## TestFlight Build 20
+
+- Run **51006408858**（headSha `f8a921a`、docs追記のみ）: success
+  - https://github.com/signlinkjp/blow-magic/actions/runs/51006408858
+  - 入力: `signing=manual` / `marketing_version=1.0.1` / `build_number=20` / **`internal_beta=no`** / `upload=yes`
+  - ※ plan.md は `internal_beta=yes` だったが、`internal_beta=yes` は `BLOWMAGIC_INTERNAL_BETA` で `EditionPolicy.pro` を常時 true にし（コメントに「never part of an App Store build」と明記）、Info.plist に `UIFileSharingEnabled` 等を追加するため、審査提出ビルドは前回提出の Build 15 と同じ `internal_beta=no` を採用。
+  - ASC Build 20: ID `a50234e1-3a6a-4b48-ba5a-ead2f12fb1bb` / `VALID` / expired false / usesNonExemptEncryption false / preReleaseVersion `1.0.1` / uploaded `2026-12-22T00:09:36-08:00`（17:09:36 JST）。
+
+## App Store 1.0.1 審査提出
+
+- Version `1.0.1` ID `35378d16-6f68-430e-9b69-c56ec4287cce` / `WAITING_FOR_REVIEW` / `releaseType = AFTER_APPROVAL`
+- Review Submission `c40ddc1b-1c3f-42b9-81af-b9409af3a33c` / `WAITING_FOR_REVIEW` / submittedDate `2026-12-22T08:14:04.991Z`（17:14:04 JST）
+- Build 20 紐付け済み。ja / en-US の説明文・What's New・プロモ文を新仕様に更新（ja「マイクは動画撮影時の音声の録音にのみ使用」に修正）。
+- スクリーンショット: 1.0 からコピーされた en-US の 4枚目 `en-04-pro`（旧仕様：Dragon / All six spells をPRO特典と表記）を削除し、ja 3枚・en-US 3枚（すべて COMPLETE）に。
+- 審査メモ（appStoreReviewDetail `71a31847-a0cb-49b7-8d2c-7d998c84e568`）を新仕様に更新。
+- IAP `6848696392`: reviewNote は新仕様に更新（200）。ローカライズ（表示名 `BLOW MAGIC!! PRO` / 説明）は APPROVED バージョンロック（409 STATE_ERROR.IAP_VERSION_UNMODIFIABLE）で変更不可。
