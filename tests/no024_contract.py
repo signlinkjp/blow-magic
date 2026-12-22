@@ -86,7 +86,10 @@ checks = {
     'iOS creature environment is a full equirect with a sun':
         'width: 256, height: 128' in stage_swift and 'Sun: a hot disc' in stage_swift,
     'iOS cast light responds from the first breath':
-        '520 * pow(state.power, 1.5)' in stage_swift,
+        # No.037: the omni now comes from the shared bounded glow table (still 0 at rest, rising
+        # from the first breath through power^1.5, never clipping the PBR facets).
+        'MagicVfxCore.mouthGlow(effect: activeEffect, power: state.power, time: seconds)' in stage_swift
+        and 'pow(p, 1.5)' in (ios / 'MagicVfxCore.swift').read_text(),
     'iOS rim light takes the effect colour':
         'rim.color = UIColor(red: CGFloat(base.0+(tint.0-base.0)*mix)' in stage_swift,
     'iOS stage antialiases at 4x':

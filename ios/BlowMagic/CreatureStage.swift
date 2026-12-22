@@ -397,11 +397,6 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         (0.35,0.75,1), (0.24,0.65,1), (1.00,0.48,0.70)
     ]
     private var magicIntensity: Double = 0
-    private static let magicColors: [UIColor] = [
-        UIColor(red:0.72,green:0.92,blue:1,alpha:1), UIColor(red:0.65,green:0.9,blue:1,alpha:1),
-        UIColor(red:1,green:0.43,blue:0.09,alpha:1), UIColor(red:0.35,green:0.75,blue:1,alpha:1),
-        UIColor(red:0.24,green:0.65,blue:1,alpha:1), UIColor(red:1,green:0.48,blue:0.7,alpha:1)
-    ]
     private var aimScreen: CGPoint?
     private var mouthWorld = Vec3()
     private let lock = NSLock()
@@ -559,7 +554,10 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
             let yaw=atan2(forward.z,forward.x)
             let orientation=Mat4.rotation(axis:Vec3(0,1,0),degrees:yaw*180/Double.pi)
             creatureRoot.simdTransform=CreatureStageLighting.simd(orientation*normaliseMatrix)
-            let light=SCNLight();light.type = .omni;light.intensity=0;light.attenuationEndDistance=2
+            // No.037: a bounded, near-field omni light (see MagicVfxCore.mouthGlow) — the old
+            // 650·p² light at this range clipped every lit PBR facet to the white/yellow "zebra".
+            let light=SCNLight();light.type = .omni;light.intensity=0;light.castsShadow=false
+            light.attenuationStartDistance=0.08;light.attenuationEndDistance=1.4;light.attenuationFalloffExponent=2
             magicLight.light=light;creatureRoot.addChildNode(magicLight)
         }else{
             addLighting()
@@ -576,10 +574,15 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         pose.update(time:time,breathPower:power)
         for (index,node) in boneNodes.enumerated() where index<pose.localMatrices.count {node.simdTransform=CreatureStageLighting.simd(pose.localMatrices[index])}
         let p=pose.mouthWorld
-        magicLight.position=SCNVector3(Float(p.x),Float(p.y),Float(p.z))
-        magicLight.light?.intensity=CGFloat(650*power*power)
-        magicLight.light?.color=Self.magicColors[min(5,max(0,effect))]
-        return creatureRoot.convertPosition(magicLight.position,to:creatureRoot.parent)
+        // No.037: the glow sits a little in front of the lips and is bounded + pulsed through the
+        // shared table, so the jaw and chest catch a warm orange bounce instead of blowing out.
+        let forward=pose.aimWorld
+        let lamp=SCNVector3(Float(p.x+forward.x*0.12),Float(p.y+forward.y*0.12+0.03),Float(p.z+forward.z*0.12))
+        magicLight.position=lamp
+        let glow=MagicVfxCore.mouthGlow(effect:effect,power:power,time:time)
+        magicLight.light?.intensity=CGFloat(glow.intensity)
+        magicLight.light?.color=UIColor(red: CGFloat(glow.r), green: CGFloat(glow.g), blue: CGFloat(glow.b), alpha: 1)
+        return creatureRoot.convertPosition(SCNVector3(Float(p.x),Float(p.y),Float(p.z)),to:creatureRoot.parent)
     }
 
     // ------------------------------------------------------------------ framing
@@ -815,15 +818,16 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
             node.simdTransform = CreatureStageLighting.simd(pose.localMatrices[index])
         }
 
-        // A bounded, smoothly decaying light illuminates the actual model materials. No.024 raises
-        // the cast response from power^2 to power^1.5 and shortens the falloff, so a half breath
-        // lights the mouth without turning the whole creature into an orange statue.
-        let targetIntensity = 520 * pow(state.power, 1.5)
+        // A bounded, smoothly decaying light illuminates the actual model materials. No.024 raised
+        // the cast response from power^2 to power^1.5; No.037 routes both modes through the shared
+        // bounded glow table (MagicVfxCore.mouthGlow) so PBR facets never clip to "zebra" stripes.
+        let glow = MagicVfxCore.mouthGlow(effect: activeEffect, power: state.power, time: seconds)
+        let targetIntensity = glow.intensity
         let blend = 1 - exp(-min(0.05,max(0,dt))*10)
         magicIntensity += (targetIntensity-magicIntensity)*blend
         if magicIntensity < 0.5 { magicIntensity = 0 }
         magicLight.light?.intensity = CGFloat(magicIntensity)
-        magicLight.light?.color = Self.magicColors[activeEffect]
+        magicLight.light?.color = UIColor(red: CGFloat(glow.r), green: CGFloat(glow.g), blue: CGFloat(glow.b), alpha: 1)
         // No.024: the rim light picks up the effect colour and brightens as the cast builds, so
         // the creature is reflected in its own magic instead of only being lit from the front.
         if let rim = rimNode.light {

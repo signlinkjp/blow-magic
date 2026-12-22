@@ -194,6 +194,8 @@ private struct WorldScene: UIViewRepresentable {
         var bounds=WorldMagicCore.Bounds(kind:1)
         var meshNode:SCNNode?
         var worldCreature:CreatureStageController?
+        // No.037: the layered SceneKit fire / wind / water rig (nil until a handled effect is cast).
+        var magicVfx:ARMagicVfxRig?
         var particleNodes:[Int:SCNNode]=[:]
         var particleShapes:[Int:SCNGeometry]=[:]
         // Recycle detached particles; the six effect geometries are shared.
@@ -209,7 +211,7 @@ private struct WorldScene: UIViewRepresentable {
         var faceBusy=false
         var faceGeneration=0
         let faceQueue=DispatchQueue(label:"magic.ar.faces",qos:.userInitiated)
-        init(_ parent:WorldScene){self.parent=parent}
+        init(_ parent:WorldScene){self.parent=parent;DispatchQueue.global(qos:.userInitiated).async{ARMagicTextures.warm()}}
         func message(_ value:String){DispatchQueue.main.async { [weak self] in self?.parent.status=value }}
         func startTimer(){guard running,content != nil,timer==nil else{return};timer=Timer.scheduledTimer(withTimeInterval:frameInterval,repeats:true){[weak self] _ in self?.refresh()}}
         func updateFrameBudget(_ started:Double){
@@ -227,7 +229,7 @@ private struct WorldScene: UIViewRepresentable {
         func stopTimer(){timer?.invalidate();timer=nil}
         func resetTarget(){faceGeneration+=1;target.clear();faces=[];lastFaces = -Double.infinity;simulation.cancelEmission();publishTarget(ready:false)}
         func publishTarget(ready:Bool){let boxes=faces,selected=target.selected;DispatchQueue.main.async{[weak self] in guard let self=self else{return};if self.parent.faceBoxes != boxes {self.parent.faceBoxes=boxes};if self.parent.selectedFace != selected {self.parent.selectedFace=selected};if self.parent.targetReady != ready {self.parent.targetReady=ready}}}
-        func suspend(){guard !suspended || parent.media.recording || parent.placed else{return};suspended=true;parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;filteredARLight=1.0;fastCameraFrames=0;lastCameraTimestamp=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();content?.isHidden=true;setPlaced(false)
+        func suspend(){guard !suspended || parent.media.recording || parent.placed else{return};suspended=true;parent.sound.cancel(mode:"ar");if parent.media.recording {parent.media.stop()};if target.selected != nil || !faces.isEmpty {resetTarget()};simulation.clear();lastTick=0;filteredARLight=1.0;fastCameraFrames=0;lastCameraTimestamp=0;particleNodes.values.forEach{$0.removeFromParentNode()};particleNodes.removeAll();magicVfx?.detach();magicVfx=nil;content?.isHidden=true;setPlaced(false)
             #if DEBUG || BLOWMAGIC_INTERNAL_METRICS
             devMetrics.reset()
             #endif
@@ -237,6 +239,7 @@ private struct WorldScene: UIViewRepresentable {
             placementGeneration+=1
             stopTimer()
             if let anchor=anchor {view?.session.remove(anchor:anchor)}
+            magicVfx=nil
             suspend();content?.removeFromParentNode(); content=nil; anchor=nil; renderedKind=0;meshNode=nil;worldCreature=nil
             message(tr("床にカメラを向け、ゆっくり動かしてタップ"))
         }
@@ -367,6 +370,7 @@ private struct WorldScene: UIViewRepresentable {
             let now=ProcessInfo.processInfo.systemUptime,dt=lastTick==0 ? 1.0/24:now-lastTick;lastTick=now
             if renderedKind != parent.kind {
                 content.childNodes.forEach{$0.removeFromParentNode()};particleNodes.removeAll()
+                magicVfx=nil
                 simulation.clear();bounds=WorldMagicCore.Bounds(kind:parent.kind)
                 let node=SCNNode();content.addChildNode(node);meshNode=node;renderedKind=parent.kind
                 worldCreature=nil
@@ -418,6 +422,14 @@ private struct WorldScene: UIViewRepresentable {
                 origin=CreatureMesh.V(x:Double(p.x),y:Double(p.y),z:Double(p.z))
             }
             simulation.step(dt:dt,input:input,kind:renderedKind,effect:parent.effect,bounds:bounds,tracking:true,aimYaw:aimYaw,mouthOverride:origin)
+            // No.037: fire, wind and water draw as layered SceneKit particle systems at the mouth
+            // (ARMagicVfxRig); bubble, ice and petals keep the sphere nodes below.
+            let vfxOwned=MagicVfxCore.handles(parent.effect)
+            if vfxOwned,magicVfx == nil {let rig=ARMagicVfxRig();rig.attach(to:content);magicVfx=rig}
+            if let vfx=magicVfx {
+                let m=origin ?? bounds.local(CreatureMesh.muzzleLocal(kind:renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow))
+                vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)))
+            }
             parent.sound.update(mode:"ar",effect:parent.effect,kind:renderedKind,power:Float(simulation.power),ready:ready)
             let scale=Float(ARPlacementPolicy.scale(kind:renderedKind,userScale:parent.scale))
             content.scale=SCNVector3(scale,scale,scale)
@@ -427,7 +439,7 @@ private struct WorldScene: UIViewRepresentable {
             for id in Array(particleNodes.keys) where !alive.contains(id) {
                 if let node=particleNodes.removeValue(forKey:id) {node.removeFromParentNode();if particlePool.count<96 {particlePool.append(node)}}
             }
-            for p in simulation.particles {
+            if !vfxOwned { for p in simulation.particles {
                 let node:SCNNode
                 if let old=particleNodes[p.id] {node=old} else {
                     let shape:SCNGeometry
@@ -445,7 +457,7 @@ private struct WorldScene: UIViewRepresentable {
                 node.position=SCNVector3(Float(v.x),Float(v.y),Float(v.z))
                 node.scale=SCNVector3(radius*(p.effect==0 ? 2.4:1),radius,radius)
                 node.opacity=CGFloat(p.opacity*(p.effect==1 ? 0.58:0.9))
-            }
+            } }
             // ARSCNView only: SwiftUI controls and face boxes are separate siblings.
             if let view=view,frame.timestamp>0,parent.media.wantsFrame(now),view.bounds.width>0,view.bounds.height>0 {
                 let image=view.snapshot()

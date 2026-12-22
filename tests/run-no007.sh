@@ -96,3 +96,10 @@ bash tests/run-no029.sh
 # No.034: smooth recording (30 fps pacing, admission before the overlay render, one Core Image
 # composite straight into the writer buffer, offscreen SceneKit snapshots, idempotent preview).
 python3 tests/recording_smooth_contract.py
+
+# No.037: AR fire / wind / water refresh — shared layer table and bounded mouth light (desktop
+# Swift core test) plus the source contract for the SceneKit rig.
+echo "== No.037 AR VFX core and contract"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/MagicVfxCore.swift tests/vfx/main.swift -o "$D/vfx-swift"
+"$D/vfx-swift"
+python3 tests/no037_vfx_contract.py
