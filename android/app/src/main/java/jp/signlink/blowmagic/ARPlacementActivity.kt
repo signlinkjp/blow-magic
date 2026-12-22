@@ -75,7 +75,7 @@ class ARPlacementActivity : ComponentActivity() {
     }}
     private fun showProLocked(){
         AlertDialog.Builder(this)
-            .setTitle("BLOW MAGIC!! PRO")
+            .setTitle("AR MAGIC!! PRO")
             .setMessage(tr("この機能はPROで解放されます")+"\n"+tr("Android版のアプリ内課金は準備中です。"))
             .setPositiveButton(tr("閉じる"),null)
             .show()
@@ -127,9 +127,9 @@ class ARPlacementActivity : ComponentActivity() {
         root.addView(top,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
         val bottom=panel()
         val row=LinearLayout(this)
-        val dragon=button(tr("🐉 ドラゴン")+(if(MagicEditionAccess.pro(this))"" else " PRO")){};val rex=button(tr("🦖 恐竜")){};dragon.alpha=.65f
-        // No.030: free is the T-Rex; the dragon is the PRO creature.
-        dragon.setOnClickListener{if(!MagicEditionAccess.pro(this)){showProLocked();return@setOnClickListener};renderer.kind=MagicEditionAccess.creature(this,1);dragon.alpha=1f;rex.alpha=.65f};rex.setOnClickListener{renderer.kind=MagicEditionAccess.creature(this,2);rex.alpha=1f;dragon.alpha=.65f}
+        val dragon=button(tr("🐉 ドラゴン")){};val rex=button(tr("🦖 恐竜")){};dragon.alpha=.65f
+        // 1.0.1: both the dragon and the T-Rex are free.
+        dragon.setOnClickListener{renderer.kind=MagicEditionAccess.creature(this,1);dragon.alpha=1f;rex.alpha=.65f};rex.setOnClickListener{renderer.kind=MagicEditionAccess.creature(this,2);rex.alpha=1f;dragon.alpha=.65f}
         row.addView(dragon,LinearLayout.LayoutParams(0,-2,1f));row.addView(rex,LinearLayout.LayoutParams(0,-2,1f))
         bottom.addView(row)
         targetSwitch=Switch(this).apply{text=tr("人物を狙う（顔をタップ）");setTextColor(Color.WHITE);isEnabled=false;setOnCheckedChangeListener{_,on->renderer.faceMode=on;renderer.touch=false;renderer.targetReady=false;renderer.resetTargetRequested=true}};bottom.addView(targetSwitch)

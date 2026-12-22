@@ -167,10 +167,8 @@ struct MagicScreen: View {
                     Toggle(capture.front ? tr("口元自動追跡") : tr("相手の顔を自動追跡"), isOn:$autoTrack).font(.caption)
                     Toggle(tr("口を開けて発射（インカメラ）"),isOn:$mouthCast).font(.caption).onChange(of:mouthCast){ capture.setMouthCast($0) }
                     }.font(.caption)
-                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{ on in creature = on ? MagicEditionAccess.creature(creatureChoice) : 0 })).font(.caption).onChange(of:creature){_ in capture.haptics.play(.creatureToggle)}; if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { if MagicEditionAccess.pro {Text(tr("🐉 ドラゴン")).tag(1)} else {Text(tr("🐉 ドラゴン")+" PRO").tag(1)}; Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented).onChange(of:creatureChoice){choice in
-                        // No.030: the dragon is the PRO creature. Tapping it without a purchase opens
-                        // the purchase screen and leaves the free T-Rex in place.
-                        if !MagicEditionAccess.pro && choice == 1 { creatureChoice = 2; creature = MagicEditionAccess.creature(2); proSheet = true; return }
+                    HStack { Toggle(tr("3D合成"),isOn:Binding(get:{creature != 0},set:{ on in creature = on ? MagicEditionAccess.creature(creatureChoice) : 0 })).font(.caption).onChange(of:creature){_ in capture.haptics.play(.creatureToggle)}; if creature != 0 { Picker(tr("キャラ"),selection:$creatureChoice) { Text(tr("🐉 ドラゴン")).tag(1); Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented).onChange(of:creatureChoice){choice in
+                        // 1.0.1: both the dragon and the T-Rex are free.
                         creature = MagicEditionAccess.creature(choice); capture.haptics.play(.creatureToggle) } } }
                     // No.035: the import panel reads at a glance — headline title, large left-aligned
                     // description card, and real filled buttons instead of caption-sized text.
@@ -212,8 +210,8 @@ struct MagicScreen: View {
         .onAppear {
             if initialCreature != 0 { creatureChoice = initialCreature; creature = MagicEditionAccess.creature(initialCreature) }
             if forceCast { touch = true }
-            // No.030: a magic left selected from a previous PRO state must not stay on the bar while
-            // locked; the free default (🫧 泡) takes its place.
+            // 1.0.1: all six magics are free; this only guards against a magic removed in a
+            // future version staying selected.
             if !MagicEditionAccess.magic(Magic.allCases.firstIndex(of: effect) ?? 0) { effect = .bubble }
             if CommandLine.arguments.contains("-proSheet") { proSheet = true }
             // No.025: the render lab keeps the compact cast panel, so the capture shows the flame

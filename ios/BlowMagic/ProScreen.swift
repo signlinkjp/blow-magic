@@ -62,8 +62,6 @@ struct ProScreen: View {
     private var benefitList: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(tr("PROで解放されるもの")).font(.subheadline.bold()).foregroundStyle(.secondary)
-            benefit("🐉", tr("🐉 ドラゴン"), tr("ARでも通常カメラでも、火を吹くドラゴンを召喚できます。"))
-            benefit("✨", tr("全6種類の魔法"), tr("泡・炎・花に加えて、風・氷・水が使えます。"))
             benefit("📦", tr("MY MAGIC CREATURE（持ち込み3D）"), tr("手持ちのGLBや画像を読み込み、口から魔法を放たせられます。"))
         }
     }
@@ -83,7 +81,7 @@ struct ProScreen: View {
     }
 
     private var freeNote: some View {
-        Text(tr("無料版では、恐竜と3種類の魔法、通常/ARカメラ、写真と動画の保存が使えます。"))
+        Text(tr("無料版では、恐竜とドラゴン、全6種類の魔法、通常/ARカメラ、写真と動画の保存が使えます。PROでは、手持ちのGLBや画像を読み込んで魔法を放たせられます。"))
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)

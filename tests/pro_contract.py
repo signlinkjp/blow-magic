@@ -39,7 +39,7 @@ checks = {
     "purchase screen has restore": "await store.restore()" in screen and 'tr("購入を復元")' in screen,
     "purchase screen states one-time purchase": 'tr("買い切りです。サブスクリプションではありません。")' in screen,
     "unlocked from the locked spell tile": "proSheet=true" in magic,
-    "unlocked from the AR screen": "proSheet = true" in ar,
+    "unlocked from the AR screen": "proSheet=true" in ar,
     "purchase entry in settings": 'Button(tr("PROについて"))' in app,
     "restore entry in settings": 'Button(tr("購入を復元"))' in app,
     "products are compiled into the app": "ProStore.swift" in project and "ProScreen.swift" in project,
@@ -66,6 +66,27 @@ for key in paywall:
 # No screen may present a price that the App Store did not give it.
 hardcoded = re.findall(r'Text\("¥300', screen)
 checks["price is never hard-coded as the only option"] = len(hardcoded) == 0
+
+# 1.0.1: PRO is only the external data import (MY MAGIC CREATURE). Every spell and both
+# creatures are free, so the paywall must not sell the dragon or the spells any more.
+checks["paywall sells only the external data import"] = (
+    'benefit("📦", tr("MY MAGIC CREATURE（持ち込み3D）")' in screen
+    and 'benefit("🐉"' not in screen and 'benefit("✨"' not in screen
+)
+checks["paywall states the whole free set"] = (
+    '無料版では、恐竜とドラゴン、全6種類の魔法、通常/ARカメラ、写真と動画の保存が使えます。PROでは、手持ちのGLBや画像を読み込んで魔法を放たせられます。' in screen
+)
+checks["settings free/PRO lines updated"] = (
+    '無料版：恐竜・ドラゴン・全6魔法・通常/ARカメラ・写真と動画（音声付き）' in app
+    and 'PRO：外部データ読み込み（MY MAGIC CREATURE）' in app
+)
+checks["free note is translated in twelve languages"] = all(
+    key in catalog and len(catalog[key]) == 12 and all(v.strip() for v in catalog[key])
+    for key in [
+        "無料版では、恐竜とドラゴン、全6種類の魔法、通常/ARカメラ、写真と動画の保存が使えます。PROでは、手持ちのGLBや画像を読み込んで魔法を放たせられます。",
+        "無料版：恐竜・ドラゴン・全6魔法・通常/ARカメラ・写真と動画（音声付き）",
+        "PRO：外部データ読み込み（MY MAGIC CREATURE）",
+    ])
 
 for name, ok in checks.items():
     print(("PASS" if ok else "FAIL") + " " + name)

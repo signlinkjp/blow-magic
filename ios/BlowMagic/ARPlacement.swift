@@ -74,12 +74,8 @@ struct ARPlacementScreen: View {
                 }
                 if displayMode == 0 {
                 ScrollView { VStack(spacing:8) {
-                    Picker(tr("キャラクター"),selection:$kind){ if MagicEditionAccess.pro {Text(tr("🐉 ドラゴン")).tag(1)} else {Text(tr("🐉 ドラゴン")+" PRO").tag(1)}; Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented)
-                        .onChange(of:kind){ choice in
-                            // No.030: the dragon is the PRO creature; without a purchase the picker
-                            // returns to the free T-Rex and the purchase screen opens.
-                            if !MagicEditionAccess.pro && choice == 1 { kind = 2; proSheet = true }
-                        }
+                    Picker(tr("キャラクター"),selection:$kind){ Text(tr("🐉 ドラゴン")).tag(1); Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented)
+                        // 1.0.1: both the dragon and the T-Rex are free.
                     HStack { Toggle(tr("人物を狙う"),isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? tr("追跡中"):tr("顔をタップ")) : tr("自由方向")).font(.caption) }
                     HStack { Text(tr("サイズ")); Slider(value:$scale,in:0.1...5,step:0.01).accessibilityLabel(tr("サイズ")); Text(String(format:"%.2f×",scale)).font(.caption.monospacedDigit()) }.disabled(arMedia.busy)
                     HStack { Text(tr("向き")); Slider(value:$yaw,in:-180...180,step:1).accessibilityLabel(tr("向き")).disabled(faceMode); Text("\(Int(yaw.rounded()))°").font(.caption.monospacedDigit()) }.disabled(arMedia.busy)

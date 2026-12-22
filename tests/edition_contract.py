@@ -10,12 +10,13 @@ m=read('android/app/src/main/java/jp/signlink/blowmagic/MagicMedia.kt')
 checks={
 'iOS video backend gate':'guard !busy,MagicEditionAccess.video' in c,
 'Android video backend gate':'!MagicEditionAccess.video(activity)' in m,
-# No.030: free is the T-Rex and the dragon is the PRO creature, so the dragon is the option
-# that only appears when PRO is on.
-'iOS dragon gated':all('if MagicEditionAccess.pro {Text(tr("🐉 ドラゴン")).tag(1)}' in v for v in [s,a]),
+# 1.0.1: every spell and both creatures are free, so the dragon appears without any PRO
+# branch on either platform.
+'iOS dragon offered free':all('Text(tr("🐉 ドラゴン")).tag(1)' in v and '🐉 ドラゴン")+" PRO"' not in v for v in [s,a]),
 'iOS free T-Rex always offered':all('Text(tr("🦖 恐竜")).tag(2)' in v for v in [s,a]),
-'Android dragon gated':'if(MagicEditionAccess.pro(this@MainActivity))tr("🐉 ドラゴン")' in k and 'if(!MagicEditionAccess.pro(this)){showProLocked()' in ar,
+'Android dragon offered free':'listOf(tr("🦖 恐竜"),tr("🐉 ドラゴン"))' in k and 'button(tr("🐉 ドラゴン"))' in ar and 'if(position==1 && !MagicEditionAccess.pro(this@MainActivity))' not in k and 'if(!MagicEditionAccess.pro(this)){showProLocked()' not in ar,
 'Android free T-Rex offered':'listOf(tr("🦖 恐竜")' in k and 'MagicEditionAccess.creature(this,2)' in ar,
+'free six spells policy':'static let freeMagics:[Int] = [0,1,2,3,4,5]' in read('ios/BlowMagic/EditionPolicy.swift') and 'val freeMagics=listOf(0,1,2,3,4,5)' in read('android/app/src/main/java/jp/signlink/blowmagic/EditionPolicy.kt'),
 'iOS spells gated by index':s.count('MagicEditionAccess.magic(')>=2 and 'MagicEditionAccess.magic(item.offset)' in a,
 'Android spells gated by index':'MagicEditionAccess.magic(this@MainActivity,i)' in k and 'MagicEditionAccess.magic(this,i)' in ar,
 'iOS MY MAGIC CREATURE gated':'if MagicEditionAccess.custom {' in s,

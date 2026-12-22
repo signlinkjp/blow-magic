@@ -1652,34 +1652,6 @@
       "ตัวอย่าง PRO สำหรับพัฒนา",
       "Xem thử PRO cho phát triển"
     ],
-    "無料版：6種類の魔法・通常カメラ・ドラゴンAR・写真保存": [
-      "無料版：6種類の魔法・通常カメラ・ドラゴンAR・写真保存",
-      "Free: six spells, live camera, dragon AR and photos",
-      "免费：六种魔法、普通相机、龙AR和照片保存",
-      "免費：六種魔法、一般相機、龍AR及照片儲存",
-      "무료: 마법 6종, 일반 카메라, 드래곤 AR, 사진 저장",
-      "Gratis: seis hechizos, cámara, dragón AR y fotos",
-      "Gratuit : six sorts, caméra, dragon RA et photos",
-      "Kostenlos: sechs Zauber, Kamera, Drachen-AR und Fotos",
-      "Grátis: seis magias, câmera, dragão AR e fotos",
-      "Gratis: sei magie, fotocamera, drago AR e foto",
-      "ฟรี: เวท 6 แบบ กล้องปกติ มังกร AR และภาพถ่าย",
-      "Miễn phí: 6 phép, camera, rồng AR và ảnh"
-    ],
-    "PRO：無料版の全機能＋恐竜・動画保存": [
-      "PRO：無料版の全機能＋恐竜・動画保存",
-      "PRO: all free features plus dinosaur and video saving",
-      "PRO：全部免费功能＋恐龙和视频保存",
-      "PRO：全部免費功能＋恐龍及影片儲存",
-      "PRO: 모든 무료 기능과 공룡, 영상 저장",
-      "PRO: todo lo gratis más dinosaurio y vídeos",
-      "PRO : toutes les fonctions gratuites, dinosaure et vidéos",
-      "PRO: alles Kostenlose plus Dino und Videos",
-      "PRO: tudo do grátis mais dinossauro e vídeos",
-      "PRO: tutte le funzioni gratuite più dinosauro e video",
-      "PRO: ทุกฟังก์ชันฟรี พร้อมไดโนเสาร์และบันทึกวิดีโอ",
-      "PRO: mọi tính năng miễn phí, thêm khủng long và lưu video"
-    ],
     "開発用切替です。購入・請求は発生しません。": [
       "開発用切替です。購入・請求は発生しません。",
       "Development preview only. No purchase or charge.",
@@ -2380,48 +2352,6 @@
       "สิ่งที่ PRO ปลดล็อก",
       "Những gì PRO mở khóa"
     ],
-    "ARでも通常カメラでも、火を吹くドラゴンを召喚できます。": [
-      "ARでも通常カメラでも、火を吹くドラゴンを召喚できます。",
-      "Summon a fire-breathing dragon in AR or on the live camera.",
-      "在AR或普通相机中召唤喷火的龙。",
-      "在AR或一般相機中召喚噴火的龍。",
-      "AR이나 일반 카메라에서 불을 뿜는 드래곤을 소환할 수 있습니다.",
-      "Invoca un dragón que escupe fuego en RA o en la cámara normal.",
-      "Invoquez un dragon qui crache du feu en RA ou avec la caméra.",
-      "Beschwöre einen feuerspeienden Drachen in AR oder in der Kamera.",
-      "Invoque um dragão que cospe fogo em AR ou na câmera normal.",
-      "Evoca un drago che sputa fuoco in AR o con la fotocamera.",
-      "เรียกมังกรพ่นไฟได้ทั้งใน AR และกล้องปกติ",
-      "Triệu hồi rồng phun lửa trong AR hoặc camera thường."
-    ],
-    "全6種類の魔法": [
-      "全6種類の魔法",
-      "All six spells",
-      "全部6种魔法",
-      "全部6種魔法",
-      "마법 6종 전부",
-      "Las seis magias",
-      "Les six sorts",
-      "Alle sechs Zauber",
-      "As seis magias",
-      "Tutte e sei le magie",
-      "เวททั้ง 6 แบบ",
-      "Cả 6 phép"
-    ],
-    "泡・炎・花に加えて、風・氷・水が使えます。": [
-      "泡・炎・花に加えて、風・氷・水が使えます。",
-      "Wind, ice and water join bubble, flame and petals.",
-      "除气泡、火焰、花瓣外，还可使用风、冰、水。",
-      "除泡泡、火焰、花瓣外，還可使用風、冰、水。",
-      "거품·불꽃·꽃잎에 더해 바람·얼음·물을 쓸 수 있습니다.",
-      "Además de burbuja, llama y pétalos, usa viento, hielo y agua.",
-      "En plus de bulle, flamme et pétales : vent, glace et eau.",
-      "Zu Blase, Flamme und Blüten kommen Wind, Eis und Wasser.",
-      "Além de bolha, chama e pétalas: vento, gelo e água.",
-      "Oltre a bolla, fiamma e petali: vento, ghiaccio e acqua.",
-      "นอกจากฟอง เปลวไฟ กลีบดอก ยังใช้ลม น้ำแข็ง และน้ำได้",
-      "Ngoài bong bóng, lửa, cánh hoa, có thêm gió, băng và nước."
-    ],
     "手持ちのGLBや画像を読み込み、口から魔法を放たせられます。": [
       "手持ちのGLBや画像を読み込み、口から魔法を放たせられます。",
       "Load your own GLB or image and let it cast magic from its mouth.",
@@ -2435,20 +2365,6 @@
       "Carica il tuo GLB o immagine e fallo lanciare magie dalla bocca.",
       "โหลด GLB หรือภาพของคุณ แล้วให้มันพ่นเวทจากปาก",
       "Tải GLB hoặc ảnh của bạn và để nó phun phép từ miệng."
-    ],
-    "無料版では、恐竜と3種類の魔法、通常/ARカメラ、写真と動画の保存が使えます。": [
-      "無料版では、恐竜と3種類の魔法、通常/ARカメラ、写真と動画の保存が使えます。",
-      "The free app includes the T-Rex, three spells, the live and AR cameras, and photo and video saving.",
-      "免费版包含恐龙、3种魔法、普通/AR相机以及照片和视频保存。",
-      "免費版包含恐龍、3種魔法、一般/AR相機以及照片和影片儲存。",
-      "무료 버전에는 공룡과 마법 3종, 일반/AR 카메라, 사진·영상 저장이 포함됩니다.",
-      "La versión gratis incluye el T-Rex, tres magias, cámara normal y RA, y guardar fotos y vídeos.",
-      "La version gratuite comprend le T-Rex, trois sorts, la caméra et la RA, et l’enregistrement des photos et vidéos.",
-      "Die kostenlose App enthält den T-Rex, drei Zauber, Kamera und AR sowie Speichern von Fotos und Videos.",
-      "A versão grátis inclui o T-Rex, três magias, câmera normal e AR, e salvar fotos e vídeos.",
-      "La versione gratuita include il T-Rex, tre magie, fotocamera e AR, e il salvataggio di foto e video.",
-      "เวอร์ชันฟรีมีไดโนเสาร์ เวท 3 แบบ กล้องปกติ/AR และการบันทึกภาพและวิดีโอ",
-      "Bản miễn phí có khủng long, 3 phép, camera thường/AR và lưu ảnh, video."
     ],
     "PROを購入": [
       "PROを購入",
@@ -2631,34 +2547,6 @@
       "¥300 (tasse incluse, una tantum)",
       "¥300 (รวมภาษี ซื้อครั้งเดียว)",
       "¥300 (đã gồm thuế, mua một lần)"
-    ],
-    "無料版：恐竜・魔法3種（泡・炎・花）・通常/ARカメラ・写真と動画": [
-      "無料版：恐竜・魔法3種（泡・炎・花）・通常/ARカメラ・写真と動画",
-      "Free: T-Rex, three spells (bubble, flame, petals), live & AR camera, photos and videos",
-      "免费：恐龙、3种魔法（气泡·火焰·花瓣）、普通/AR相机、照片和视频",
-      "免費：恐龍、3種魔法（泡泡·火焰·花瓣）、一般/AR相機、照片和影片",
-      "무료: 공룡, 마법 3종(거품·불꽃·꽃잎), 일반/AR 카메라, 사진·영상",
-      "Gratis: T-Rex, tres magias (burbuja, llama, pétalos), cámara y RA, fotos y vídeos",
-      "Gratuit : T-Rex, trois sorts (bulle, flamme, pétales), caméra et RA, photos et vidéos",
-      "Kostenlos: T-Rex, drei Zauber (Blase, Flamme, Blüten), Kamera und AR, Fotos und Videos",
-      "Grátis: T-Rex, três magias (bolha, chama, pétalas), câmera e AR, fotos e vídeos",
-      "Gratis: T-Rex, tre magie (bolla, fiamma, petali), fotocamera e AR, foto e video",
-      "ฟรี: ไดโนเสาร์ เวท 3 แบบ (ฟอง เปลวไฟ กลีบดอก) กล้องปกติ/AR ภาพและวิดีโอ",
-      "Miễn phí: khủng long, 3 phép (bong bóng, lửa, cánh hoa), camera thường/AR, ảnh và video"
-    ],
-    "PRO：ドラゴン・全6魔法・MY MAGIC CREATURE": [
-      "PRO：ドラゴン・全6魔法・MY MAGIC CREATURE",
-      "PRO: dragon, all six spells, MY MAGIC CREATURE",
-      "PRO：龙、全部6种魔法、MY MAGIC CREATURE",
-      "PRO：龍、全部6種魔法、MY MAGIC CREATURE",
-      "PRO: 드래곤, 마법 6종, MY MAGIC CREATURE",
-      "PRO: dragón, las seis magias, MY MAGIC CREATURE",
-      "PRO : dragon, six sorts, MY MAGIC CREATURE",
-      "PRO: Drache, alle sechs Zauber, MY MAGIC CREATURE",
-      "PRO: dragão, seis magias, MY MAGIC CREATURE",
-      "PRO: drago, sei magie, MY MAGIC CREATURE",
-      "PRO: มังกร เวททั้ง 6 และ MY MAGIC CREATURE",
-      "PRO: rồng, 6 phép, MY MAGIC CREATURE"
     ],
     "PROについて": [
       "PROについて",
@@ -3065,6 +2953,48 @@
       "La fotocamera mostra la magia e rileva la posizione del volto, e il microfono registra suoni e voci dell’ambiente mentre registri un video magico. Le posizioni dei volti sono elaborate sul dispositivo, senza identificare persone. Durante la registrazione, effetti sonori e audio del microfono vengono salvati nel video. Fuori dalla registrazione l’audio del microfono non viene salvato. Le riprese si salvano solo su richiesta.",
       "กล้องใช้แสดงเวทมนตร์และตรวจจับตำแหน่งใบหน้า และไมค์ใช้บันทึกเสียงรอบข้างและเสียงพูดขณะถ่ายวิดีโอเวทมนตร์ ตำแหน่งใบหน้าประมวลผลในเครื่อง ไม่ระบุตัวบุคคล ระหว่างอัดจะบันทึกเสียงเอฟเฟกต์และเสียงไมค์ลงในวิดีโอ นอกเหนือจากการอัดจะไม่บันทึกเสียงไมค์ บันทึกผลงานเมื่อสั่งเท่านั้น",
       "Camera dùng để hiển thị phép thuật và xác định vị trí khuôn mặt, mic dùng để ghi âm thanh xung quanh và giọng nói khi quay video phép thuật. Vị trí khuôn mặt xử lý trên thiết bị, không nhận dạng cá nhân. Khi quay, hiệu ứng âm thanh và tiếng mic được ghi vào video. Ngoài lúc quay, âm thanh mic không được lưu. Chỉ lưu ảnh/video khi được yêu cầu."
+    ],
+    "無料版：恐竜・ドラゴン・全6魔法・通常/ARカメラ・写真と動画（音声付き）": [
+      "無料版：恐竜・ドラゴン・全6魔法・通常/ARカメラ・写真と動画（音声付き）",
+      "Free: T-Rex, dragon, all six spells, live & AR camera, photos and videos (with sound)",
+      "免费版：恐龙、龙、全部6种魔法、普通/AR相机、照片和视频（带声音）",
+      "免費版：恐龍、龍、全部6種魔法、一般/AR相機、照片和影片（有聲音）",
+      "무료: 공룡, 드래곤, 마법 6종, 일반/AR 카메라, 사진·영상(소리 포함)",
+      "Gratis: T-Rex, dragón, las seis magias, cámara y RA, fotos y vídeos (con sonido)",
+      "Gratuit : T-Rex, dragon, les six sorts, caméra et RA, photos et vidéos (avec son)",
+      "Kostenlos: T-Rex, Drache, alle sechs Zauber, Kamera und AR, Fotos und Videos (mit Ton)",
+      "Grátis: T-Rex, dragão, as seis magias, câmera e AR, fotos e vídeos (com som)",
+      "Gratis: T-Rex, drago, tutte e sei le magie, fotocamera e AR, foto e video (con audio)",
+      "ฟรี: ไดโนเสาร์ มังกร เวททั้ง 6 กล้องปกติ/AR ภาพและวิดีโอ (มีเสียง)",
+      "Miễn phí: khủng long, rồng, 6 phép, camera thường/AR, ảnh và video (có tiếng)"
+    ],
+    "PRO：外部データ読み込み（MY MAGIC CREATURE）": [
+      "PRO：外部データ読み込み（MY MAGIC CREATURE）",
+      "PRO: external data import (MY MAGIC CREATURE)",
+      "PRO：导入外部数据（MY MAGIC CREATURE）",
+      "PRO：匯入外部資料（MY MAGIC CREATURE）",
+      "PRO: 외부 데이터 불러오기(MY MAGIC CREATURE)",
+      "PRO: importar datos externos (MY MAGIC CREATURE)",
+      "PRO : importer des données externes (MY MAGIC CREATURE)",
+      "PRO: externe Daten importieren (MY MAGIC CREATURE)",
+      "PRO: importar dados externos (MY MAGIC CREATURE)",
+      "PRO: importa dati esterni (MY MAGIC CREATURE)",
+      "PRO: นำเข้าข้อมูลภายนอก (MY MAGIC CREATURE)",
+      "PRO: nhập dữ liệu bên ngoài (MY MAGIC CREATURE)"
+    ],
+    "無料版では、恐竜とドラゴン、全6種類の魔法、通常/ARカメラ、写真と動画の保存が使えます。PROでは、手持ちのGLBや画像を読み込んで魔法を放たせられます。": [
+      "無料版では、恐竜とドラゴン、全6種類の魔法、通常/ARカメラ、写真と動画の保存が使えます。PROでは、手持ちのGLBや画像を読み込んで魔法を放たせられます。",
+      "The free app includes the T-Rex, the dragon, all six spells, the live and AR cameras, and saving photos and videos. With PRO, load your own GLB or image and let it cast magic.",
+      "免费版包含恐龙、龙、全部6种魔法、普通/AR相机以及照片和视频保存。PRO 可导入自己的GLB或图片，让它放出魔法。",
+      "免費版包含恐龍、龍、全部6種魔法、一般/AR相機以及照片和影片儲存。PRO 可匯入自己的GLB或圖片，讓它放出魔法。",
+      "무료 버전에는 공룡, 드래곤, 마법 6종, 일반/AR 카메라, 사진·영상 저장이 포함됩니다. PRO에서는 가지고 있는 GLB나 이미지를 불러와 마법을 쏘게 할 수 있습니다.",
+      "La versión gratis incluye el T-Rex, el dragón, las seis magias, cámara normal y RA, y guardar fotos y vídeos. Con PRO, carga tu GLB o imagen y haz que lance magia.",
+      "La version gratuite comprend le T-Rex, le dragon, les six sorts, la caméra et la RA, et l’enregistrement des photos et vidéos. Avec PRO, chargez votre GLB ou image et faites-lui lancer un sort.",
+      "Die kostenlose App enthält den T-Rex, den Drachen, alle sechs Zauber, Kamera und AR sowie Speichern von Fotos und Videos. Mit PRO lädst du dein GLB oder Bild und lässt es Magie schießen.",
+      "A versão grátis inclui o T-Rex, o dragão, as seis magias, câmera normal e AR, e salvar fotos e vídeos. Com o PRO, carregue seu GLB ou imagem e faça-a lançar magia.",
+      "La versione gratuita include il T-Rex, il drago, tutte e sei le magie, fotocamera e AR, e il salvataggio di foto e video. Con PRO, carica il tuo GLB o immagine e fallo lanciare magie.",
+      "เวอร์ชันฟรีมีไดโนเสาร์ มังกร เวททั้ง 6 กล้องปกติ/AR และการบันทึกภาพและวิดีโอ PRO โหลด GLB หรือภาพของคุณแล้วให้พ่นเวทได้",
+      "Bản miễn phí có khủng long, rồng, 6 phép, camera thường/AR và lưu ảnh, video. Với PRO, tải GLB hoặc ảnh của bạn và để nó phun phép."
     ]
   }
 }

@@ -4,17 +4,17 @@ func check(_ ok:Bool,_ msg:String){if !ok{fatalError(msg)};n+=1}
 for internalBuild in [false,true]{for debug in [false,true]{for preview in [false,true]{for verified in [false,true]{
     check(EditionPolicy.pro(debug:debug,preview:preview,verifiedPurchase:verified,internalBuild:internalBuild)==(verified || internalBuild || (debug && preview)),"entitlement truth table")
 }}}}
-// No.030: free is the T-Rex, PRO is the dragon.
+// 1.0.1: both the dragon and the T-Rex are free.
 for pro in [false,true]{
     check(EditionPolicy.creature(0,pro:pro)==0,"off")
-    check(EditionPolicy.creature(1,pro:pro)==(pro ? 1:0),"dragon is PRO")
+    check(EditionPolicy.creature(1,pro:pro)==1,"dragon is free")
     check(EditionPolicy.creature(2,pro:pro)==2,"T-Rex is free")
     check(EditionPolicy.creature(-1,pro:pro)==0,"invalid")
 }
-// Free spells are 🫧 泡 (1), 🔥 炎 (2) and 🌸 花 (5); the other three come with PRO.
-check(EditionPolicy.freeMagics==[1,2,5],"free spell indices")
+// 1.0.1: all six spells are free; PRO no longer gates any spell.
+check(EditionPolicy.freeMagics==[0,1,2,3,4,5],"free spell indices")
 for index in 0..<6{for pro in [false,true]{
-    check(EditionPolicy.magic(index,pro:pro)==(pro || [1,2,5].contains(index)),"spell \(index) pro=\(pro)")
+    check(EditionPolicy.magic(index,pro:pro),"spell \(index) pro=\(pro)")
 }}
 check(EditionPolicy.magic(6,pro:false)==false && EditionPolicy.magic(-1,pro:false)==false,"spell out of range")
 for pro in [false,true]{
