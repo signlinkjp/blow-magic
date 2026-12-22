@@ -42,4 +42,7 @@
 
 ## CI
 
-- `native.yml` Run: 追記予定
+- `native.yml` Run **51005343786**（headSha `452081a`）: **success**
+  - https://github.com/signlinkjp/blow-magic/actions/runs/51005343786
+  - ios-and-core: Core/sync/rig/parity テスト（Swift/Kotlin Edition含む）、CPU比較、iOS simulator build（署名なし）、iPhone arm64 build（署名なし）すべて success。
+  - android: Gradle assembleDebug + testDebugUnitTest success。
