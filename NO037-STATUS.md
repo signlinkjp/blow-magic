@@ -96,3 +96,15 @@ LIVE（通常カメラ）側のステージライトも `520 * power^1.5` で同
   数値は `tools/lab/ar_vfx_preview.py` のデスクトップ再現で合わせたもので、`isLocal` 依存のスケール等は実機で微調整があり得る。
 - 通常カメラ（LIVE MAGIC）の 2D Canvas エフェクト（`MagicScreen.swift`）と Android 版 AR の球表現は今回未変更（対象は iOS AR の SceneKit 描画）。
 - TestFlight 発火・main マージはトモアキさんの見た目確認後に実行する。
+
+## 1.0.2 として審査提出（2026-12-23 11:40 JST）
+
+- 版上げ：`ios/project.yml` と `ios/BlowMagic.xcodeproj/project.pbxproj` の `MARKETING_VERSION` を `1.0.1` → `1.0.2`（コミット `1f797ba`）。実装（VFX）は `30f5d2d` のまま不変。
+- TestFlight：`ios-testflight.yml` **Run 51229471790**（ref `feat/vfx-fire-wind-realism`、head `1f797ba`）**success**
+  - 入力：`signing=manual` / `marketing_version=1.0.2` / `build_number=21` / **`internal_beta=no`** / `upload=yes`（ログ `bundle=jp.signlink.BlowMagic version=1.0.2 build=21 conditions=''`）
+  - ASC実測：**Build 21** = `51fd3b93-ca41-4874-a948-46f6f0a99553`、`processingState: VALID`、`expired: false`、`usesNonExemptEncryption: false`、uploaded `2026-12-22T18:39:08-08:00`（11:39:08 JST）、preReleaseVersion `1.0.2`。
+- App Store **1.0.2**：ID `44f40938-c0f0-49a7-8e1d-a183c5c0af78` / **`WAITING_FOR_REVIEW`** / **`releaseType: AFTER_APPROVAL`** / Build 21 紐付け済み。公開中 `1.0.1` は `READY_FOR_SALE` のまま。
+- Review Submission：ID `e868cda8-3b9a-4d2c-a8a4-c107735cb749` / **`WAITING_FOR_REVIEW`** / submittedDate `2026-12-23T02:40:28.276Z`（11:40:28 JST）。
+- 引き継ぎ：説明文・プロモ文・キーワード・スクリーンショット（ja 3枚・en-US 3枚、全 COMPLETE）・審査連絡先は 1.0.1 からコピー済み。
+- What's New（ja / en-US）を更新：炎・風・水のAR魔法エフェクト刷新と、口元ライティング（白飛び解消）の記載。
+- 審査メモに「1.0.2の変更」（炎・風・水エフェクト刷新／口元ライティング調整）を追記。IAP `6848696392` は承認済みのため未操作。
