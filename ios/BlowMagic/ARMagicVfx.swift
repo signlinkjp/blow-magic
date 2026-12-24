@@ -29,19 +29,21 @@ final class ARMagicVfxRig {
     private struct Attached {
         let effect: Int
         let layer: MagicVfxCore.Layer
+        let spec: ARMagicLayerSpec
         let system: SCNParticleSystem
     }
     private let mouth = SCNNode()
     private var attached: [Attached] = []
     private var lastEffect = -2
+    private var lastScale = -1.0
 
     init() {
         mouth.name = "magicVfxMouth"
         for effect in MagicVfxCore.effects {
             for layer in MagicVfxCore.layers(effect) {
-                if let system = ARMagicVfxBuilder.system(effect: effect, layer: layer) {
-                    mouth.addParticleSystem(system)
-                    attached.append(Attached(effect: effect, layer: layer, system: system))
+                if let built = ARMagicVfxBuilder.system(effect: effect, layer: layer) {
+                    mouth.addParticleSystem(built.system)
+                    attached.append(Attached(effect: effect, layer: layer, spec: built.spec, system: built.system))
                 }
             }
         }
@@ -57,11 +59,17 @@ final class ARMagicVfxRig {
 
     /// Called once per AR frame. `origin` is the mouth point in the content node's space — the
     /// same point the old sphere particles started from. `effect` is the `Magic.allCases` index
-    /// (0 wind, 2 fire, 4 water); anything else drops every layer's birth rate to 0 and lets the
-    /// live sprites finish their life.
-    func update(power raw: Double, effect: Int, origin: SCNVector3) {
+    /// (0 wind, 1 bubble, 2 fire, 3 ice, 4 water, 5 petals); anything else drops every layer's
+    /// birth rate to 0 and lets the live sprites finish their life.
+    ///
+    /// No.038: `scale` is the 迫力 slider (0.5× … 2.0×). It multiplies the birth rate (density),
+    /// sprite size (also the lifetime size curves), velocity, spread, stretch and the opacity
+    /// curve (0.8× at MAX so overlapping additive sprites do not blow out to white). The mouth
+    /// node is a child of the scaled content node, so model size and pitch carry the whole rig.
+    func update(power raw: Double, effect: Int, origin: SCNVector3, scale rawScale: Double = MagicVfxCore.scaleStandard) {
         mouth.position = origin
         let p = raw.isFinite ? min(1, max(0, raw)) : 0
+        let s = MagicVfxCore.clampScale(rawScale)
         if effect != lastEffect {
             // A new magic starts clean instead of burning the old one's trailing sprites.
             for item in attached where item.effect != effect {
@@ -70,17 +78,45 @@ final class ARMagicVfxRig {
             }
             lastEffect = effect
         }
+        if abs(s - lastScale) > 0.0001 {
+            applyScale(s)
+            lastScale = s
+        }
         for item in attached {
-            let rate = item.effect == effect ? MagicVfxCore.birthRate(item.layer, power: p) : 0
+            let rate = item.effect == effect ? MagicVfxCore.birthRate(item.layer, power: p, scale: s) : 0
             let cg = CGFloat(rate)
             if item.system.birthRate != cg { item.system.birthRate = cg }
+        }
+    }
+
+    /// Push the 迫力 slider into every system once per change. SceneKit's property controllers
+    /// override the static `particleSize` / opacity curves, so both curves are rebuilt with the
+    /// same size and alpha factors; layers without a size curve use `particleSize` directly.
+    private func applyScale(_ raw: Double) {
+        let size = MagicVfxCore.sizeScale(raw)
+        let speed = MagicVfxCore.speedScale(raw)
+        let spread = MagicVfxCore.spreadScale(raw)
+        let stretch = MagicVfxCore.stretchScale(raw)
+        let alpha = MagicVfxCore.alphaScale(raw)
+        for item in attached {
+            let spec = item.spec
+            item.system.particleSize = spec.size * CGFloat(size)
+            item.system.particleVelocity = spec.velocity * CGFloat(speed)
+            item.system.spreadingAngle = min(179, spec.spread * CGFloat(spread))
+            if spec.stretch > 1.01 { item.system.stretchFactor = spec.stretch * CGFloat(stretch) }
+            var controllers = item.system.propertyControllers ?? [:]
+            controllers[.opacity] = ARMagicVfxBuilder.curve(spec.opacityCurve.map { $0 * CGFloat(alpha) }, spec.opacityTimes)
+            if !spec.sizeCurve.isEmpty {
+                controllers[.size] = ARMagicVfxBuilder.curve(spec.sizeCurve.map { $0 * CGFloat(size) }, nil)
+            }
+            item.system.propertyControllers = controllers
         }
     }
 }
 
 // MARK: - Layer configuration
 
-private struct ARMagicLayerSpec {
+struct ARMagicLayerSpec {
     var image: CGImage?
     var life: CGFloat
     var lifeVar: CGFloat = 0
@@ -121,8 +157,9 @@ enum ARMagicVfxBuilder {
     }
 
     /// One SCNParticleSystem per layer. Birth rate starts at 0 and is driven per frame from the
-    /// shared layer table (see ARMagicVfxRig.update).
-    static func system(effect: Int, layer: MagicVfxCore.Layer) -> SCNParticleSystem? {
+    /// shared layer table (see ARMagicVfxRig.update). Returns the spec too so the rig can rescale
+    /// size / velocity / spread / opacity when the 迫力 slider moves.
+    static func system(effect: Int, layer: MagicVfxCore.Layer) -> (system: SCNParticleSystem, spec: ARMagicLayerSpec)? {
         guard let s = spec(effect: effect, name: layer.name) else { return nil }
         let system = SCNParticleSystem()
         system.loops = true
@@ -160,11 +197,11 @@ enum ARMagicVfxBuilder {
         if !s.sizeCurve.isEmpty { controllers[.size] = curve(s.sizeCurve, nil) }
         if let ramp = s.colorRamp { controllers[.color] = colorCurve(ramp, s.colorTimes) }
         system.propertyControllers = controllers
-        return system
+        return (system: system, spec: s)
     }
 
     /// keyframe controller over the particle's own lifetime (0 → 1).
-    private static func curve(_ values: [CGFloat], _ times: [CGFloat]?) -> SCNParticlePropertyController {
+    static func curve(_ values: [CGFloat], _ times: [CGFloat]?) -> SCNParticlePropertyController {
         let animation = CAKeyframeAnimation()
         animation.values = values.map { NSNumber(value: Double($0)) }
         if let times, times.count == values.count {
@@ -188,8 +225,59 @@ enum ARMagicVfxBuilder {
         return SCNParticlePropertyController(animation: animation)
     }
 
-    private static func spec(effect: Int, name: String) -> ARMagicLayerSpec? {
+    static func spec(effect: Int, name: String) -> ARMagicLayerSpec? {
         switch (effect, name) {
+        // ------------------------------------------------------------------ BUBBLE (index 1)
+        case (1, "film"):
+            // ① Soap-bubble films: big translucent iridescent bubbles with a bright rim and two
+            // specular highlights, drifting and swelling as they rise.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.bubble, life: 1.15, lifeVar: 0.35,
+                size: 0.30, sizeVar: 0.10,
+                sizeCurve: [0.10, 0.24, 0.38, 0.48],
+                opacityCurve: [0, 0.92, 0.72, 0], opacityTimes: [0, 0.15, 0.65, 1],
+                velocity: 1.05, velocityVar: 0.5, spread: 20,
+                direction: v3(1, 0.10, 0), acceleration: v3(0.15, 0.55, 0), damping: 0.5,
+                stretch: 1, blend: .alpha, angleVar: 40, spin: 30, spinVar: 40,
+                color: rgb(0.94, 0.99, 1.0), colorVar: v4(0.06, 0.06, 0.04, 0),
+                sorting: .distance)
+        case (1, "globules"):
+            // ② Smaller bubbles filling the cloud out behind the big films.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.bubble, life: 0.80, lifeVar: 0.30,
+                size: 0.11, sizeVar: 0.05,
+                sizeCurve: [0.06, 0.12, 0.18, 0.22],
+                opacityCurve: [0, 0.85, 0.6, 0], opacityTimes: [0, 0.18, 0.62, 1],
+                velocity: 1.6, velocityVar: 0.7, spread: 26,
+                direction: v3(1, 0.06, 0), acceleration: v3(0.15, 0.65, 0), damping: 0.55,
+                stretch: 1, blend: .alpha, angleVar: 180, spin: 45, spinVar: 60,
+                color: rgb(0.80, 0.96, 1.0), colorVar: v4(0.1, 0.08, 0.04, 0),
+                sorting: .distance)
+        case (1, "glints"):
+            // ③ Iridescent sparkle stars: additive white → cyan → pink glints.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.glint, life: 0.60, lifeVar: 0.25,
+                size: 0.06, sizeVar: 0.028,
+                sizeCurve: [0.03, 0.075, 0.05, 0.02],
+                opacityCurve: [0, 1, 0.8, 0], opacityTimes: [0, 0.2, 0.6, 1],
+                velocity: 1.8, velocityVar: 0.9, spread: 30,
+                direction: v3(1, 0.10, 0), acceleration: v3(0.12, 0.5, 0), damping: 0.6,
+                stretch: 1, blend: .additive, angleVar: 180, spin: 90, spinVar: 120,
+                color: rgb(1, 1, 1),
+                colorRamp: [rgb(1.0, 1.0, 1.0), rgb(0.72, 0.98, 1.0), rgb(1.0, 0.72, 0.92)],
+                colorTimes: [0, 0.55, 1])
+        case (1, "mist"):
+            // ④ Soft pale-blue haze around the bubble cloud.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.mist, life: 1.10, lifeVar: 0.35,
+                size: 0.26, sizeVar: 0.08,
+                sizeCurve: [0.16, 0.36, 0.58, 0.66],
+                opacityCurve: [0, 0.42, 0.30, 0], opacityTimes: [0, 0.25, 0.65, 1],
+                velocity: 1.3, velocityVar: 0.5, spread: 24,
+                direction: v3(1, 0.08, 0), acceleration: v3(0.12, 0.45, 0), damping: 0.9,
+                stretch: 1, blend: .alpha, angleVar: 180, spin: 14, spinVar: 14,
+                color: rgb(0.82, 0.95, 1.0), sorting: .distance)
+
         // ------------------------------------------------------------------ FIRE (index 2)
         case (2, "core"):
             // ① White-hot core jet: tight, fast, additive white → yellow.
@@ -297,6 +385,58 @@ enum ARMagicVfxBuilder {
                 color: rgb(1, 1, 1), colorVar: v4(0.35, 0.3, 0.2, 0),
                 sorting: .distance)
 
+        // ------------------------------------------------------------------ ICE (index 3)
+        case (3, "shards"):
+            // ① Ice shards: fast, tumbling faceted crystals that fan out and drop slightly.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.iceShard, life: 0.55, lifeVar: 0.22,
+                size: 0.17, sizeVar: 0.06,
+                sizeCurve: [0.10, 0.22, 0.28, 0.12],
+                opacityCurve: [1, 0.95, 0.62, 0], opacityTimes: [0, 0.28, 0.68, 1],
+                velocity: 3.1, velocityVar: 1.1, spread: 15,
+                direction: v3(1, 0.06, 0), acceleration: v3(0.25, -0.5, 0), damping: 0.3,
+                stretch: 1.5, blend: .additive, angleVar: 360, spin: 200, spinVar: 220,
+                color: rgb(1, 1, 1),
+                colorRamp: [rgb(1.0, 1.0, 1.0), rgb(0.72, 0.94, 1.0), rgb(0.28, 0.66, 1.0)],
+                colorTimes: [0, 0.5, 1])
+        case (3, "core"):
+            // ② White-blue core flash: a tight cold spear leaving the mouth.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.coreJet, life: 0.14, lifeVar: 0.05,
+                size: 0.19, sizeVar: 0.05,
+                sizeCurve: [0.15, 0.13, 0.05],
+                opacityCurve: [1, 0.95, 0], opacityTimes: [0, 0.55, 1],
+                velocity: 2.6, velocityVar: 0.6, spread: 6,
+                direction: v3(1, 0.04, 0), acceleration: v3(0.2, -0.2, 0), damping: 0.45,
+                stretch: 1, blend: .additive, angleVar: 18,
+                color: rgb(0.94, 0.99, 1.0), colorVar: v4(0.02, 0.02, 0.02, 0),
+                colorRamp: [rgb(1.0, 1.0, 1.0), rgb(0.74, 0.93, 1.0), rgb(0.42, 0.76, 1.0)],
+                colorTimes: [0, 0.55, 1])
+        case (3, "snow"):
+            // ③ Snow sparkles: twinkling additive stars that drift down in the cold gust.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.glint, life: 0.95, lifeVar: 0.35,
+                size: 0.06, sizeVar: 0.03,
+                sizeCurve: [0.04, 0.07, 0.05, 0.015],
+                opacityCurve: [0, 1, 0.85, 0], opacityTimes: [0, 0.12, 0.6, 1],
+                velocity: 2.0, velocityVar: 0.9, spread: 28,
+                direction: v3(1, 0.08, 0), acceleration: v3(0.2, -0.45, 0), damping: 0.65,
+                stretch: 1, blend: .additive, angleVar: 180, spin: 110, spinVar: 140,
+                color: rgb(1, 1, 1),
+                colorRamp: [rgb(1.0, 1.0, 1.0), rgb(0.72, 0.94, 1.0), rgb(0.36, 0.72, 1.0)],
+                colorTimes: [0, 0.5, 1])
+        case (3, "mist"):
+            // ④ Frost mist: a cold pale haze around the crystal cloud.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.mist, life: 1.10, lifeVar: 0.35,
+                size: 0.27, sizeVar: 0.08,
+                sizeCurve: [0.16, 0.38, 0.60, 0.68],
+                opacityCurve: [0, 0.40, 0.28, 0], opacityTimes: [0, 0.25, 0.65, 1],
+                velocity: 1.4, velocityVar: 0.5, spread: 22,
+                direction: v3(1, 0.02, 0), acceleration: v3(0.1, -0.45, 0), damping: 1.0,
+                stretch: 1, blend: .alpha, angleVar: 180, spin: 12, spinVar: 12,
+                color: rgb(0.76, 0.90, 1.0), sorting: .distance)
+
         // ------------------------------------------------------------------ WATER (index 4)
         case (4, "jet"):
             // ① High-pressure jet core: dense stretched streaks, translucent white-cyan → deep
@@ -347,6 +487,57 @@ enum ARMagicVfxBuilder {
                 direction: v3(1, 0.02, 0), acceleration: v3(0.1, -0.5, 0), damping: 1.1,
                 stretch: 1, blend: .alpha, angleVar: 180, spin: 12, spinVar: 12,
                 color: rgb(0.78, 0.92, 1.0), sorting: .distance)
+        // ------------------------------------------------------------------ PETALS (index 5)
+        case (5, "petals"):
+            // ① Petals: pink petals tumbling out in a swirl, folding as they turn.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.petal, life: 1.15, lifeVar: 0.40,
+                size: 0.13, sizeVar: 0.05,
+                sizeCurve: [0.10, 0.15, 0.18, 0.12],
+                opacityCurve: [0, 1, 1, 0], opacityTimes: [0, 0.08, 0.72, 1],
+                velocity: 1.7, velocityVar: 0.9, spread: 32,
+                direction: v3(1, 0.10, 0), acceleration: v3(0.15, -0.28, 0), damping: 0.55,
+                stretch: 1, blend: .alpha, angleVar: 360, spin: 220, spinVar: 240,
+                color: rgb(1, 1, 1), colorVar: v4(0.12, 0.16, 0.08, 0),
+                sorting: .distance)
+        case (5, "ribbons"):
+            // ② Pink scent ribbons: long stretched streaks curling through the petal cloud.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.ribbon, life: 0.70, lifeVar: 0.28,
+                size: 0.14, sizeVar: 0.05,
+                sizeCurve: [0.09, 0.16, 0.20, 0.11],
+                opacityCurve: [0, 0.85, 0.55, 0], opacityTimes: [0, 0.18, 0.6, 1],
+                velocity: 2.2, velocityVar: 0.9, spread: 16,
+                direction: v3(1, 0.05, 0), acceleration: v3(0.35, 0.05, 0), damping: 0.2,
+                stretch: 3.6, blend: .alpha, angleVar: 10,
+                color: rgb(1.0, 0.88, 0.94),
+                colorRamp: [rgb(1.0, 0.96, 0.98), rgb(1.0, 0.70, 0.84), rgb(0.96, 0.42, 0.66), rgb(0.86, 0.30, 0.56)],
+                colorTimes: [0, 0.3, 0.7, 1],
+                sorting: .distance)
+        case (5, "sparkles"):
+            // ③ Pink-gold sparkles: additive stars glittering through the swirl.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.glint, life: 0.65, lifeVar: 0.28,
+                size: 0.055, sizeVar: 0.028,
+                sizeCurve: [0.03, 0.075, 0.05, 0.015],
+                opacityCurve: [0, 1, 0.85, 0], opacityTimes: [0, 0.15, 0.6, 1],
+                velocity: 1.9, velocityVar: 0.9, spread: 30,
+                direction: v3(1, 0.12, 0), acceleration: v3(0.15, -0.1, 0), damping: 0.55,
+                stretch: 1, blend: .additive, angleVar: 180, spin: 90, spinVar: 120,
+                color: rgb(1, 1, 1),
+                colorRamp: [rgb(1.0, 1.0, 0.92), rgb(1.0, 0.78, 0.88), rgb(1.0, 0.52, 0.74)],
+                colorTimes: [0, 0.5, 1])
+        case (5, "mist"):
+            // ④ Soft rose haze.
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.mist, life: 1.10, lifeVar: 0.35,
+                size: 0.28, sizeVar: 0.08,
+                sizeCurve: [0.16, 0.38, 0.60, 0.68],
+                opacityCurve: [0, 0.38, 0.26, 0], opacityTimes: [0, 0.25, 0.65, 1],
+                velocity: 1.35, velocityVar: 0.5, spread: 24,
+                direction: v3(1, 0.06, 0), acceleration: v3(0.12, 0.3, 0), damping: 0.95,
+                stretch: 1, blend: .alpha, angleVar: 180, spin: 14, spinVar: 14,
+                color: rgb(1.0, 0.82, 0.90), sorting: .distance)
         default:
             return nil
         }
@@ -374,11 +565,17 @@ enum ARMagicTextures {
     static let waterJet: CGImage? = makeWaterJet()
     static let droplet: CGImage? = makeDroplet()
     static let leaf: CGImage? = makeLeaf()
+    // No.038: bubble / ice / petals textures.
+    static let bubble: CGImage? = makeBubble(seed: 1.9)
+    static let glint: CGImage? = makeGlint()
+    static let iceShard: CGImage? = makeIceShard()
+    static let petal: CGImage? = makePetal(seed: 0.7)
 
     /// Touch every sprite so the pixel loops run on a background queue before the first cast.
     static func warm() {
         _ = flame; _ = coreJet; _ = smoke; _ = ember; _ = ribbon; _ = ring
         _ = mist; _ = foam; _ = waterJet; _ = droplet; _ = leaf
+        _ = bubble; _ = glint; _ = iceShard; _ = petal
     }
 
     // ------------------------------------------------------------------ noise
@@ -585,6 +782,77 @@ enum ARMagicTextures {
             let alpha = clamp01(bead + rim * 0.5 + spec * 0.9)
             let rgb = mix((0.25, 0.62, 1.0), (0.95, 0.99, 1.0), pow(clamp01(1 - r / 0.34), 1.25))
             return (rgb.0, rgb.1, rgb.2, alpha)
+        }
+    }
+
+    /// Bubble (No.038): a soap-film sphere — bright rim, thin iridescent film, one soft specular
+    /// spot. Alpha stays low through the centre so the camera image shows through it.
+    private static func makeBubble(seed: Double) -> CGImage? {
+        makeImage(tile) { px, py in
+            let r = sqrt(px * px + py * py)
+            let rim = exp(-pow((r - 0.40) / 0.055, 2))
+            let film = 0.06 + 0.10 * clamp01(1 - r / 0.42)
+            let n = fbm(px * 4.0 + seed, py * 4.0 + seed * 1.7)
+            let ang = atan2(py, px)
+            let swirl = 0.55 + 0.45 * sin(ang * 2.0 + r * 14.0 + seed + n * 4.0)
+            let edgeFade = clamp01((0.46 - r) / 0.05)
+            let alpha = clamp01(rim * 0.95 + film * (0.5 + 0.5 * swirl) + 0.05 * clamp01(1 - r / 0.42)) * edgeFade
+            let irid = ramp(clamp01(r / 0.42 + 0.14 * sin(ang * 3.0 + seed)), [
+                (0.0, (0.78, 0.95, 1.0)), (0.45, (0.72, 1.0, 0.92)),
+                (0.72, (0.92, 0.78, 1.0)), (1.0, (1.0, 0.80, 0.92))])
+            let spec = exp(-((px + 0.15) * (px + 0.15) + (py - 0.17) * (py - 0.17)) / 0.006)
+            let rimHot = exp(-pow((r - 0.38) / 0.035, 2)) * 0.45
+            let rgb = mix(irid, (1.0, 1.0, 1.0), clamp01(spec + rimHot * clamp01(0.5 - px * 1.2)))
+            return (rgb.0, rgb.1, rgb.2, clamp01(alpha) * 0.92)
+        }
+    }
+
+    /// Glint (No.038): a four-point sparkle star with a hot core (bubble glints, snow, sparkles).
+    private static func makeGlint() -> CGImage? {
+        makeImage(smallTile) { px, py in
+            let r = sqrt(px * px + py * py)
+            let rayX = exp(-pow(py / 0.045, 2)) * pow(clamp01(1 - abs(px) / 0.46), 1.6)
+            let rayY = exp(-pow(px / 0.045, 2)) * pow(clamp01(1 - abs(py) / 0.46), 1.6)
+            let diag = (exp(-pow((px - py) / 0.05, 2)) + exp(-pow((px + py) / 0.05, 2))) * pow(clamp01(1 - r / 0.30), 2.0) * 0.35
+            let core = pow(clamp01(1 - r / 0.11), 2.2)
+            let alpha = clamp01(max(rayX, rayY) + diag + core)
+            let rgb = mix((1.0, 0.98, 0.9), (1.0, 1.0, 1.0), clamp01(core + max(rayX, rayY)))
+            return (rgb.0, rgb.1, rgb.2, alpha)
+        }
+    }
+
+    /// Ice shard (No.038): a long faceted crystal with a bright ridge and a white-hot tip.
+    private static func makeIceShard() -> CGImage? {
+        makeImage(tile) { px, py in
+            let v = clamp01((py + 0.46) / 0.92)
+            let w = 0.15 * sin(Double.pi * clamp01(0.10 + 0.90 * v))
+            let sway = 0.04 * sin(v * 6.0 + 1.2)
+            let u = abs(px - sway) / max(0.012, w)
+            let body = pow(clamp01(1 - u), 0.9) * smooth(0.0, 0.10, v) * (1 - smooth(0.86, 1.0, v))
+            let facet = 0.62 + 0.38 * (u < 0.5 ? 1.0 : 0.72) + 0.08 * sin(v * 18.0)
+            let ridge = exp(-pow(u / 0.12, 2)) * 0.35
+            let alpha = clamp01(body * facet + body * ridge) * 0.95
+            let rgb = mix((0.40, 0.78, 1.0), (0.97, 0.995, 1.0), clamp01(body * ridge * 1.6 + pow(clamp01(1 - u), 3) * 0.55))
+            return (rgb.0, rgb.1, rgb.2, alpha)
+        }
+    }
+
+    /// Petal (No.038): a teardrop rose petal with a darker base, a pale rim and a tip notch.
+    private static func makePetal(seed: Double) -> CGImage? {
+        makeImage(tile) { px, py in
+            let v = clamp01((py + 0.44) / 0.88)
+            let bulge = sin(Double.pi * clamp01(0.18 + 0.82 * v))
+            let taper = pow(max(0, 1 - v), 0.5)
+            let halfW = max(0.02, 0.26 * (max(0.05, bulge * taper) + 0.02))
+            let sway = 0.04 * sin(v * 4.2 + seed)
+            let u = abs(px - sway) / halfW
+            let edge = pow(clamp01(1 - u), 1.1)
+            let torn = 0.80 + 0.20 * fbm(px * 5.0 + seed, py * 5.0 + seed * 1.3)
+            let notch = 1 - 0.45 * exp(-pow(px / 0.045, 2)) * smooth(0.72, 1.0, v)
+            let alpha = clamp01(edge * torn * notch) * smooth(0.0, 0.08, v) * 0.95
+            let shade = 0.78 + 0.22 * sin(v * 6.5 + seed * 2.0)
+            let base = mix((0.86, 0.16, 0.42), (1.0, 0.86, 0.93), clamp01(pow(edge, 1.4) * 0.55 + (1 - v) * 0.35))
+            return (base.0 * shade, base.1 * shade, base.2 * shade, clamp01(alpha))
         }
     }
 

@@ -52,6 +52,13 @@ struct MagicScreen: View {
     // No.025: the flame's size (-1 = automatic: the dragon keeps the No.024 plume, the T-Rex is
     // one step larger). Choosing 小/標準/大 stores the explicit level.
     @AppStorage("magic.flame") private var flameLevel = FlameStyle.auto
+    // No.038: 魔法の迫力 (50%–200%, default MAX) and モデル調整 (size 0.4×–2.5×, pitch -45°…+45°,
+    // yaw 360°). Persisted and shared with AR MAGIC.
+    @AppStorage("magic.vfxPower") private var vfxPower = MagicVfxCore.scaleDefault
+    @AppStorage("magic.modelScale") private var modelScale = MagicModelAdjust.scaleDefault
+    @AppStorage("magic.modelPitch") private var modelPitch = MagicModelAdjust.pitchDefault
+    @AppStorage("magic.modelYaw") private var modelYaw = 0.0
+    @State private var modelPanelOpen = false
     @State private var autoTrack = true
     @State private var origin = CGPoint(x:0.5,y:0.32)
     @State private var creature = 0
@@ -104,9 +111,9 @@ struct MagicScreen: View {
         ZStack {
             // No.028-C: the mirror follows the camera the preview really shows, not the tap.
             CameraPreview(session:capture.previewSession,front:capture.previewFront).ignoresSafeArea()
-            CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw).ignoresSafeArea().allowsHitTesting(false)
+            CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
-                MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil,flameSize:flameLevel).id("\(capture.front)-\(customRevision)")
+                MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil,flameSize:flameLevel,vfxScale:vfxPower,modelScale:modelScale,modelPitch:modelPitch).id("\(capture.front)-\(customRevision)")
                     .allowsHitTesting(false)
                 Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged { value in
                     if customScene != nil {
@@ -153,6 +160,7 @@ struct MagicScreen: View {
                 }
                 if displayMode == 1 {
                     VStack(spacing:6) {
+                        VfxPowerControl(value:$vfxPower, compact:true)
                         flamePicker
                         HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR,held:$touch)
                         MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
@@ -186,6 +194,10 @@ struct MagicScreen: View {
                         Button { if unlocked { capture.sfx.ui("ui_tap");capture.haptics.play(.magicSelect);effect=m } else { touch=false;proSheet=true } } label: { VStack(spacing:2) { Text(tr(m.rawValue)).font(.subheadline.weight(chosen ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.75); if !unlocked { Text("PRO").font(.system(size:9,weight:.bold)).opacity(0.85) } }.frame(maxWidth:.infinity,minHeight:48).background(chosen ? AnyShapeStyle(m.accent.opacity(0.85)) : AnyShapeStyle(Color.white.opacity(unlocked ? 0.10 : 0.05)),in:RoundedRectangle(cornerRadius:12,style:.continuous)).overlay(RoundedRectangle(cornerRadius:12,style:.continuous).stroke(chosen ? Color.white.opacity(0.55) : Color.white.opacity(0.12),lineWidth:1)).shadow(color:chosen ? m.accent.opacity(0.55) : .clear,radius:8) }
                     }}.animation(.easeOut(duration:0.16),value:effect)
                     flamePicker
+                    VfxPowerControl(value:$vfxPower, compact:false)
+                    DisclosureGroup(tr("モデル調整"),isExpanded:$modelPanelOpen) {
+                        ModelAdjustControls(scale:$modelScale,pitch:$modelPitch,yaw:$modelYaw,showYaw:true,scaleRange:MagicModelAdjust.scaleMin...MagicModelAdjust.scaleMax)
+                    }.font(.caption)
                     HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR && !arOpening,held:$touch)
                     MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
                     if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
@@ -623,6 +635,108 @@ struct MediaControls: View {
     }
 }
 
+// MARK: - No.038 魔法の迫力 & モデル調整 controls
+
+/// 迫力 slider for all six spells: 50%–200%, default MAX (200%). Shared by LIVE MAGIC and AR
+/// MAGIC; the value lives in `@AppStorage("magic.vfxPower")` so it survives relaunches.
+/// `compact` keeps the essential panel to one slider row; the full panel adds the four preset
+/// chips (控えめ / 標準 / 大 / MAX). Labels wrap/shrink instead of overflowing at 特大文字.
+struct VfxPowerControl: View {
+    @Binding var value: Double
+    var compact: Bool = false
+    private var shown: Double { MagicVfxCore.clampScale(value) }
+    private var percent: Int { MagicVfxCore.percent(value) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 2 : 6) {
+            HStack(spacing: 6) {
+                Text(tr("魔法の迫力")).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
+                Text("\(percent)%").font(.caption.monospacedDigit()).lineLimit(1)
+            }
+            Slider(value: Binding(get: { shown }, set: { value = MagicVfxCore.clampScale($0) }),
+                   in: MagicVfxCore.scaleMin...MagicVfxCore.scaleMax, step: 0.05)
+                .accessibilityLabel(tr("魔法の迫力"))
+                .accessibilityValue("\(percent)%")
+            if !compact {
+                HStack(spacing: 4) {
+                    ForEach(Array(MagicVfxCore.scalePresets.enumerated()), id: \.offset) { item in
+                        let name = item.element.name; let preset = item.element.value
+                        let selected = abs(shown - preset) < 0.001
+                        Button { value = preset } label: {
+                            Text(tr(name)).font(.caption2.weight(selected ? .bold : .regular))
+                                .lineLimit(1).minimumScaleFactor(0.65)
+                                .frame(maxWidth: .infinity, minHeight: 30)
+                                .background(selected ? Color.white.opacity(0.28) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(selected ? Color.white.opacity(0.6) : Color.white.opacity(0.12), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// モデル調整: size (0.4×–2.5× in LIVE, 0.1×–5× in AR), up/down pitch (-45°…+45°), and the
+/// left/right 360° yaw. Compact sliders with a 0° reset beside each angle. All values are
+/// persisted through @AppStorage bindings owned by the screen.
+struct ModelAdjustControls: View {
+    @Binding var scale: Double
+    @Binding var pitch: Double
+    @Binding var yaw: Double
+    var showYaw: Bool = true
+    var scaleRange: ClosedRange<Double> = MagicModelAdjust.scaleMin...MagicModelAdjust.scaleMax
+    private var shownScale: Double {
+        guard scale.isFinite else { return MagicModelAdjust.scaleDefault }
+        return min(scaleRange.upperBound, max(scaleRange.lowerBound, scale))
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(tr("大きさ")).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 4)
+                    Text(String(format: "%.2f×", shownScale)).font(.caption.monospacedDigit()).lineLimit(1)
+                }
+                Slider(value: Binding(get: { shownScale }, set: { scale = $0 }), in: scaleRange, step: 0.05)
+                    .accessibilityLabel(tr("大きさ"))
+                    .accessibilityValue(String(format: "%.2f×", shownScale))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(tr("上下の向き")).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 4)
+                    Text("\(Int(MagicModelAdjust.pitch(pitch).rounded()))°").font(.caption.monospacedDigit()).lineLimit(1)
+                    Button("0°") { pitch = 0 }.font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .accessibilityLabel(tr("上下の向き") + " 0°")
+                }
+                Slider(value: Binding(get: { MagicModelAdjust.pitch(pitch) }, set: { pitch = $0 }),
+                       in: MagicModelAdjust.pitchMin...MagicModelAdjust.pitchMax, step: 1)
+                    .accessibilityLabel(tr("上下の向き"))
+            }
+            if showYaw {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(tr("左右の向き")).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                        Spacer(minLength: 4)
+                        Text("\(Int(MagicModelAdjust.yaw(yaw).rounded()))°").font(.caption.monospacedDigit()).lineLimit(1)
+                        Button("0°") { yaw = 0 }.font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .accessibilityLabel(tr("左右の向き") + " 0°")
+                    }
+                    Slider(value: Binding(get: { MagicModelAdjust.yaw(yaw) }, set: { yaw = MagicModelAdjust.yaw($0) }),
+                           in: MagicModelAdjust.yawMin...MagicModelAdjust.yawMax, step: 1)
+                        .accessibilityLabel(tr("左右の向き"))
+                }
+            }
+        }
+    }
+}
+
 struct MagicParticles: View {
     @ObservedObject var capture:Capture
     @ObservedObject var stage:CreatureStageHandle
@@ -634,6 +748,10 @@ struct MagicParticles: View {
     var custom3D=false
     /// No.025: 小/標準/大 (-1 = automatic for the chosen creature).
     var flameSize:Int = FlameStyle.auto
+    /// No.038: 迫力 slider (0.5×–2.0×) and モデル調整 scale / pitch for the 2D fallback creature.
+    var vfxScale:Double = MagicVfxCore.scaleDefault
+    var modelScale:Double = MagicModelAdjust.scaleDefault
+    var modelPitch:Double = MagicModelAdjust.pitchDefault
     private func customRect(_ size:CGSize)->CGRect? {
         guard let img=customImage,let r=CustomImageLayout.rect(viewW:Double(size.width),viewH:Double(size.height),imageW:Double(img.size.width),imageH:Double(img.size.height),scale:customScale) else{return nil}
         return CGRect(x:r[0],y:r[1],width:r[2],height:r[3])
@@ -705,15 +823,24 @@ struct MagicParticles: View {
         var start = front ? aim : CGPoint(x:size.width*0.5,y:size.height*0.60)
         if creature != 0 {
             if stage.ready { start = stage.mouthPoint() ?? start }
-            else { let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power),afterglow:afterglow); start=CGPoint(x:layout.x+CGFloat(m.x)*layout.scale,y:layout.y+CGFloat(m.y)*layout.scale) }
+            else {
+                // No.038: the 2D fallback creature follows the same モデル調整 size and pitch.
+                let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power),afterglow:afterglow)
+                let pitched = MagicModelAdjust.liveFallbackPoint(x:m.x,y:m.y,flip:layout.flip,pitchDeg:modelPitch)
+                start=CGPoint(x:layout.x+CGFloat(pitched.x)*layout.scale,y:layout.y+CGFloat(pitched.y)*layout.scale)
+            }
         }
         if custom3D {guard let mouth=stage.mouthPoint() else{emissionCarry=0;return};start=mouth}
         if let r=customRect(size) {start=CGPoint(x:r.minX+r.width*customAnchor.x,y:r.minY+r.height*customAnchor.y)}
         // No.024: the ignition point of this frame, drawn back as the anchored flame root.
         castOrigin = power > 0.025 ? start : nil
         let strength=CGFloat(power)
+        // No.038: 魔法の迫力 slider affects the LIVE canvas too (size, density, speed, spread).
+        let sizeMul=CGFloat(MagicVfxCore.sizeScale(vfxScale))
+        let speedMul=CGFloat(MagicVfxCore.speedScale(vfxScale))
+        let spreadMul=CGFloat(MagicVfxCore.spreadScale(vfxScale))
         var carry = emissionCarry
-        let count = MagicMath.timedSpawn(power:power,live:particles.count,dt:dt,carry:&carry)
+        let count = MagicVfxCore.liveSpawn(power:power,live:particles.count,dt:dt,carry:&carry,scale:vfxScale)
         emissionCarry = carry
         for _ in 0..<count {
             let spread: CGFloat
@@ -730,14 +857,14 @@ struct MagicParticles: View {
                 // No.029: throw it the way the face is turned, in a cone around that direction
                 // rather than always straight up.
                 let angle = atan2(direction.y, direction.x) + CGFloat.random(in:-0.30...0.30)
-                let magnitude = (speed+CGFloat.random(in:0...70))*max(0.35,strength)
+                let magnitude = (speed+CGFloat.random(in:0...70))*max(0.35,strength)*speedMul
                 vx = cos(angle)*magnitude
                 vy = sin(angle)*magnitude
             } else {
-                vx = CGFloat.random(in:-spread...spread)*strength
-                vy = -(speed+CGFloat.random(in:0...100))*max(0.35,strength)
+                vx = CGFloat.random(in:-spread...spread)*strength*spreadMul
+                vy = -(speed+CGFloat.random(in:0...100))*max(0.35,strength)*speedMul
             }
-            let rr: CGFloat = effect == .fire ? CGFloat.random(in:7...15)*(0.6+strength) : (effect == .bubble ? CGFloat.random(in:7...19)*(0.7+strength) : CGFloat.random(in:6...17)*(0.65+strength))
+            let rr: CGFloat = (effect == .fire ? CGFloat.random(in:7...15)*(0.6+strength) : (effect == .bubble ? CGFloat.random(in:7...19)*(0.7+strength) : CGFloat.random(in:6...17)*(0.65+strength)))*sizeMul
             let ttl: Double = effect == .fire ? Double.random(in:0.48...0.78) : (effect == .bubble ? Double.random(in:1.1...2.1) : Double.random(in:0.55...1.15))
             particles.append(Particle(kind:effect,x:start.x,y:start.y,vx:vx,vy:vy,radius:rr,ttl:ttl,spin:Double.random(in:0...6.28),flight:flight,seed:Double.random(in:0...100)))
         }
@@ -746,10 +873,13 @@ struct MagicParticles: View {
         if let m=mouth, ProcessInfo.processInfo.systemUptime-m.time<0.45, let (x,y)=MagicMath.aspectFill(x:Double(m.point.x),y:Double(m.point.y),iw:Double(m.imageSize.width),ih:Double(m.imageSize.height),w:Double(size.width),h:Double(size.height)), x>=0, y>=0, x<=Double(size.width), y<=Double(size.height) { return CGPoint(x:x,y:y) }
         return CGPoint(x:origin.x*size.width,y:origin.y*size.height)
     }
-    func placement(_ size:CGSize,aim:CGPoint)->(x:CGFloat,y:CGFloat,scale:CGFloat,flip:Bool) { let flip=aim.x<size.width*0.5; return (size.width*(flip ? 0.78:0.22),size.height*0.49,min(size.width,size.height)*0.155,flip) }
+    func placement(_ size:CGSize,aim:CGPoint)->(x:CGFloat,y:CGFloat,scale:CGFloat,flip:Bool) { let flip=aim.x<size.width*0.5; return (size.width*(flip ? 0.78:0.22),size.height*0.49,min(size.width,size.height)*0.155*CGFloat(MagicModelAdjust.liveScale(modelScale)),flip) }
     func draw(_ ctx:GraphicsContext,size:CGSize,now:Date,gpuPreview:Bool=false,batch:UIImage?=nil,showAnchor:Bool=false) {
                     // No.025: one multiplier for the flame, from the shared FlameStyle table.
                     let flame=CGFloat(FlameStyle.scale(level:flameSize,creature:creature))
+                    // No.038: opacity guard for the 迫力 slider (0.8× at MAX so big additive
+                    // sprites keep their shape instead of blowing out to a white screen).
+                    let vfxDim=MagicVfxCore.alphaScale(vfxScale)
                     if creature != 0 && !stage.ready {
                         let l=placement(size,aim:target(size)), t=now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
                         // No.026-D: a wide soft pool plus a darker core, so the software creature
@@ -758,8 +888,9 @@ struct MagicParticles: View {
                         ctx.fill(wide,with:.radialGradient(Gradient(colors:[.black.opacity(0.20),.clear]),center:CGPoint(x:l.x,y:l.y+l.scale*0.99),startRadius:0,endRadius:l.scale*1.05))
                         let core=Path(ellipseIn:CGRect(x:l.x-l.scale*0.52,y:l.y+l.scale*0.90,width:l.scale*1.04,height:l.scale*0.20))
                         ctx.fill(core,with:.radialGradient(Gradient(colors:[.black.opacity(0.30),.clear]),center:CGPoint(x:l.x,y:l.y+l.scale*1.00),startRadius:0,endRadius:l.scale*0.52))
+                        let fp:(Double,Double)->CGPoint={ x,y in let p=MagicModelAdjust.liveFallbackPoint(x:x,y:y,flip:l.flip,pitchDeg:modelPitch); return CGPoint(x:l.x+CGFloat(p.x)*l.scale,y:l.y+CGFloat(p.y)*l.scale) }
                         for face in CreatureMesh.frame(kind:creature,flip:l.flip,time:t,power:Double(power),afterglow:afterglow,overlay:true) {
-                            var path=Path(); path.move(to:CGPoint(x:l.x+face.a.x*l.scale,y:l.y+face.a.y*l.scale)); path.addLine(to:CGPoint(x:l.x+face.b.x*l.scale,y:l.y+face.b.y*l.scale)); path.addLine(to:CGPoint(x:l.x+face.c.x*l.scale,y:l.y+face.c.y*l.scale)); path.closeSubpath()
+                            var path=Path(); path.move(to:fp(face.a.x,face.a.y)); path.addLine(to:fp(face.b.x,face.b.y)); path.addLine(to:fp(face.c.x,face.c.y)); path.closeSubpath()
                             let (r,g,b)=MediaMath.litColor(face.color,shade:face.shade,power:Double(power),fire:effect == .fire); ctx.fill(path,with:.color(Color(red:r,green:g,blue:b)))
                         }
                     }
@@ -787,11 +918,11 @@ struct MagicParticles: View {
                         switch p.kind {case .wind:glowStrength=0.14;case .bubble:glowStrength=0.09;case .fire:glowStrength=0.54;case .ice:glowStrength=0.34;case .water:glowStrength=0.09;case .petals:glowStrength=0.08}
                         let glowAlpha=a*a*glowStrength
                         guard glowAlpha >= 0.012 else { continue }
-                        glow.opacity = glowAlpha
+                        glow.opacity = glowAlpha * vfxDim
                         glow.draw(Image(decorative:image,scale:1),in:CGRect(x:gx-gr,y:gy-gr,width:gr*2,height:gr*2))
                     }
                     for p in particles {
-                        let f=p.age/p.ttl, a=max(0,1-f), r=p.radius*(p.kind == .fire ? CGFloat(1+f*1.6) : CGFloat(0.7+f*0.7))
+                        let f=p.age/p.ttl, a=max(0,1-f)*vfxDim, r=p.radius*(p.kind == .fire ? CGFloat(1+f*1.6) : CGFloat(0.7+f*0.7))
                         let x=p.x, y=p.y, center=CGPoint(x:x,y:y), rect=CGRect(x:x-r,y:y-r,width:r*2,height:r*2)
                         // No.024: cull before any drawing work; the margin covers the sprite.
                         let margin = p.kind == .fire ? r*3*max(1,flame) : r*3
@@ -990,7 +1121,7 @@ struct MagicParticles: View {
                     if power > 0.05, let origin=castOrigin {
                         var layer=ctx
                         layer.blendMode = .plusLighter
-                        let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))*(effect == .fire ? flame : 1)
+                        let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))*(effect == .fire ? flame : 1)*CGFloat(MagicVfxCore.sizeScale(vfxScale))
                         if effect == .fire, let puff=MagicSprites.firePuff(3.1) {
                             for k in 0..<3 {
                                 let kd=CGFloat(k)

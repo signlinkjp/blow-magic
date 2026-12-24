@@ -37,11 +37,15 @@ layer_re = re.compile(r'Layer\(name: "(\w+)", birthRate: ([\d.]+), lifeSpan: ([\
 upstream = [(m.group(1), float(m.group(2)), float(m.group(3)), float(m.group(4))) for m in layer_re.finditer(core)]
 expected_layers = {
     0: ['ribbons', 'rings', 'mist', 'debris'],
+    1: ['film', 'globules', 'glints', 'mist'],
     2: ['core', 'flame', 'smoke', 'sparks'],
+    3: ['shards', 'core', 'snow', 'mist'],
     4: ['jet', 'foam', 'droplets', 'mist'],
+    5: ['petals', 'ribbons', 'sparkles', 'mist'],
 }
+TABLES = {0: 'windLayers', 1: 'bubbleLayers', 2: 'fireLayers', 3: 'iceLayers', 4: 'waterLayers', 5: 'petalsLayers'}
 def table(effect):
-    name = {0: 'windLayers', 2: 'fireLayers', 4: 'waterLayers'}[effect]
+    name = TABLES[effect]
     body = core[core.index('static let ' + name):]
     body = body[body.index('= ['):]
     body = body[:body.index(']')]
@@ -58,22 +62,22 @@ live_cap = float(re.search(r'liveCap: Double = ([\d.]+)', core).group(1))
 
 live_peak = 0.0
 for eff, layers in expected_layers.items():
-    body = core[core.index('static let %s' % {0: 'windLayers', 2: 'fireLayers', 4: 'waterLayers'}[eff]):]
+    body = core[core.index('static let %s' % TABLES[eff]):]
     body = body[body.index('= ['):]
     body = body[:body.index(']')]
     rows = layer_re.findall(body)
     live_peak = max(live_peak, sum(float(r[1]) * float(r[2]) for r in rows))
 
 checks = {
-    # 1. rig owns the three effects, spheres stay for the other three
-    'core handles exactly wind, fire and water':
-        'static let effects: [Int] = [0, 2, 4]' in core
-        and 'static func handles(_ effect: Int) -> Bool { effect == 0 || effect == 2 || effect == 4 }' in core,
+    # 1. the rig owns all six effects (No.038), with the sphere path kept only as a fallback
+    'core handles all six spells':
+        'static let effects: [Int] = [0, 1, 2, 3, 4, 5]' in core
+        and 'static func handles(_ effect: Int) -> Bool { (0...5).contains(effect) }' in core,
     'ARPlacement builds the rig and feeds it the mouth point':
         'let vfxOwned=MagicVfxCore.handles(parent.effect)' in ar
         and 'let rig=ARMagicVfxRig();rig.attach(to:content);magicVfx=rig' in ar
-        and 'vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)))' in ar,
-    'ARPlacement keeps the sphere path only for the other effects':
+        and 'vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)),scale:parent.vfxPower)' in ar,
+    'ARPlacement keeps the sphere path as a fallback':
         'if !vfxOwned { for p in simulation.particles {' in ar
         and 'particleShapes[p.effect]=sphere' in ar
         and 'particlePool.popLast() ?? SCNNode()' in ar and 'particlePool.count<96' in ar,
@@ -83,7 +87,7 @@ checks = {
         'DispatchQueue.global(qos:.userInitiated).async{ARMagicTextures.warm()}' in ar,
     'rig emits in the content node local space':
         'system.isLocal = true' in vfx
-        and 'func update(power raw: Double, effect: Int, origin: SCNVector3)' in vfx
+        and 'func update(power raw: Double, effect: Int, origin: SCNVector3, scale rawScale: Double = MagicVfxCore.scaleStandard)' in vfx
         and 'mouth.position = origin' in vfx,
     'a new magic resets the old layers':
         'item.system.reset()' in vfx and 'item.system.birthRate = 0' in vfx
@@ -92,9 +96,9 @@ checks = {
     # 2. layers match the shared table
     'four layer cases per handled effect, names match the shared table':
         all(table(e) == expected_layers[e] == spec_names.get(e) for e in expected_layers)
-        and len(upstream) == 12,
+        and len(upstream) == 24,
     'every layer case returns a system spec':
-        vfx.count('ARMagicLayerSpec(') >= 12,
+        vfx.count('ARMagicLayerSpec(') >= 24,
 
     # 3. SceneKit particle configuration
     'SCNParticleSystem layers with the required features':
@@ -143,7 +147,7 @@ checks = {
         and 'magicLight.light?.color=Self.magicColors' not in stage
         and '520 * pow(state.power, 1.5)' not in stage,
     'AR world mouth light uses the shared bounded glow table':
-        'let glow=MagicVfxCore.mouthGlow(effect:effect,power:power,time:time)' in stage
+        'let glow=MagicVfxCore.mouthGlow(effect:effect,power:power,time:time,scale:vfxScale)' in stage
         and 'magicLight.light?.intensity=CGFloat(glow.intensity)' in stage
         and 'light.attenuationStartDistance=0.08;light.attenuationEndDistance=1.4;light.attenuationFalloffExponent=2' in stage,
     'LIVE stage mouth light uses the same table and keeps the smoothing':
@@ -152,7 +156,7 @@ checks = {
     'glow is capped well below the old 650':
         0 < max_glow <= 650 * 0.15,
     'steady-state live sprites stay under the cap':
-        live_peak <= live_cap and live_cap <= 160,
+        live_peak <= live_cap and live_cap <= 240,
 
     # 5. project, tests and preview ship
     'Xcode project lists both new Swift files':
@@ -163,7 +167,7 @@ checks = {
     'desktop core test is wired into run-no007.sh':
         'MagicVfxCore.swift tests/vfx/main.swift' in run_no007
         and 'python3 tests/no037_vfx_contract.py' in run_no007,
-    'desktop preview script exists and covers all three effects':
+    'desktop preview script exists and covers the three No.037 effects':
         preview.exists() and all(v in preview.read_text() for v in ('fire', 'wind', 'water')),
 }
 

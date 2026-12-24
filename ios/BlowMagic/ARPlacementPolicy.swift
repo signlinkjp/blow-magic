@@ -19,6 +19,32 @@ enum ARPlacementPolicy {
         return x > 180 ? x-360 : (x < -180 ? x+360 : x)
     }
     static func expired(elapsed:Double)->Bool { !elapsed.isFinite || elapsed>retrySeconds }
+    // No.038: AR MAGIC no longer waits for floor detection. A tap (or the ここに置く button)
+    // places the creature straight in front of the camera: 1.2–1.5 m ahead, dropped 1.25 m to a
+    // virtual floor, facing back toward the user. The old raycast helpers below stay so existing
+    // tests and the Android prototype keep compiling; the iOS AR screen no longer calls them.
+    static let frontDistance: Double = 1.35
+    static let frontDistanceMin: Double = 1.2
+    static let frontDistanceMax: Double = 1.5
+    static let frontDrop: Double = 1.25
+    static func frontPoint(cameraX: Double, cameraY: Double, cameraZ: Double,
+                           forwardX: Double, forwardZ: Double, distance: Double = frontDistance) -> (x: Double, y: Double, z: Double) {
+        let len = hypot(forwardX, forwardZ)
+        let fx = len.isFinite && len > 1e-4 ? forwardX / len : 0
+        let fz = len.isFinite && len > 1e-4 ? forwardZ / len : -1
+        let d = distance.isFinite ? min(frontDistanceMax, max(frontDistanceMin, distance)) : frontDistance
+        let cx = cameraX.isFinite ? cameraX : 0
+        let cy = cameraY.isFinite ? cameraY : 0
+        let cz = cameraZ.isFinite ? cameraZ : 0
+        return (cx + fx * d, cy - frontDrop, cz + fz * d)
+    }
+    /// Y rotation (radians, around the vertical axis) that turns the placed creature's +X
+    /// forward back toward the camera, so the user sees its face as soon as it appears.
+    static func frontYaw(placeX: Double, placeZ: Double, cameraX: Double, cameraZ: Double) -> Double {
+        let dx = cameraX - placeX, dz = cameraZ - placeZ
+        guard dx.isFinite, dz.isFinite, abs(dx) + abs(dz) > 1e-4 else { return 0 }
+        return atan2(-dz, dx)
+    }
     // No.023-K: one definition of the four adjacent probes, in a fixed order, so both platforms
     // search the same places in the same sequence. Points outside the view are the caller's
     // problem to drop (a raycast outside the viewport is undefined).

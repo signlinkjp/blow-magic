@@ -24,16 +24,21 @@ struct ARPlacementScreen: View {
     @State private var displayMode = 0 // 0 full, 1 essential controls, 2 viewing
     @State private var kind = 2
     @State private var proSheet=false
-    @State private var scale = 1.0
-    @State private var yaw = 0.0
+    // No.038: モデル調整 + 魔法の迫力 are persisted and shared with LIVE MAGIC.
+    @AppStorage("magic.modelScale") private var scale = MagicModelAdjust.scaleDefault
+    @AppStorage("magic.modelPitch") private var pitch = MagicModelAdjust.pitchDefault
+    @AppStorage("magic.modelYaw") private var yaw = 0.0
+    @AppStorage("magic.vfxPower") private var vfxPower = MagicVfxCore.scaleDefault
     @State private var reset = 0
-    @State private var status = tr("床にカメラを向け、ゆっくり動かしてタップ")
+    @State private var quickPlace = 0
+    @State private var modelPanelOpen = false
+    @State private var status = tr("画面をタップして目の前に配置")
     @State private var allowed = AVCaptureDevice.authorizationStatus(for:.video) == .authorized
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if ARWorldTrackingConfiguration.isSupported && allowed {
-                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, yaw:$yaw, reset:reset, effect:effect, input:Double(touch ? 0.75:0), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace)
+                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, pitch:pitch, yaw:$yaw, reset:reset, effect:effect, input:Double(touch ? 0.75:0), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace, vfxPower:vfxPower, quickPlace:quickPlace)
                     .ignoresSafeArea()
                 if displayMode != 2 { GeometryReader { geo in
                     ForEach(Array(faceBoxes.enumerated()),id:\.offset){item in
@@ -47,7 +52,17 @@ struct ARPlacementScreen: View {
             VStack(spacing:8) {
                 if displayMode != 2 { VStack(spacing:6) {
                     HStack { Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline) }
-                    Text(status).font(.caption).frame(maxWidth:.infinity)
+                    // No.038: no floor scan — place right in front of the camera with one tap or this button.
+                    if !placed {
+                        Button { touch=false;quickPlace += 1 } label: {
+                            Text(tr("ここに置く")).font(.headline).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:44)
+                        }.buttonStyle(.borderedProminent).disabled(phase != .active || arMedia.busy || !ARWorldTrackingConfiguration.isSupported || !allowed)
+                    } else {
+                        Button { touch=false;faceMode=false;reset += 1 } label: {
+                            Label(tr("配置を戻す"),systemImage:"arrow.uturn.backward").font(.subheadline).lineLimit(2).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:36)
+                        }.disabled(arMedia.busy)
+                    }
+                    Text(status).font(.caption).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity)
                 }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14)) }
                 Spacer(minLength:12)
                 HStack {
@@ -65,8 +80,9 @@ struct ARPlacementScreen: View {
                 }
                 if displayMode == 1 {
                     VStack(spacing:6) {
-                        HoldCastButton(label:!placed ? tr("床をタップして配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
-                        MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("床をタップして配置"))
+                        VfxPowerControl(value:$vfxPower, compact:true)
+                        HoldCastButton(label:!placed ? tr("タップで配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
+                        MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("タップで配置"))
                     }.padding(10).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
                 }
                 if displayMode == 2 && arMedia.recording {
@@ -77,9 +93,14 @@ struct ARPlacementScreen: View {
                     Picker(tr("キャラクター"),selection:$kind){ Text(tr("🐉 ドラゴン")).tag(1); Text(tr("🦖 恐竜")).tag(2) }.pickerStyle(.segmented)
                         // 1.0.1: both the dragon and the T-Rex are free.
                     HStack { Toggle(tr("人物を狙う"),isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? tr("追跡中"):tr("顔をタップ")) : tr("自由方向")).font(.caption) }
-                    HStack { Text(tr("サイズ")); Slider(value:$scale,in:0.1...5,step:0.01).accessibilityLabel(tr("サイズ")); Text(String(format:"%.2f×",scale)).font(.caption.monospacedDigit()) }.disabled(arMedia.busy)
-                    HStack { Text(tr("向き")); Slider(value:$yaw,in:-180...180,step:1).accessibilityLabel(tr("向き")).disabled(faceMode); Text("\(Int(yaw.rounded()))°").font(.caption.monospacedDigit()) }.disabled(arMedia.busy)
-                    Button(tr("リセット")) { scale=1; yaw=0 }.disabled(arMedia.busy)
+                    VfxPowerControl(value:$vfxPower, compact:false)
+                    DisclosureGroup(tr("モデル調整"),isExpanded:$modelPanelOpen) {
+                        VStack(alignment:.leading,spacing:8) {
+                            ModelAdjustControls(scale:$scale,pitch:$pitch,yaw:$yaw,showYaw:true,scaleRange:0.1...5)
+                                .disabled(arMedia.busy)
+                            Button(tr("リセット")) { scale=1; pitch=0; yaw=0 }.disabled(arMedia.busy)
+                        }
+                    }.font(.caption)
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:5) {
                         ForEach(Array(Magic.allCases.enumerated()),id:\.offset) { item in
                             let unlocked=MagicEditionAccess.magic(item.offset)
@@ -87,9 +108,9 @@ struct ARPlacementScreen: View {
                             .buttonStyle(.plain).accessibilityAddTraits(effect==item.offset ? .isSelected:[])
                         }
                     }
-                    HoldCastButton(label:!placed ? tr("床をタップして配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
-                    MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("床をタップして配置"))
-                    HStack { Button(tr("配置を解除")) { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text(tr("最大15秒・音声つき")).font(.caption2) }
+                    HoldCastButton(label:!placed ? tr("タップで配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
+                    MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("タップで配置"))
+                    HStack { Button(tr("配置を戻す")) { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text(tr("最大15秒・音声つき")).font(.caption2) }
                 }.padding(12) }.frame(maxHeight:UIScreen.main.bounds.height*0.62).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
                 }
             }.padding(12).buttonStyle(.bordered)
@@ -120,6 +141,7 @@ private struct WorldScene: UIViewRepresentable {
     let touch:Bool
     let kind:Int
     @Binding var scale:Double
+    let pitch:Double
     @Binding var yaw:Double
     let reset:Int
     let effect:Int
@@ -131,6 +153,8 @@ private struct WorldScene: UIViewRepresentable {
     @Binding var targetReady:Bool
     @Binding var faceBoxes:[ARFaceTarget]
     @Binding var selectedFace:ARFaceTarget?
+    let vfxPower:Double
+    let quickPlace:Int
     func makeCoordinator()->Coordinator { Coordinator(self) }
     func makeUIView(context:Context)->ARSCNView {
         let view=ARSCNView(frame:.zero)
@@ -158,7 +182,8 @@ private struct WorldScene: UIViewRepresentable {
         if changed {c.resetTarget()}
         if active && !c.running {
             let config=ARWorldTrackingConfiguration()
-            config.planeDetection=[.horizontal]
+            // No.038: floor detection is gone. No planeDetection scan, no waiting for a horizontal
+            // plane: the creature is placed straight in front of the camera on tap.
             config.isLightEstimationEnabled=true
             view.session.run(config)
             c.running=true
@@ -167,6 +192,7 @@ private struct WorldScene: UIViewRepresentable {
             view.session.pause(); c.running=false;c.placementGeneration+=1;c.stopTimer();c.suspend()
         }
         if reset != c.lastReset { c.clear(); c.lastReset=reset }
+        if quickPlace != c.lastQuickPlace { c.lastQuickPlace=quickPlace; c.placeInFront() }
     }
     static func dismantleUIView(_ view:ARSCNView,coordinator:Coordinator) {
         view.session.pause(); view.delegate=nil; view.session.delegate=nil
@@ -177,6 +203,7 @@ private struct WorldScene: UIViewRepresentable {
         weak var view:ARSCNView?
         var running=false
         var lastReset=0
+        var lastQuickPlace=0
         var placementGeneration=0
         var anchor:ARAnchor?
         var content:SCNNode?
@@ -241,7 +268,7 @@ private struct WorldScene: UIViewRepresentable {
             if let anchor=anchor {view?.session.remove(anchor:anchor)}
             magicVfx=nil
             suspend();content?.removeFromParentNode(); content=nil; anchor=nil; renderedKind=0;meshNode=nil;worldCreature=nil
-            message(tr("床にカメラを向け、ゆっくり動かしてタップ"))
+            message(tr("画面をタップして目の前に配置"))
         }
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool {
             (gestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer is UIRotationGestureRecognizer) ||
@@ -265,11 +292,10 @@ private struct WorldScene: UIViewRepresentable {
                 gesture.rotation=0
             }
         }
-        // Re-anchor only at drag release; retain the current anchor when the raycast fails.
+        // No.038: a pan simply re-centres the creature in front of the camera (no raycast needed).
         @objc func move(_ gesture:UIPanGestureRecognizer){
-            guard gesture.state == .ended,running,parent.placed,!parent.media.busy,!parent.faceMode,let view=view else{return}
-            placementGeneration+=1
-            tryPlacement(gesture.location(in:view),token:placementGeneration,attempt:0)
+            guard gesture.state == .ended,running,parent.placed,!parent.media.busy,!parent.faceMode else{return}
+            placeInFront()
         }
         @objc func place(_ gesture:UITapGestureRecognizer){
             guard running, let view=view else {return}
@@ -282,41 +308,32 @@ private struct WorldScene: UIViewRepresentable {
                 if target.select(faces,x:Double(point.x/view.bounds.width),y:Double(point.y/view.bounds.height),now:now){message(tr("人物を選択しました")) }else{message(tr("顔の枠を1つタップしてください"))}
                 return
             }
-            placementGeneration+=1
-            tryPlacement(point,token:placementGeneration,attempt:0)
+            // No.038: tap anywhere on the camera view places immediately in front of the camera.
+            if content == nil { placeInFront() }
         }
-        // Keep a tap for up to 2 seconds while the plane map converges.
-        // An estimated plane is allowed only after exact/extended existing planes have failed.
-        private func tryPlacement(_ point:CGPoint,token:Int,attempt:Int){
-            guard running,token==placementGeneration,let view=view,!parent.media.busy,!parent.faceMode else{return}
-            if let frame=view.session.currentFrame,case .normal=frame.camera.trackingState {
-                let camera=frame.camera.transform.columns.3
-                func valid(_ hit:ARRaycastResult)->Bool {
-                    let t=hit.worldTransform.columns.3
-                    let distance=simd_length(SIMD3<Float>(t.x-camera.x,t.y-camera.y,t.z-camera.z))
-                    return ARPlacementPolicy.accepts(distance:Double(distance),belowCamera:Double(camera.y-t.y))
-                }
-                func ray(_ p:CGPoint,_ mode:ARRaycastQuery.Target)->ARRaycastResult? {
-                    guard view.bounds.contains(p),let query=view.raycastQuery(from:p,allowing:mode,alignment:.horizontal) else{return nil}
-                    return view.session.raycast(query).first(where:valid)
-                }
-                let radius=min(view.bounds.width,view.bounds.height)*CGFloat(ARPlacementPolicy.neighborFraction)
-                let nearby=ARPlacementPolicy.neighbors(x:Double(point.x),y:Double(point.y),radius:Double(radius)).map{CGPoint(x:$0.x,y:$0.y)}
-                let exact=ray(point,.existingPlaneGeometry)
-                let extended=exact == nil ? ray(point,.existingPlaneInfinite):nil
-                let neighbor=(exact == nil && extended == nil) ? nearby.lazy.compactMap{ray($0,.existingPlaneGeometry)}.first:nil
-                let estimated=(attempt>=3 && exact == nil && extended == nil && neighbor == nil) ? ray(point,.estimatedPlane):nil
-                if let hit=exact ?? extended ?? neighbor ?? estimated {
-                    resetTarget();clear()
-                    let next=ARAnchor(transform:hit.worldTransform)
-                    anchor=next;view.session.add(anchor:next)
-                    message(tr("配置しました。魔法を放つボタンで発射できます"))
-                    return
-                }
+        /// No.038: instant front placement — no plane detection, no raycast, no waiting.
+        /// The anchor sits 1.35 m ahead of the camera on a virtual floor (1.25 m below the lens)
+        /// and faces the user. Scale, pitch and yaw keep working on the placed model, and the
+        /// VFX rig / mouth light are children of the content node so magic follows them.
+        func placeInFront(){
+            guard running,let view=view,!parent.media.busy else{return}
+            guard let frame=view.session.currentFrame,case .normal=frame.camera.trackingState else{message(tr("カメラ準備中"));return}
+            if parent.faceMode { return }
+            resetTarget()
+            if anchor != nil || content != nil {
+                clear()
             }
-            guard !ARPlacementPolicy.expired(elapsed:Double(attempt+1)*ARPlacementPolicy.retryInterval) else{message(tr("床を認識できません。ゆっくりカメラを動かしてください"));return}
-            message(tr("空間を認識中です"))
-            DispatchQueue.main.asyncAfter(deadline:.now()+ARPlacementPolicy.retryInterval){[weak self] in self?.tryPlacement(point,token:token,attempt:attempt+1)}
+            let cam=frame.camera.transform
+            let cx=Double(cam.columns.3.x),cy=Double(cam.columns.3.y),cz=Double(cam.columns.3.z)
+            let fx=Double(-cam.columns.2.x),fz=Double(-cam.columns.2.z)
+            let p=ARPlacementPolicy.frontPoint(cameraX:cx,cameraY:cy,cameraZ:cz,forwardX:fx,forwardZ:fz)
+            let yawRad=ARPlacementPolicy.frontYaw(placeX:p.x,placeZ:p.z,cameraX:cx,cameraZ:cz)
+            let q=simd_quatf(angle:Float(yawRad),axis:SIMD3<Float>(0,1,0))
+            var transform=simd_float4x4(q)
+            transform.columns.3=SIMD4<Float>(Float(p.x),Float(p.y),Float(p.z),1)
+            let next=ARAnchor(transform:transform)
+            anchor=next;view.session.add(anchor:next)
+            message(tr("配置しました。長押しで発射"))
         }
         func renderer(_ renderer:SCNSceneRenderer,didAdd node:SCNNode,for anchor:ARAnchor){
             DispatchQueue.main.async { [weak self, weak node] in
@@ -417,7 +434,7 @@ private struct WorldScene: UIViewRepresentable {
             }else{aimYaw=parent.yaw*Double.pi/180;ready=true}
             let input=ready ? parent.input:0
             var origin:CreatureMesh.V?=nil
-            if let detail=worldCreature,let p=detail.updateWorld(time:simulation.time,power:simulation.power,effect:parent.effect),
+            if let detail=worldCreature,let p=detail.updateWorld(time:simulation.time,power:simulation.power,effect:parent.effect,vfxScale:parent.vfxPower),
                p.x.isFinite,p.y.isFinite,p.z.isFinite {
                 origin=CreatureMesh.V(x:Double(p.x),y:Double(p.y),z:Double(p.z))
             }
@@ -428,12 +445,15 @@ private struct WorldScene: UIViewRepresentable {
             if vfxOwned,magicVfx == nil {let rig=ARMagicVfxRig();rig.attach(to:content);magicVfx=rig}
             if let vfx=magicVfx {
                 let m=origin ?? bounds.local(CreatureMesh.muzzleLocal(kind:renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow))
-                vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)))
+                vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)),scale:parent.vfxPower)
             }
             parent.sound.update(mode:"ar",effect:parent.effect,kind:renderedKind,power:Float(simulation.power),ready:ready)
             let scale=Float(ARPlacementPolicy.scale(kind:renderedKind,userScale:parent.scale))
             content.scale=SCNVector3(scale,scale,scale)
-            content.eulerAngles.y=Float(aimYaw)
+            // No.038: yaw around Y then pitch around the creature's local Z (forward +X → +Y up),
+            // so the mouth rig, its light and the whole creature tilt together with the slider.
+            let pitchRad=Float(MagicModelAdjust.arPitchAngle(parent.pitch))
+            content.simdOrientation=simd_quatf(angle:Float(aimYaw),axis:SIMD3<Float>(0,1,0)) * simd_quatf(angle:pitchRad,axis:SIMD3<Float>(0,0,1))
             if worldCreature==nil {meshNode?.geometry=Self.model(renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow,bounds:bounds).geometry}
             let alive=Set(simulation.particles.map{$0.id})
             for id in Array(particleNodes.keys) where !alive.contains(id) {
@@ -466,7 +486,7 @@ private struct WorldScene: UIViewRepresentable {
         }
         func session(_ session:ARSession,didFailWithError error:Error){message(tr("ARを開始できません。通常カメラに戻ってください"));DispatchQueue.main.async{[weak self] in self?.running=false;self?.stopTimer();self?.suspend()}}
         func sessionWasInterrupted(_ session:ARSession){message(tr("ARが中断されました"));DispatchQueue.main.async{[weak self] in self?.resetTarget();self?.suspend()}}
-        func sessionInterruptionEnded(_ session:ARSession){message(tr("床を再認識して配置してください"));DispatchQueue.main.async{[weak self] in self?.clear()}}
+        func sessionInterruptionEnded(_ session:ARSession){message(tr("画面をタップして目の前に配置"));DispatchQueue.main.async{[weak self] in self?.clear()}}
         private static let meshMaterial:SCNMaterial={let m=SCNMaterial();m.diffuse.contents=UIColor.white;m.isDoubleSided=true;m.lightingModel = .lambert;return m}()
         static func model(_ kind:Int,time:Double,power:Double,afterglow:Double,bounds:WorldMagicCore.Bounds)->SCNNode {
             let faces=CreatureMesh.pose(kind:kind,time:time)+CreatureMesh.mouth(kind,time:time,power:power,afterglow:afterglow)+CreatureMesh.eyelids(kind,time:time)

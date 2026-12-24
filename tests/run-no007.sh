@@ -103,3 +103,9 @@ echo "== No.037 AR VFX core and contract"
 "$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/MagicVfxCore.swift tests/vfx/main.swift -o "$D/vfx-swift"
 "$D/vfx-swift"
 python3 tests/no037_vfx_contract.py
+
+# No.038: all-six MAX VFX + 迫力 slider + モデル調整 (size / pitch / yaw) + instant AR placement.
+echo "== No.038 VFX MAX, model adjust, instant AR placement"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/ARPlacementPolicy.swift tests/ar-fast/main.swift -o "$D/ar-fast"
+"$D/ar-fast"
+python3 tests/no038_vfx_max_contract.py

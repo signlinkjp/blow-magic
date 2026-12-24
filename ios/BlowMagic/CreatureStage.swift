@@ -57,15 +57,19 @@ struct CreatureStageView: UIViewRepresentable {
     var customScene:SCNScene?=nil
     var customAnchor:[Double]=[0.5,0.65,0.5]
     var customYaw:Double=0
+    /// No.038: モデル調整 (model size 0.4×–2.5×, up/down pitch -45°…+45° and left/right yaw).
+    var modelScale:Double=MagicModelAdjust.scaleDefault
+    var modelPitch:Double=MagicModelAdjust.pitchDefault
+    var modelYaw:Double=0
 
     func makeUIView(context: Context) -> CreatureStageUIView {
         let view = CreatureStageUIView(handle: handle)
-        view.configure(kind:kind,custom:customScene,anchor:customAnchor,yaw:customYaw)
+        view.configure(kind:kind,custom:customScene,anchor:customAnchor,yaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw)
         return view
     }
 
     func updateUIView(_ view: CreatureStageUIView, context: Context) {
-        view.configure(kind:kind,custom:customScene,anchor:customAnchor,yaw:customYaw)
+        view.configure(kind:kind,custom:customScene,anchor:customAnchor,yaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw)
     }
 }
 
@@ -86,6 +90,10 @@ final class CreatureStageUIView: UIView {
     private var customCamera:SCNNode?
     private var customShadow:SCNNode?
     private var customYawValue:Double=0
+    /// No.038: model size / pitch / yaw chosen in the モデル調整 panel (shared with AR mode).
+    private var modelScaleValue:Double=MagicModelAdjust.scaleDefault
+    private var modelPitchValue:Double=MagicModelAdjust.pitchDefault
+    private var modelYawValue:Double=0
     /// No.034: renders the imported scene offscreen at the output size (see customSnapshot).
     private var customRenderer:SCNRenderer?
     /// No.028: bumps on every 3D selection so a slower worker result cannot replace a newer one.
@@ -111,8 +119,15 @@ final class CreatureStageUIView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func configure(kind:Int,custom:SCNScene?,anchor:[Double],yaw:Double=0){
+    func configure(kind:Int,custom:SCNScene?,anchor:[Double],yaw:Double=0,modelScale:Double=MagicModelAdjust.scaleDefault,modelPitch:Double=MagicModelAdjust.pitchDefault,modelYaw:Double=0){
         self.anchor=anchor
+        let nextScale=MagicModelAdjust.liveScale(modelScale)
+        let nextPitch=MagicModelAdjust.pitch(modelPitch)
+        let nextYaw=MagicModelAdjust.yaw(modelYaw)
+        let adjustChanged=nextScale != modelScaleValue || nextPitch != modelPitchValue || nextYaw != modelYawValue
+        modelScaleValue=nextScale
+        modelPitchValue=nextPitch
+        modelYawValue=nextYaw
         if let custom {
             if customScene !== custom { adoptCustom(custom) }
             customYawValue=(yaw.isFinite && yaw >= -180 && yaw <= 180) ? yaw : 0
@@ -120,7 +135,16 @@ final class CreatureStageUIView: UIView {
         }else{
             if customScene != nil {releaseCustom()}
             setKind(kind)
+            if adjustChanged { controller?.setModelAdjust(scale: nextScale, pitch: nextPitch, yaw: nextYaw) }
         }
+    }
+    /// No.038: imported-model path of the モデル調整 controls.
+    private func applyCustomAdjust() {
+        guard let rig=customRig else{return}
+        let totalYaw=MagicModelAdjust.liveYaw(custom: customYawValue, shared: modelYawValue)
+        let yaw=Float(totalYaw)*Float.pi/180
+        let pitch=Float(MagicModelAdjust.livePitchXDegrees(modelPitchValue))*Float.pi/180
+        rig.simdOrientation=simd_quatf(angle:yaw,axis:simd_float3(0,1,0)) * simd_quatf(angle:pitch,axis:simd_float3(1,0,0))
     }
 
     /// No.029: the imported scene arrives with the importer's own preview framing — a camera four
@@ -202,9 +226,9 @@ final class CreatureStageUIView: UIView {
                                                    hi:(Double(hi.x),Double(hi.y),Double(hi.z)),
                                                    viewWidth:Double(bounds.width),viewHeight:Double(bounds.height)) else{return}
         mesh.position=SCNVector3(-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-(lo.z+hi.z)/2)
-        rig.scale=SCNVector3(Float(placed.scale),Float(placed.scale),Float(placed.scale))
+        rig.scale=SCNVector3(Float(placed.scale*modelScaleValue),Float(placed.scale*modelScaleValue),Float(placed.scale*modelScaleValue))
         rig.position=SCNVector3(0,Float(placed.rigY),0)
-        rig.eulerAngles=SCNVector3(0,Float(customYawValue)*Float.pi/180,0)
+        applyCustomAdjust()
         if let camera=camera.camera {
             camera.fieldOfView=CGFloat(placed.fovDegrees)
             camera.projectionDirection = .vertical
@@ -307,6 +331,7 @@ final class CreatureStageUIView: UIView {
             DispatchQueue.main.async {
                 guard self.stageGeneration == generation, self.kind == (spec.key == CreatureLabSpec.trex.key ? 2 : 1) else { return }
                 self.controller = built
+                built.setModelAdjust(scale: self.modelScaleValue, pitch: self.modelPitchValue, yaw: self.modelYawValue)
                 built.stageSize = self.bounds.size
                 self.sceneView.scene = built.scene
                 self.sceneView.delegate = built
@@ -399,6 +424,13 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     private var magicIntensity: Double = 0
     private var aimScreen: CGPoint?
     private var mouthWorld = Vec3()
+    /// No.038: LIVE モデル調整. `userMatrix` is applied on top of the framed root matrix so the
+    /// model scales around its feet (0.4×–2.5×) and tilts around its body centre (-45°…+45°);
+    /// the camera framing is not re-solved, and every projection (mouth, feet, light) uses it.
+    private var userScale: Double = MagicModelAdjust.scaleDefault
+    private var userPitch: Double = MagicModelAdjust.pitchDefault
+    private var userYaw: Double = 0
+    private var userMatrix = Mat4()
     private let lock = NSLock()
 
     init(model: CreatureModel, pose: CreatureLabPose, spec: CreatureLabSpec, sceneView: SCNView, worldMode:Bool=false) {
@@ -432,6 +464,18 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
 
     func setPower(_ value: Float) { lock.lock(); rawPower = value.isFinite ? Double(min(1, max(0, value))) : 0; lock.unlock() }
     func setEffect(_ index: Int) { lock.lock(); effectIndex = min(5,max(0,index)); lock.unlock() }
+
+    /// No.038: apply the モデル調整 size / pitch / yaw sliders. Call on the main thread; re-frames
+    /// the model transform only (camera stays where the resolver put it).
+    func setModelAdjust(scale: Double, pitch: Double, yaw: Double = 0) {
+        let s = MagicModelAdjust.liveScale(scale)
+        let p = MagicModelAdjust.pitch(pitch)
+        let y = MagicModelAdjust.yaw(yaw)
+        lock.lock(); userScale = s; userPitch = p; userYaw = y; lock.unlock()
+        // No.038: only the model transform changes while a slider is dragged — the camera
+        // framing is already solved, so skip the re-solve and just re-apply the user matrix.
+        if framing != nil { applyUserTransform() } else { applyFraming() }
+    }
 
     func setAim(_ point: CGPoint?, in size: CGSize) {
         // No.034: the view owns its size (layoutSubviews). The magic overlay's geometry used to
@@ -569,7 +613,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
 
     // Independent pose instance and root for world-space AR; no LIVE camera or shadow.
     func attachWorld(to parent:SCNNode){guard worldMode else{return};parent.addChildNode(creatureRoot)}
-    func updateWorld(time:Double,power:Double,effect:Int)->SCNVector3? {
+    func updateWorld(time:Double,power:Double,effect:Int,vfxScale:Double = 1)->SCNVector3? {
         guard worldMode,pose.headNode != nil,pose.jawNode != nil else{return nil}
         pose.update(time:time,breathPower:power)
         for (index,node) in boneNodes.enumerated() where index<pose.localMatrices.count {node.simdTransform=CreatureStageLighting.simd(pose.localMatrices[index])}
@@ -579,7 +623,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let forward=pose.aimWorld
         let lamp=SCNVector3(Float(p.x+forward.x*0.12),Float(p.y+forward.y*0.12+0.03),Float(p.z+forward.z*0.12))
         magicLight.position=lamp
-        let glow=MagicVfxCore.mouthGlow(effect:effect,power:power,time:time)
+        let glow=MagicVfxCore.mouthGlow(effect:effect,power:power,time:time,scale:vfxScale)
         magicLight.light?.intensity=CGFloat(glow.intensity)
         magicLight.light?.color=UIColor(red: CGFloat(glow.r), green: CGFloat(glow.g), blue: CGFloat(glow.b), alpha: 1)
         return creatureRoot.convertPosition(SCNVector3(Float(p.x),Float(p.y),Float(p.z)),to:creatureRoot.parent)
@@ -602,9 +646,10 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
                                                  width: Double(size.width), height: Double(size.height),
                                                  guide: CreatureStageCore.FramingGuide.forCreature(spec.key))
         framing = resolved
-        creatureRoot.simdTransform = CreatureStageLighting.simd(
-            CreatureStageCore.rootMatrix(resolved.frame) * normaliseMatrix
-        )
+        // No.038: scale around the feet (y = 0 after normalisation), tilt around the scaled body
+        // centre (y = 0.5·scale) and turn around the vertical axis. Positive slider degrees always
+        // mean 上向き: the LIVE model faces +Z toward the camera, so 上向き is a negative X rotation.
+        applyUserTransform()
         let cam = resolved.camera
         let yr = cam.yawDegrees * Double.pi / 180
         let pr = cam.pitchDegrees * Double.pi / 180
@@ -615,6 +660,22 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         )
         cameraNode.look(at: SCNVector3(0, Float(cam.targetY), 0), up: SCNVector3(0, 1, 0),
                         localFront: SCNVector3(0, 0, -1))
+    }
+
+    /// No.038: apply the モデル調整 size / pitch / yaw to the creature root without touching the
+    /// camera or re-solving the framing.
+    private func applyUserTransform() {
+        guard let resolved = framing else { return }
+        lock.lock(); let us = userScale, up = userPitch, uy = userYaw; lock.unlock()
+        let centre = 0.5 * us
+        let scaleM = Mat4.scale(us, us, us)
+        let pitchM = Mat4.translation(0, centre, 0)
+            * Mat4.rotation(axis: Vec3(1, 0, 0), degrees: MagicModelAdjust.livePitchXDegrees(up))
+            * Mat4.translation(0, -centre, 0)
+        let yawM = Mat4.rotation(axis: Vec3(0, 1, 0), degrees: uy)
+        let user = yawM * pitchM * scaleM
+        lock.lock(); userMatrix = user; lock.unlock()
+        creatureRoot.simdTransform = CreatureStageLighting.simd(user * CreatureStageCore.rootMatrix(resolved.frame) * normaliseMatrix)
     }
 
     private static func element(_ indices: [UInt32]) -> SCNGeometryElement {
@@ -786,7 +847,11 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let height = Double(size.height)
         let stageCamera = framing?.camera ?? CreatureStageCore.camera
         let vp = CreatureStageCore.viewProjection(stageCamera, width: width, height: height)
-        let anchorWorld = pose.mouthWorld
+        // No.038: the head-tracking anchor and mouth light must follow the モデル調整 transform.
+        let stageFrame = framing?.frame ?? CreatureStageCore.frame
+        lock.lock(); let um = userMatrix; lock.unlock()
+        let stageMatrix = um * CreatureStageCore.rootMatrix(stageFrame) * normaliseMatrix
+        let anchorWorld = stageMatrix.transform(pose.mouthWorld)
         let anchor = CreatureStageCore.project(anchorWorld, vp, width: width, height: height)
 
         let aim = aimScreen
@@ -839,7 +904,8 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
             rim.intensity = CGFloat(700+320*state.power)
         }
         let socket = pose.mouthWorld
-        magicLight.position = SCNVector3(Float(socket.x),Float(socket.y)+0.06,Float(socket.z)+0.12)
+        let placedSocket = stageMatrix.transform(socket)
+        magicLight.position = SCNVector3(Float(placedSocket.x),Float(placedSocket.y)+0.06,Float(placedSocket.z)+0.12)
         lock.lock()
         mouthWorld = pose.mouthWorld
         lock.unlock()

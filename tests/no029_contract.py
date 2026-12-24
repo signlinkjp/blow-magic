@@ -184,7 +184,7 @@ check('the imported mesh is taken out of the preview scene it arrived in',
       and 'custom-stage-camera' in stage)
 check('it is placed by the shared solver, not by the preview framing',
       'CustomStagePlacement.solve(lo:' in stage
-      and 'rig.scale=SCNVector3(Float(placed.scale)' in stage
+      and 'rig.scale=SCNVector3(Float(placed.scale*modelScaleValue)' in stage
       and 'rig.position=SCNVector3(0,Float(placed.rigY),0)' in stage
       and 'camera.position=SCNVector3(0,0,Float(placed.cameraDistance))' in stage)
 check('the character is normalised to one world unit and stands on a ground line',
@@ -199,7 +199,9 @@ check('the imported character gets a contact shadow like the built-in ones',
       and 'material.diffuse.contents=CreatureStageLighting.shadowImage()' in stage
       and 'shadow.position=SCNVector3(0,Float(placed.feetY),0)' in stage)
 check('turning the character rotates it around its own centre',
-      'rig.eulerAngles=SCNVector3(0,Float(customYawValue)*Float.pi/180,0)' in stage
+      # No.038: the same rig orientation now also carries the shared モデル調整 pitch / yaw.
+      'let totalYaw=MagicModelAdjust.liveYaw(custom: customYawValue, shared: modelYawValue)' in stage
+      and 'rig.simdOrientation=simd_quatf(angle:yaw,axis:simd_float3(0,1,0)) * simd_quatf(angle:pitch,axis:simd_float3(1,0,0))' in stage
       and 'mesh.position=SCNVector3(-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-(lo.z+hi.z)/2)' in stage)
 # No.034: the imported scene is rendered by its own offscreen SCNRenderer at the output size; the
 # old drawable-scale snapshot is kept only as the no-Metal fallback.

@@ -1,32 +1,49 @@
 import Foundation
 
-/// No.037: shared numbers for the AR MAGIC!! fire / wind / water effect refresh.
+/// No.037 / No.038: shared numbers for the AR MAGIC!! effect refresh and the 迫力 slider.
 ///
-/// The AR screen draws those three effects in SceneKit (`ARPlacement.swift` → `ARMagicVfxRig`):
-/// fire is a five-layer plume (white-hot core jet, turbulent flame tongues, black smoke, sparks
-/// and the omni mouth light), wind is a four-layer vortex (streaks, twisted rings, mist, debris)
-/// and water is a four-layer jet (high-pressure stream, foam, gravity droplets, mist). This file
-/// keeps the layer table and the bounded mouth light in plain Foundation so the desktop Swift
-/// toolchain can test them, and the SceneKit rig reads the same numbers.
+/// All six spells (wind 0, bubble 1, fire 2, ice 3, water 4, petals 5) are drawn by the SceneKit
+/// rig (`ARPlacement.swift` → `ARMagicVfxRig`): every effect has four layers, and the mouth light
+/// is the bounded `mouthGlow` table below. Before No.038 only wind / fire / water left the old
+/// `SCNSphere` path and bubble / ice / petals stayed as small emissive balls; the 迫力 slider
+/// scales size, density, speed, spread and opacity across all six.
+///
+/// The layer table is the 1.0× (標準) baseline. `scale` is the 迫力 multiplier (0.5× … 2.0×,
+/// default 2.0× = MAX):
+///   size     = scale                      (太さ・大きさ: every sprite is `scale`× bigger)
+///   density  = 1 + 0.6·(scale − 1)        (迫力: 1.6× live sprites at MAX)
+///   alpha    = 1 / (1 + 0.25·(scale − 1)) (overdraw guard: 0.8× alpha at MAX so big additive
+///                                          sprites do not blow the frame to white)
+///   speed    = 1 + 0.15·(scale − 1)
+///   spread   = 1 + 0.35·(scale − 1)
+///   stretch  = 1 + 0.35·(scale − 1)
+/// Keeping this file plain Foundation lets the desktop Swift toolchain test it (`tests/vfx`).
 enum MagicVfxCore {
-    /// SceneKit effects this refresh owns (indices of `Magic.allCases`: wind = 0, fire = 2,
-    /// water = 4). Bubble, ice and petals keep their existing sphere sprites.
-    static let effects: [Int] = [0, 2, 4]
-    static func handles(_ effect: Int) -> Bool { effect == 0 || effect == 2 || effect == 4 }
+    /// SceneKit effects this refresh owns: all six spells of `Magic.allCases` (wind, bubble, fire,
+    /// ice, water, petals). The old sphere path in ARPlacement stays as a fallback only.
+    static let effects: [Int] = [0, 1, 2, 3, 4, 5]
+    static func handles(_ effect: Int) -> Bool { (0...5).contains(effect) }
 
     struct Layer {
         let name: String
-        let birthRate: Double       // particles per second at full power
+        let birthRate: Double       // particles per second at full power, 標準 (1.0×)
         let lifeSpan: Double        // seconds
         let powerExponent: Double   // emission follows power^exponent
     }
 
-    // Layers ①–④ of each effect. Fire's layer ⑤ is the omni mouth light (`mouthGlow` below).
+    // Layers ①–④ of each effect. Fire / water / wind keep the No.037 table; bubble, ice and petals
+    // get their own four-layer tables. Fire's layer ⑤ is the omni mouth light (`mouthGlow`).
     static let windLayers: [Layer] = [
         Layer(name: "ribbons", birthRate: 52, lifeSpan: 0.55, powerExponent: 0.85),
         Layer(name: "rings", birthRate: 6.5, lifeSpan: 0.55, powerExponent: 0.80),
         Layer(name: "mist", birthRate: 26, lifeSpan: 0.90, powerExponent: 1.10),
         Layer(name: "debris", birthRate: 12, lifeSpan: 0.75, powerExponent: 1.00),
+    ]
+    static let bubbleLayers: [Layer] = [
+        Layer(name: "film", birthRate: 18, lifeSpan: 1.15, powerExponent: 0.85),
+        Layer(name: "globules", birthRate: 46, lifeSpan: 0.75, powerExponent: 0.90),
+        Layer(name: "glints", birthRate: 46, lifeSpan: 0.60, powerExponent: 1.00),
+        Layer(name: "mist", birthRate: 16, lifeSpan: 1.10, powerExponent: 1.10),
     ]
     static let fireLayers: [Layer] = [
         Layer(name: "core", birthRate: 90, lifeSpan: 0.11, powerExponent: 1.00),
@@ -34,34 +51,97 @@ enum MagicVfxCore {
         Layer(name: "smoke", birthRate: 34, lifeSpan: 0.95, powerExponent: 1.20),
         Layer(name: "sparks", birthRate: 50, lifeSpan: 0.70, powerExponent: 1.10),
     ]
+    static let iceLayers: [Layer] = [
+        Layer(name: "shards", birthRate: 60, lifeSpan: 0.55, powerExponent: 0.85),
+        Layer(name: "core", birthRate: 70, lifeSpan: 0.14, powerExponent: 0.95),
+        Layer(name: "snow", birthRate: 55, lifeSpan: 0.95, powerExponent: 1.00),
+        Layer(name: "mist", birthRate: 24, lifeSpan: 1.10, powerExponent: 1.10),
+    ]
     static let waterLayers: [Layer] = [
         Layer(name: "jet", birthRate: 110, lifeSpan: 0.34, powerExponent: 0.80),
         Layer(name: "foam", birthRate: 54, lifeSpan: 0.50, powerExponent: 1.00),
         Layer(name: "droplets", birthRate: 56, lifeSpan: 0.85, powerExponent: 1.00),
         Layer(name: "mist", birthRate: 24, lifeSpan: 1.00, powerExponent: 1.10),
     ]
+    static let petalsLayers: [Layer] = [
+        Layer(name: "petals", birthRate: 48, lifeSpan: 1.15, powerExponent: 0.85),
+        Layer(name: "ribbons", birthRate: 40, lifeSpan: 0.70, powerExponent: 0.90),
+        Layer(name: "sparkles", birthRate: 46, lifeSpan: 0.65, powerExponent: 1.00),
+        Layer(name: "mist", birthRate: 18, lifeSpan: 1.10, powerExponent: 1.10),
+    ]
 
     static func layers(_ effect: Int) -> [Layer] {
         switch effect {
         case 0: return windLayers
+        case 1: return bubbleLayers
         case 2: return fireLayers
+        case 3: return iceLayers
         case 4: return waterLayers
+        case 5: return petalsLayers
         default: return []
         }
     }
 
-    static func birthRate(_ layer: Layer, power: Double) -> Double {
+    // ------------------------------------------------------------------ 迫力 (power slider)
+
+    static let scaleMin: Double = 0.5
+    static let scaleMax: Double = 2.0
+    static let scaleStandard: Double = 1.0
+    /// Default: MAX (200%) — the "大迫力" look the user asked for, dialable down to 50%.
+    static let scaleDefault: Double = 2.0
+    /// Presets shown as chips under the slider: 控えめ / 標準 / 大 / MAX.
+    static let scalePresets: [(name: String, value: Double)] = [
+        ("控えめ", 0.5), ("標準", 1.0), ("大", 1.5), ("MAX", 2.0),
+    ]
+
+    /// Clamp to 50%–200% and quantise to 1% steps; NaN / infinity fall back to MAX.
+    static func clampScale(_ raw: Double) -> Double {
+        guard raw.isFinite else { return scaleDefault }
+        let v = min(scaleMax, max(scaleMin, raw))
+        return (v * 100).rounded() / 100
+    }
+    static func sizeScale(_ raw: Double) -> Double { clampScale(raw) }
+    static func densityScale(_ raw: Double) -> Double { 1 + 0.6 * (clampScale(raw) - 1) }
+    static func alphaScale(_ raw: Double) -> Double {
+        let s = clampScale(raw)
+        return s <= 1 ? 1 : 1 / (1 + 0.25 * (s - 1))
+    }
+    static func speedScale(_ raw: Double) -> Double { 1 + 0.15 * (clampScale(raw) - 1) }
+    static func spreadScale(_ raw: Double) -> Double { 1 + 0.35 * (clampScale(raw) - 1) }
+    static func stretchScale(_ raw: Double) -> Double { 1 + 0.35 * (clampScale(raw) - 1) }
+    static func percent(_ raw: Double) -> Int { Int((clampScale(raw) * 100).rounded()) }
+
+    static func birthRate(_ layer: Layer, power: Double, scale: Double = 1) -> Double {
         guard power.isFinite, power > 0.02 else { return 0 }
-        return layer.birthRate * pow(min(1, power), layer.powerExponent)
+        return layer.birthRate * densityScale(scale) * pow(min(1, power), layer.powerExponent)
     }
 
-    /// Steady-state live particles (birthRate × lifeSpan) at the given power: the budget the
-    /// SceneKit systems may hold at once. Each particle is one sprite in one system draw, so
-    /// this stays far below the old 96-sphere-node ceiling and keeps 60 fps headroom.
-    static func liveCount(_ effect: Int, power: Double = 1) -> Double {
-        layers(effect).reduce(0) { $0 + birthRate($1, power: power) * $1.lifeSpan }
+    /// Steady-state live particles (birthRate × lifeSpan) at the given power and 迫力 scale: the
+    /// budget the SceneKit systems may hold at once. At 標準 (1.0) the numbers match No.037; at
+    /// MAX (2.0) the biggest effect (fire) holds ~218 sprites across its four systems (4 draw
+    /// calls) — still far below the old 96-node sphere path's per-frame Swift cost, and bounded
+    /// by `liveCap` so a stuck breath can never grow without limit.
+    static func liveCount(_ effect: Int, power: Double = 1, scale: Double = 1) -> Double {
+        layers(effect).reduce(0) { $0 + birthRate($1, power: power, scale: scale) * $1.lifeSpan }
     }
-    static let liveCap: Double = 160
+    static let liveCap: Double = 240
+
+    /// LIVE canvas (SwiftUI Canvas) fractional emission budget. Matches `MagicMath.timedSpawn`
+    /// exactly at 標準 and scales density / cap with the slider: cap 160 at ≤1.0 → 256 at MAX.
+    static func liveCap(scale raw: Double) -> Int {
+        Int((160 * max(1, densityScale(raw))).rounded())
+    }
+    static func liveSpawn(power: Float, live: Int, dt: Double, carry: inout Double, scale: Double) -> Int {
+        guard power.isFinite, power > 0.025, dt.isFinite else { carry = 0; return 0 }
+        let density = densityScale(scale)
+        let base = Double(max(1, Int(min(1, power) * 4)))
+        let total = min(8, max(0, carry)) + base * 30 * min(0.05, max(0, dt)) * density
+        let whole = Int(total)
+        carry = total - Double(whole)
+        let cap = liveCap(scale: scale)
+        let perFrame = max(1, Int((6 * max(1, density)).rounded()))
+        return min(max(0, cap - live), min(perFrame, whole))
+    }
 
     /// Layer ⑤ / mouth light: the omni light at the mouth.
     ///
@@ -70,6 +150,9 @@ enum MagicVfxCore {
     /// intensity is now bounded (`maxGlowIntensity`) and pulsed so the jaw and chest get a warm
     /// orange bounce while the scales keep their texture; water is a cool blue-white bounce and
     /// wind a pale cyan one. Bubble, ice and petals use the same bounded table.
+    ///
+    /// No.038: the 迫力 slider lifts the glow by up to 1.25× at MAX, still under the same cap
+    /// (`maxGlowIntensity = 96`) so the zebra fix stays intact.
     struct Glow {
         let r: Double
         let g: Double
@@ -77,14 +160,14 @@ enum MagicVfxCore {
         let intensity: Double
     }
     static let maxGlowIntensity: Double = 96
-    static func mouthGlow(effect: Int, power raw: Double, time rawTime: Double) -> Glow {
+    static func mouthGlow(effect: Int, power raw: Double, time rawTime: Double, scale: Double = 1) -> Glow {
         let p = raw.isFinite ? min(1, max(0, raw)) : 0
         guard p > 0.001 else { return Glow(r: 1, g: 1, b: 1, intensity: 0) }
         let t = rawTime.isFinite ? rawTime : 0
         let firePulse = 0.86 + 0.10 * sin(t * 19.0) + 0.04 * sin(t * 43.0 + 1.1)
         let windPulse = 0.92 + 0.08 * sin(t * 11.0)
         let waterPulse = 0.88 + 0.10 * sin(t * 15.0 + 0.5) + 0.04 * sin(t * 31.0)
-        let base = pow(p, 1.5)
+        let base = pow(p, 1.5) * (1 + 0.25 * max(0, clampScale(scale) - 1))
         switch effect {
         case 2: return Glow(r: 1.00, g: 0.55, b: 0.20, intensity: min(maxGlowIntensity, 88 * base * firePulse))
         case 0: return Glow(r: 0.78, g: 0.92, b: 1.00, intensity: min(maxGlowIntensity, 42 * base * windPulse))
@@ -93,5 +176,69 @@ enum MagicVfxCore {
         case 3: return Glow(r: 0.48, g: 0.78, b: 1.00, intensity: min(maxGlowIntensity, 66 * base))
         default: return Glow(r: 1.00, g: 0.55, b: 0.75, intensity: min(maxGlowIntensity, 50 * base))
         }
+    }
+}
+
+/// No.038: shared limits, storage keys and transforms for the モデル調整 controls — model size
+/// and up/down pitch (plus the existing left/right yaw) on both LIVE MAGIC and AR MAGIC.
+/// Plain Foundation so the desktop tests can check clamping and the pitch sign.
+enum MagicModelAdjust {
+    static let scaleMin: Double = 0.4
+    static let scaleMax: Double = 2.5
+    static let scaleDefault: Double = 1.0
+    static let pitchMin: Double = -45
+    static let pitchMax: Double = 45
+    static let pitchDefault: Double = 0
+    static let yawMin: Double = -180
+    static let yawMax: Double = 180
+
+    /// UserDefaults / @AppStorage keys (the iOS equivalent of localStorage). Shared by LIVE and AR
+    /// so a size or pitch chosen in one mode is already in force in the other.
+    static let storageScale = "magic.modelScale"
+    static let storagePitch = "magic.modelPitch"
+    static let storageYaw = "magic.modelYaw"
+    static let storageVfxPower = "magic.vfxPower"
+
+    static func liveScale(_ raw: Double) -> Double {
+        guard raw.isFinite else { return scaleDefault }
+        return min(scaleMax, max(scaleMin, raw))
+    }
+    /// AR keeps its wider No.023-K range (0.1×–5×) so the existing pinch / slider contract stays.
+    static func arScale(_ raw: Double) -> Double {
+        guard raw.isFinite else { return scaleDefault }
+        return min(5.0, max(0.1, raw))
+    }
+    static func pitch(_ raw: Double) -> Double {
+        guard raw.isFinite else { return pitchDefault }
+        return min(pitchMax, max(pitchMin, raw))
+    }
+    static func yaw(_ raw: Double) -> Double {
+        guard raw.isFinite else { return 0 }
+        let x = raw.truncatingRemainder(dividingBy: 360)
+        return x > 180 ? x - 360 : (x < -180 ? x + 360 : x)
+    }
+    /// Total LIVE yaw: the imported model's own saved yaw plus the shared 左右 slider.
+    static func liveYaw(custom: Double, shared: Double) -> Double {
+        yaw((custom.isFinite ? custom : 0) + yaw(shared))
+    }
+    static func pitchRadians(_ raw: Double) -> Double { pitch(raw) * .pi / 180 }
+
+    /// AR world space: the creature's forward is local +X, up is +Y, so a positive "上向き" pitch
+    /// is a positive rotation around the local Z axis. The rig's particles emit along local +X
+    /// from a mouth node under the content transform, so the plume follows automatically.
+    static func arPitchAngle(_ raw: Double) -> Double { pitchRadians(raw) }
+
+    /// LIVE MAGIC (built-in stage and imported model): the model faces +Z toward the camera, so
+    /// a positive "上向き" pitch is a negative rotation around X. Degrees for the renderer.
+    static func livePitchXDegrees(_ raw: Double) -> Double { -pitch(raw) }
+
+    /// 2D fallback creature (before the 3D model loads): rotate a projected local point around the
+    /// body centre so the software-drawn creature and its muzzle follow the same pitch slider.
+    /// Screen Y grows downward; positive pitch always lifts the head (mirrored for flip).
+    static func liveFallbackPoint(x: Double, y: Double, flip: Bool, pitchDeg: Double) -> (x: Double, y: Double) {
+        let a = pitch(pitchDeg) * .pi / 180 * (flip ? -1 : 1)
+        let px = 0.0, py = -0.35
+        let dx = x - px, dy = y - py
+        return (px + dx * cos(a) + dy * sin(a), py - dx * sin(a) + dy * cos(a))
     }
 }
