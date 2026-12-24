@@ -93,6 +93,16 @@ After は「口元から伸びる黄橙の炎の舌（白黄の芯＋橙の縁�
 - 既存契約の更新：`tests/no037_vfx_contract.py`（炎の色ランプ・smoke damping）、
   `tests/no039_ar_parity_contract.py`（ゲイン呼び出し・halo層 36/0.42・halo不透明度 0.32/0.14/0.024）。
 
+## CI / TestFlight（2026-12-24 22:22 JST）
+
+- コミット `1643af5`（`feat/vfx-max-power-slider`／`1.0.3 (Build 24)`）。
+- `gh workflow run ios-testflight.yml -R signlinkjp/blow-magic --ref feat/vfx-max-power-slider -f signing=manual -f upload=yes -f internal_beta=no -f marketing_version=1.0.3 -f build_number=24`
+  → **Run 51593814960** https://github.com/signlinkjp/blow-magic/actions/runs/51593814960 **success**
+  （ログ `bundle=jp.signlink.BlowMagic version=1.0.3 build=24`、`No errors, 2 warnings, uploading archive`）。
+- ASC実測：Build 24 = `c0b9cf69-710c-428e-a499-ffd89b075773` / `processingState: VALID` / uploaded `2026-12-24T05:27:57-08:00`（22:27:57 JST）/ preReleaseVersion `1.0.3`。
+  発火前の確認：最新は Build 23（`80db2218-…`, VALID）、24 は未使用。App Store 版は `1.0.2` が `READY_FOR_SALE`（`1.0.3` の App Store バージョンは未作成＝未提出）。
+- **App Store 審査提出は未実行**（実機OKまたは即提出の合図待ち）。
+
 ## 未検証・注意
 
 - **実機未検証**：SceneKit の実描画（スプライト実寸の絶対値は `isLocal` のスケール依存を含む）は
