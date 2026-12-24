@@ -43,7 +43,7 @@ struct ARPlacementScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if ARWorldTrackingConfiguration.isSupported && allowed {
-                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, pitch:pitch, yaw:$yaw, reset:reset, effect:effect, input:Double(touch ? 0.75:0), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace, vfxPower:vfxPower, quickPlace:quickPlace, flame:FlameStyle.scale(level:flameLevel, creature:kind))
+                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, pitch:$pitch, yaw:$yaw, reset:reset, effect:effect, input:Double(touch ? 0.75:0), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace, vfxPower:vfxPower, quickPlace:quickPlace, flame:FlameStyle.scale(level:flameLevel, creature:kind))
                     .ignoresSafeArea()
                 if displayMode != 2 { GeometryReader { geo in
                     ForEach(Array(faceBoxes.enumerated()),id:\.offset){item in
@@ -146,7 +146,7 @@ private struct WorldScene: UIViewRepresentable {
     let touch:Bool
     let kind:Int
     @Binding var scale:Double
-    let pitch:Double
+    @Binding var pitch:Double
     @Binding var yaw:Double
     let reset:Int
     let effect:Int
