@@ -2,6 +2,7 @@ import Foundation
 import QuartzCore
 import SceneKit
 import UIKit
+import simd
 
 /// No.037: the SceneKit half of the AR MAGIC!! fire / wind / water refresh.
 ///
@@ -73,6 +74,15 @@ final class ARMagicVfxRig {
     /// `flame` and `halo` layers take the same multiplier so the AR and LIVE flames match.
     /// No.040: the fire layers take the bounded `MagicVfxCore.fireLayerGain` instead of the raw
     /// 迫力 × 炎の大きさ product, so MAX + T-Rex stays a flame instead of a screen-filling wall.
+    /// No.041: turns the emitter mouth node so the plume leaves along the head's aim direction
+    /// (content space) instead of the body's +X — 顔の向き drag / slider moves where the magic
+    /// flies from the mouth. Pair of (yawRadians, pitchDeg) for `MagicModelAdjust.arOrientation`.
+    func setAim(yawRadians: Double, pitchDeg: Double) {
+        let q = MagicModelAdjust.arOrientation(yawRadians: yawRadians, pitchDeg: pitchDeg)
+        let next = simd_quatf(ix: Float(q.x), iy: Float(q.y), iz: Float(q.z), r: Float(q.w))
+        if mouth.simdOrientation != next { mouth.simdOrientation = next }
+    }
+
     func update(power raw: Double, effect: Int, origin: SCNVector3, scale rawScale: Double = MagicVfxCore.scaleStandard, flame rawFlame: Double = 1) {
         mouth.position = origin
         let p = raw.isFinite ? min(1, max(0, raw)) : 0

@@ -163,6 +163,13 @@ enum MagicLanguage {
     static var index:Int { codes.firstIndex(of:UserDefaults.standard.string(forKey:"magic.language") ?? "ja") ?? 0 }
     static var currentName:String {names[index]}
     static let catalog:[String:[String]] = [
+        "体": ["体","Body","身体","身體","몸","Cuerpo","Corps","Körper","Corpo","Corpo","ลำตัว","Thân"],
+        "顔": ["顔","Face","脸","臉","얼굴","Cara","Visage","Gesicht","Rosto","Viso","ใบหน้า","Mặt"],
+        "体の向き": ["体の向き","Body direction","身体朝向","身體朝向","몸 방향","Dirección del cuerpo","Orientation du corps","Körperrichtung","Direção do corpo","Direzione del corpo","ทิศทางลำตัว","Hướng thân"],
+        "顔の向き": ["顔の向き","Face direction","脸部朝向","臉部朝向","얼굴 방향","Dirección de la cara","Orientation du visage","Gesichtsrichtung","Direção do rosto","Direzione del viso","ทิศทางใบหน้า","Hướng mặt"],
+        "顔の左右": ["顔の左右","Face left/right","脸部左右","臉部左右","얼굴 좌우","Cara izquierda/derecha","Visage gauche/droite","Gesicht links/rechts","Rosto esquerda/direita","Viso destra/sinistra","ใบหน้าซ้าย/ขวา","Mặt trái/phải"],
+        "顔の上下": ["顔の上下","Face up/down","脸部上下","臉部上下","얼굴 위아래","Cara arriba/abajo","Visage haut/bas","Gesicht oben/unten","Rosto cima/baixo","Viso su/giù","ใบหน้าขึ้น/ลง","Mặt lên/xuống"],
+        "ドラッグで向き・ピンチで大きさ": ["ドラッグで向き・ピンチで大きさ","Drag to turn, pinch to resize","拖动调整朝向・双指调整大小","拖曳調整朝向・雙指調整大小","드래그로 방향 조절·핀치로 크기 조절","Arrastra para girar y pellizca para el tamaño","Glissez pour tourner, pincez pour la taille","Ziehen dreht, Kneifen ändert die Größe","Arraste para girar e pince para o tamanho","Trascina per girare, pizzica per la dimensione","ลากเพื่อหมุน หนีบเพื่อปรับขนาด","Kéo để xoay, chụm để chỉnh cỡ"],
         "魔法の迫力": ["魔法の迫力","Magic power","魔法威力","魔法威力","마법의 위력","Potencia mágica","Puissance magique","Magiekraft","Força mágica","Potenza magica","พลังเวทมนตร์","Sức mạnh phép thuật"],
         "控えめ": ["控えめ","Light","柔和","柔和","은은하게","Suave","Discret","Dezent","Suave","Discreto","เบาๆ","Nhẹ nhàng"],
         "MAX": ["MAX","MAX","MAX","MAX","MAX","MAX","MAX","MAX","MAX","MAX","MAX","MAX"],

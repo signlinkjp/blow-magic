@@ -58,6 +58,19 @@ struct MagicScreen: View {
     @AppStorage("magic.modelScale") private var modelScale = MagicModelAdjust.scaleDefault
     @AppStorage("magic.modelPitch") private var modelPitch = MagicModelAdjust.pitchDefault
     @AppStorage("magic.modelYaw") private var modelYaw = 0.0
+    // No.041: 顔の向き (head / neck turn) shared with AR MAGIC, the 体の向き / 顔の向き drag switch,
+    // and the live pinch / drag gesture state.
+    @AppStorage("magic.headYaw") private var headYaw = 0.0
+    @AppStorage("magic.headPitch") private var headPitch = 0.0
+    @State private var adjustMode = 0
+    @State private var liveDragging = false
+    @State private var dragStartYaw = 0.0
+    @State private var dragStartPitch = 0.0
+    @State private var dragStartHeadYaw = 0.0
+    @State private var dragStartHeadPitch = 0.0
+    @State private var pinchActive = false
+    @State private var pinchStartScale = 1.0
+    @State private var suppressTap = false
     @State private var modelPanelOpen = false
     @State private var autoTrack = true
     @State private var origin = CGPoint(x:0.5,y:0.32)
@@ -124,10 +137,40 @@ struct MagicScreen: View {
                         if !capture.media.busy,let r=CustomImageLayout.rect(viewW:Double(geo.size.width),viewH:Double(geo.size.height),imageW:Double(image.size.width),imageH:Double(image.size.height),scale:customScale),let uv=CustomImageLayout.uv(r,x:Double(value.location.x),y:Double(value.location.y)){customAnchor=CGPoint(x:uv[0],y:uv[1])}
                         return
                     }
+                    // No.041: pinch = size; a one-finger drag ≥ 10 pt turns the body (体の向き) or the
+                    // head / neck (顔の向き). A plain tap still sets the aim point below on release.
+                    if pinchActive || suppressTap { suppressTap=true; return }
+                    if creature != 0 {
+                        let tx=Double(value.translation.width), ty=Double(value.translation.height)
+                        if !liveDragging && hypot(tx,ty) > 10 {
+                            liveDragging=true
+                            dragStartYaw=modelYaw;dragStartPitch=modelPitch
+                            dragStartHeadYaw=headYaw;dragStartHeadPitch=headPitch
+                        }
+                        if liveDragging {
+                            if adjustMode == 1 {
+                                headYaw=MagicModelAdjust.headDragYaw(startDeg:dragStartHeadYaw,deltaX:tx)
+                                headPitch=MagicModelAdjust.headDragPitch(startDeg:dragStartHeadPitch,deltaY:ty)
+                            } else {
+                                modelYaw=MagicModelAdjust.dragYaw(startYawDeg:dragStartYaw,deltaX:tx)
+                                modelPitch=MagicModelAdjust.dragPitch(startPitchDeg:dragStartPitch,deltaY:ty)
+                            }
+                            return
+                        }
+                    }
+                }.onEnded { value in
+                    let manipulated=liveDragging || pinchActive || suppressTap
+                    liveDragging=false;suppressTap=false
+                    guard customScene == nil,customImage == nil,!manipulated else{ return }
                     if autoTrack && capture.selectFace(at:value.location,in:geo.size) { return }
                     autoTrack = false
                     origin = CGPoint(x:max(0,min(1,value.location.x/max(1,geo.size.width))),y:max(0,min(1,value.location.y/max(1,geo.size.height))))
-                })
+                }).simultaneousGesture(MagnificationGesture().onChanged { value in
+                    // No.041: pinch resizes the 3D creature (same shared 大きさ value as the slider).
+                    guard customScene == nil,customImage == nil,creature != 0,!capture.media.busy else{ return }
+                    if !pinchActive { pinchActive=true;pinchStartScale=modelScale }
+                    modelScale=MagicModelAdjust.liveScale(pinchStartScale*Double(value))
+                }.onEnded { _ in pinchActive=false })
             }
             .ignoresSafeArea()
             VStack(spacing:12) {
@@ -144,8 +187,11 @@ struct MagicScreen: View {
                 }.padding(12).glassPanel(18) }
                 if displayMode == 0 && !capture.cameraStatus.isEmpty && !StoreShotFixture.on { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
                 Spacer()
-                HStack {
+                HStack(spacing:8) {
                     Spacer()
+                    // No.041: 体の向き / 顔の向き switch for the one-finger drag (hidden in viewing mode
+                    // and while no 3D creature or an imported custom model is on stage).
+                    if displayMode != 2 && creature != 0 && customScene == nil { AdjustModePill(mode:$adjustMode) }
                     Button {
                         guard !capture.media.busy else { return }
                         touch = false
@@ -197,6 +243,7 @@ struct MagicScreen: View {
                     VfxPowerControl(value:$vfxPower, compact:false)
                     DisclosureGroup(tr("モデル調整"),isExpanded:$modelPanelOpen) {
                         ModelAdjustControls(scale:$modelScale,pitch:$modelPitch,yaw:$modelYaw,showYaw:true,scaleRange:MagicModelAdjust.scaleMin...MagicModelAdjust.scaleMax)
+                        HeadAdjustControls(yaw:$headYaw,pitch:$headPitch)
                     }.font(.caption)
                     HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR && !arOpening,held:$touch)
                     MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
@@ -240,7 +287,10 @@ struct MagicScreen: View {
             }
             capture.setAnalysisRate(creature != 0 ? 6 : 10)
             if phase == .active && !showAR && !arOpening { capture.setMouthCast(mouthCast);capture.start() }
+            stage.setHead(yaw:headYaw,pitch:headPitch)
         }
+        .onChange(of:headYaw){ value in stage.setHead(yaw:value,pitch:headPitch) }
+        .onChange(of:headPitch){ value in stage.setHead(yaw:headYaw,pitch:value) }
         .onDisappear { invalidateImport(); if !showAR && !arOpening {capture.stop()}; touch=false }
         .onChange(of:phase) { p in guard !showAR && !arOpening else {return}; if p == .active { capture.start() } else { capture.stop(); touch=false } }
     }
@@ -737,6 +787,77 @@ struct ModelAdjustControls: View {
                 }
                 .disabled(!yawEnabled)
                 .opacity(yawEnabled ? 1 : 0.45)
+            }
+        }
+    }
+}
+
+/// No.041: 体の向き / 顔の向き switch for direct hand control on LIVE MAGIC and AR MAGIC.
+/// The one-finger drag turns the body (yaw / pitch) or the head / neck (顔の左右・顔の上下) while
+/// pinch keeps resizing in both modes. Compact capsule, same dark glass as the eye / reset buttons.
+struct AdjustModePill: View {
+    @Binding var mode: Int
+    var body: some View {
+        HStack(spacing: 4) {
+            segment(tr("体"), icon: "figure.stand", tag: 0, label: tr("体の向き"))
+            segment(tr("顔"), icon: "face.smiling", tag: 1, label: tr("顔の向き"))
+        }
+        .padding(4)
+        .background(.black.opacity(0.72), in: Capsule())
+    }
+    private func segment(_ title: String, icon: String, tag: Int, label: String) -> some View {
+        let selected = mode == tag
+        return Button { mode = tag } label: {
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.caption)
+                Text(title).font(.caption.weight(selected ? .bold : .regular)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 36)
+            .background(selected ? Color.white.opacity(0.30) : Color.clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// No.041: 顔の向き sliders — the same head / neck offset a one-finger drag edits in 顔の向き
+/// mode (shared `magic.headYaw` / `magic.headPitch`). Each row has a 0° button to face forward.
+struct HeadAdjustControls: View {
+    @Binding var yaw: Double
+    @Binding var pitch: Double
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(tr("ドラッグで向き・ピンチで大きさ")).font(.caption2).opacity(0.85)
+                .fixedSize(horizontal:false,vertical:true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(tr("顔の左右")).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 4)
+                    Text("\(Int(MagicModelAdjust.clampHeadYaw(yaw).rounded()))°").font(.caption.monospacedDigit()).lineLimit(1)
+                    Button("0°") { yaw = 0 }.font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .accessibilityLabel(tr("顔の左右") + " 0°")
+                }
+                Slider(value: Binding(get: { MagicModelAdjust.clampHeadYaw(yaw) }, set: { yaw = MagicModelAdjust.clampHeadYaw($0) }),
+                       in: MagicModelAdjust.headYawMin...MagicModelAdjust.headYawMax, step: 1)
+                    .accessibilityLabel(tr("顔の左右"))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(tr("顔の上下")).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 4)
+                    Text("\(Int(MagicModelAdjust.clampHeadPitch(pitch).rounded()))°").font(.caption.monospacedDigit()).lineLimit(1)
+                    Button("0°") { pitch = 0 }.font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .accessibilityLabel(tr("顔の上下") + " 0°")
+                }
+                Slider(value: Binding(get: { MagicModelAdjust.clampHeadPitch(pitch) }, set: { pitch = MagicModelAdjust.clampHeadPitch($0) }),
+                       in: MagicModelAdjust.headPitchMin...MagicModelAdjust.headPitchMax, step: 1)
+                    .accessibilityLabel(tr("顔の上下"))
             }
         }
     }

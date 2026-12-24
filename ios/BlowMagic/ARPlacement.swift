@@ -32,6 +32,13 @@ struct ARPlacementScreen: View {
     // No.039: the same 炎の大きさ setting as LIVE MAGIC (小/標準/大, T-Rex 1.8× base) so the AR
     // flame is the same size as the LIVE flame for the same creature.
     @AppStorage("magic.flame") private var flameLevel = FlameStyle.auto
+    // No.041: 顔の向き (head / neck turn) and the 体の向き / 顔の向き drag switch, shared with LIVE
+    // MAGIC. `toast` shows only short-lived status lines after placement (never the placed message).
+    @AppStorage("magic.headYaw") private var headYaw = 0.0
+    @AppStorage("magic.headPitch") private var headPitch = 0.0
+    @State private var adjustMode = 0
+    @State private var toast = ""
+    @State private var toastSerial = 0
     @State private var reset = 0
     @State private var quickPlace = 0
     // No.039: open by default so 大きさ / 上下の向き / 左右の向き are visible right after placing
@@ -43,7 +50,7 @@ struct ARPlacementScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if ARWorldTrackingConfiguration.isSupported && allowed {
-                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, pitch:$pitch, yaw:$yaw, reset:reset, effect:effect, input:Double(touch ? 0.75:0), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace, vfxPower:vfxPower, quickPlace:quickPlace, flame:FlameStyle.scale(level:flameLevel, creature:kind))
+                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, pitch:$pitch, yaw:$yaw, reset:reset, effect:effect, input:Double(touch ? 0.75:0), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace, vfxPower:vfxPower, quickPlace:quickPlace, flame:FlameStyle.scale(level:flameLevel, creature:kind), adjustMode:adjustMode, headYaw:$headYaw, headPitch:$headPitch)
                     .ignoresSafeArea()
                 if displayMode != 2 { GeometryReader { geo in
                     ForEach(Array(faceBoxes.enumerated()),id:\.offset){item in
@@ -55,23 +62,48 @@ struct ARPlacementScreen: View {
                 Text(tr("AR非対応またはカメラ許可がありません。\n戻るボタンで前の画面へ戻ってください。")).multilineTextAlignment(.center).padding()
             }
             VStack(spacing:8) {
-                if displayMode != 2 { VStack(spacing:6) {
-                    HStack { Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();dismiss() }.disabled(arMedia.busy); Spacer(); Text("AR MAGIC").font(.headline) }
+                if displayMode != 2 {
+                    // No.041: after placing, the big top band (〈 通常カメラ / AR MAGIC / 配置を戻す /
+                    // 配置しました。長押しで発射) is gone. Only the small back capsule stays top-left;
+                    // 配置を戻す is the round arrow button beside the eye icon below.
+                    HStack(alignment:.center) {
+                        Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();dismiss() }
+                            .font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                            .padding(.horizontal,12).frame(minHeight:44)
+                            .background(.black.opacity(0.72),in:Capsule())
+                            .disabled(arMedia.busy)
+                        Spacer(minLength:8)
+                        if !placed { Text("AR MAGIC").font(.headline) }
+                    }
                     // No.038: no floor scan — place right in front of the camera with one tap or this button.
                     if !placed {
-                        Button { touch=false;quickPlace += 1 } label: {
-                            Text(tr("ここに置く")).font(.headline).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:44)
-                        }.buttonStyle(.borderedProminent).disabled(phase != .active || arMedia.busy || !ARWorldTrackingConfiguration.isSupported || !allowed)
-                    } else {
-                        Button { touch=false;faceMode=false;reset += 1 } label: {
-                            Label(tr("配置を戻す"),systemImage:"arrow.uturn.backward").font(.subheadline).lineLimit(2).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:36)
-                        }.disabled(arMedia.busy)
+                        VStack(spacing:6) {
+                            Button { touch=false;quickPlace += 1 } label: {
+                                Text(tr("ここに置く")).font(.headline).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75).frame(maxWidth:.infinity,minHeight:44)
+                            }.buttonStyle(.borderedProminent).disabled(phase != .active || arMedia.busy || !ARWorldTrackingConfiguration.isSupported || !allowed)
+                            Text(status).font(.caption).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity)
+                        }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14))
+                    } else if !toast.isEmpty {
+                        // Short-lived status pill (顔を認識中です etc.); never the placed message.
+                        Text(toast).font(.caption2).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                            .padding(.horizontal,12).padding(.vertical,6)
+                            .background(.black.opacity(0.72),in:Capsule())
                     }
-                    Text(status).font(.caption).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity)
-                }.padding(10).background(.black.opacity(0.76),in:RoundedRectangle(cornerRadius:14)) }
+                }
                 Spacer(minLength:12)
-                HStack {
+                HStack(spacing:8) {
                     Spacer()
+                    // No.041: 体の向き / 顔の向き switch + round 配置を戻す button beside the eye icon.
+                    if placed && displayMode != 2 { AdjustModePill(mode:$adjustMode) }
+                    if placed && displayMode != 2 {
+                        Button { touch=false;faceMode=false;reset += 1 } label: {
+                            Image(systemName:"arrow.uturn.backward").font(.system(size:17,weight:.semibold))
+                                .frame(width:44,height:44)
+                                .background(.black.opacity(0.72),in:Circle())
+                        }
+                        .accessibilityLabel(tr("配置を戻す"))
+                        .disabled(arMedia.busy)
+                    }
                     Button {
                         guard !arMedia.busy else { return }
                         touch = false
@@ -102,6 +134,8 @@ struct ARPlacementScreen: View {
                     DisclosureGroup(tr("モデル調整"),isExpanded:$modelPanelOpen) {
                         VStack(alignment:.leading,spacing:8) {
                             ModelAdjustControls(scale:$scale,pitch:$pitch,yaw:$yaw,showYaw:true,scaleRange:0.1...5,yawEnabled:!faceMode)
+                                .disabled(arMedia.busy)
+                            HeadAdjustControls(yaw:$headYaw,pitch:$headPitch)
                                 .disabled(arMedia.busy)
                             Button(tr("リセット")) { scale=1; pitch=0; yaw=0 }.disabled(arMedia.busy)
                         }
@@ -134,9 +168,19 @@ struct ARPlacementScreen: View {
         }
         .onDisappear { screenVisible=false;touch=false;arMedia.stop() }
         .onChange(of:phase) { p in touch=false;if p == .active && ARWorldTrackingConfiguration.isSupported && allowed {capture.startAudioOnly()} else {arMedia.stop();capture.stop()} }
-        .onChange(of:placed) {if !$0 {touch=false}}
+        .onChange(of:placed) {if !$0 {touch=false;toast=""}}
         .onChange(of:targetReady) {if !$0 && faceMode {touch=false}}
         .onChange(of:faceMode) {_ in touch=false;targetReady=false}
+        // No.041: after placement "配置しました。長押しで発射" is no longer shown; other status lines
+        // (顔を認識中です etc.) appear as a short-lived pill and fade out again.
+        .onChange(of:status) { value in
+            guard placed else { return }
+            if value == tr("配置しました。長押しで発射") { toast=""; return }
+            toast = value
+            toastSerial += 1
+            let serial = toastSerial
+            DispatchQueue.main.asyncAfter(deadline:.now()+2.4) { if toastSerial == serial { toast="" } }
+        }
     }
 }
 
@@ -161,6 +205,10 @@ private struct WorldScene: UIViewRepresentable {
     let vfxPower:Double
     let quickPlace:Int
     let flame:Double
+    // No.041: 体の向き (0) / 顔の向き (1) for the one-finger drag, and the shared head / neck offset.
+    let adjustMode:Int
+    @Binding var headYaw:Double
+    @Binding var headPitch:Double
     func makeCoordinator()->Coordinator { Coordinator(self) }
     func makeUIView(context:Context)->ARSCNView {
         let view=ARSCNView(frame:.zero)
@@ -282,7 +330,11 @@ private struct WorldScene: UIViewRepresentable {
         }
         func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool {
             guard running,content != nil,parent.placed,!parent.media.busy else{return false}
-            return gestureRecognizer is UIPinchGestureRecognizer || !parent.faceMode
+            if gestureRecognizer is UIPinchGestureRecognizer { return true }
+            // No.041: in 顔の向き the one-finger drag turns the head / neck even while 人物を狙う
+            // owns the body yaw; 体の向き drag and the two-finger turn stay off in 人物を狙う.
+            if parent.adjustMode == 1 { return gestureRecognizer is UIPanGestureRecognizer }
+            return !parent.faceMode
         }
         @objc func resize(_ gesture:UIPinchGestureRecognizer){
             guard running,parent.placed,!parent.media.busy else{return}
@@ -301,17 +353,28 @@ private struct WorldScene: UIViewRepresentable {
         // No.039: one-finger drag turns the creature (horizontal = 左右の向き, vertical = 上下の向き)
         // in 自由方向; Build 22 re-placed it in front of the camera on release, so dragging never
         // changed the direction. Re-placing is still 配置を戻す → タップ / ここに置く.
+        // No.041: the same drag turns the head / neck (顔の向き) when the switch pill is on 顔の向き.
         var dragStartYaw=0.0
         var dragStartPitch=0.0
+        var dragStartHeadYaw=0.0
+        var dragStartHeadPitch=0.0
         @objc func move(_ gesture:UIPanGestureRecognizer){
-            guard running,parent.placed,!parent.media.busy,!parent.faceMode else{return}
+            guard running,parent.placed,!parent.media.busy else{return}
+            let head=parent.adjustMode == 1
+            if !head && parent.faceMode {return}
             switch gesture.state {
             case .began:
                 dragStartYaw=parent.yaw;dragStartPitch=parent.pitch
+                dragStartHeadYaw=parent.headYaw;dragStartHeadPitch=parent.headPitch
             case .changed:
                 let t=gesture.translation(in:view)
-                parent.yaw=MagicModelAdjust.dragYaw(startYawDeg:dragStartYaw,deltaX:Double(t.x))
-                parent.pitch=MagicModelAdjust.dragPitch(startPitchDeg:dragStartPitch,deltaY:Double(t.y))
+                if head {
+                    parent.headYaw=MagicModelAdjust.headDragYaw(startDeg:dragStartHeadYaw,deltaX:Double(t.x))
+                    parent.headPitch=MagicModelAdjust.headDragPitch(startDeg:dragStartHeadPitch,deltaY:Double(t.y))
+                } else {
+                    parent.yaw=MagicModelAdjust.dragYaw(startYawDeg:dragStartYaw,deltaX:Double(t.x))
+                    parent.pitch=MagicModelAdjust.dragPitch(startPitchDeg:dragStartPitch,deltaY:Double(t.y))
+                }
             default: break
             }
         }
@@ -451,6 +514,8 @@ private struct WorldScene: UIViewRepresentable {
                 if !ready {simulation.cancelEmission()}
             }else{aimYaw=MagicModelAdjust.freeAimYaw(faceMode:parent.faceMode,trackedYaw:aimYaw,sliderYawDeg:parent.yaw);ready=true}
             let input=ready ? parent.input:0
+            // No.041: the placed creature's head / neck follows the 顔の向き drag / slider.
+            if let detail=worldCreature { detail.setHeadAdjust(yaw:parent.headYaw,pitch:parent.headPitch) }
             var origin:CreatureMesh.V?=nil
             if let detail=worldCreature,let p=detail.updateWorld(time:simulation.time,power:simulation.power,effect:parent.effect,vfxScale:parent.vfxPower),
                p.x.isFinite,p.y.isFinite,p.z.isFinite {
@@ -464,6 +529,10 @@ private struct WorldScene: UIViewRepresentable {
             if let vfx=magicVfx {
                 let m=origin ?? bounds.local(CreatureMesh.muzzleLocal(kind:renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow))
                 vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)),scale:parent.vfxPower,flame:parent.flame)
+                // No.041: the plume leaves along the head's aim direction (顔の向き), not the body +X.
+                let aimPair = worldCreature?.worldAim ?? (x:1.0,y:0.0,z:0.0)
+                let emit = MagicModelAdjust.arEmitterAim(directionX:aimPair.x,directionY:aimPair.y,directionZ:aimPair.z)
+                vfx.setAim(yawRadians:emit.yawRadians,pitchDeg:emit.pitchDeg)
             }
             parent.sound.update(mode:"ar",effect:parent.effect,kind:renderedKind,power:Float(simulation.power),ready:ready)
             let scale=Float(ARPlacementPolicy.scale(kind:renderedKind,userScale:parent.scale))

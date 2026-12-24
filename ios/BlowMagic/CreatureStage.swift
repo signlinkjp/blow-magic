@@ -40,6 +40,15 @@ final class CreatureStageHandle: ObservableObject {
     fileprivate weak var controller: CreatureStageController?
     @Published var ready = false
     fileprivate weak var customView:CreatureStageUIView?
+    /// No.041: 顔の向き (head / neck turn) shared with AR MAGIC. Stored on the handle so a
+    /// controller built asynchronously (dragon ↔ T-Rex) adopts the current value when ready.
+    private(set) var headYaw: Double = MagicModelAdjust.headYawDefault
+    private(set) var headPitch: Double = MagicModelAdjust.headPitchDefault
+    func setHead(yaw: Double, pitch: Double) {
+        headYaw = MagicModelAdjust.clampHeadYaw(yaw)
+        headPitch = MagicModelAdjust.clampHeadPitch(pitch)
+        controller?.setHeadAdjust(yaw: headYaw, pitch: headPitch)
+    }
 
     func mouthPoint() -> CGPoint? { customView?.customMouth() ?? controller?.mouthPoint() }
     func feetPoint() -> CGPoint? { controller?.feetPoint() }
@@ -332,6 +341,7 @@ final class CreatureStageUIView: UIView {
                 guard self.stageGeneration == generation, self.kind == (spec.key == CreatureLabSpec.trex.key ? 2 : 1) else { return }
                 self.controller = built
                 built.setModelAdjust(scale: self.modelScaleValue, pitch: self.modelPitchValue, yaw: self.modelYawValue)
+                built.setHeadAdjust(yaw: self.handle.headYaw, pitch: self.handle.headPitch)
                 built.stageSize = self.bounds.size
                 self.sceneView.scene = built.scene
                 self.sceneView.delegate = built
@@ -430,8 +440,15 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     private var userScale: Double = MagicModelAdjust.scaleDefault
     private var userPitch: Double = MagicModelAdjust.pitchDefault
     private var userYaw: Double = 0
+    /// No.041: manual 顔の向き offset (head / neck bones) added on top of the tracking cue.
+    private var userHeadYaw: Double = MagicModelAdjust.headYawDefault
+    private var userHeadPitch: Double = MagicModelAdjust.headPitchDefault
     private var userMatrix = Mat4()
     private let lock = NSLock()
+    /// No.041 (world/AR mode): the yaw that turned the rest head aim onto content +X, and the
+    /// current head aim direction in the content node's space (so the VFX plume follows the face).
+    private var worldAimYaw: Double = 0
+    private(set) var worldAim: (x: Double, y: Double, z: Double) = (1, 0, 0)
 
     init(model: CreatureModel, pose: CreatureLabPose, spec: CreatureLabSpec, sceneView: SCNView, worldMode:Bool=false) {
         self.model = model
@@ -463,6 +480,13 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     }
 
     func setPower(_ value: Float) { lock.lock(); rawPower = value.isFinite ? Double(min(1, max(0, value))) : 0; lock.unlock() }
+
+    /// No.041: manual head / neck turn (顔の向き). Safe from the main thread while the renderer
+    /// reads it under the same lock.
+    func setHeadAdjust(yaw: Double, pitch: Double) {
+        let y = MagicModelAdjust.clampHeadYaw(yaw), p = MagicModelAdjust.clampHeadPitch(pitch)
+        lock.lock(); userHeadYaw = y; userHeadPitch = p; lock.unlock()
+    }
     func setEffect(_ index: Int) { lock.lock(); effectIndex = min(5,max(0,index)); lock.unlock() }
 
     /// No.038: apply the モデル調整 size / pitch / yaw sliders. Call on the main thread; re-frames
@@ -596,6 +620,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
             pose.update(time:0,breathPower:0)
             let forward=pose.aimWorld
             let yaw=atan2(forward.z,forward.x)
+            worldAimYaw=yaw
             let orientation=Mat4.rotation(axis:Vec3(0,1,0),degrees:yaw*180/Double.pi)
             creatureRoot.simdTransform=CreatureStageLighting.simd(orientation*normaliseMatrix)
             // No.037: a bounded, near-field omni light (see MagicVfxCore.mouthGlow) — the old
@@ -615,7 +640,18 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     func attachWorld(to parent:SCNNode){guard worldMode else{return};parent.addChildNode(creatureRoot)}
     func updateWorld(time:Double,power:Double,effect:Int,vfxScale:Double = 1)->SCNVector3? {
         guard worldMode,pose.headNode != nil,pose.jawNode != nil else{return nil}
-        pose.update(time:time,breathPower:power)
+        // No.041: the placed creature's head / neck follows the manual 顔の向き offset too; the
+        // mouth socket and aim direction below then come from the turned head automatically.
+        lock.lock(); let headY = userHeadYaw; let headP = userHeadPitch; lock.unlock()
+        let hc = MagicModelAdjust.headCue(yawDeg: headY, pitchDeg: headP)
+        var stage = CreatureLabPose.StageCue()
+        stage.headYaw = hc.headYaw; stage.headPitch = hc.headPitch
+        stage.neckYaw = hc.neckYaw; stage.neckPitch = hc.neckPitch
+        pose.update(time:time,breathPower:power,stage:stage)
+        // No.041: head aim in content space = model aim rotated by the placement orientation.
+        let aim = pose.aimWorld
+        let cy = cos(worldAimYaw), sy = sin(worldAimYaw)
+        worldAim = (aim.x * cy + aim.z * sy, aim.y, -aim.x * sy + aim.z * cy)
         for (index,node) in boneNodes.enumerated() where index<pose.localMatrices.count {node.simdTransform=CreatureStageLighting.simd(pose.localMatrices[index])}
         let p=pose.mouthWorld
         // No.037: the glow sits a little in front of the lips and is bounded + pulsed through the
@@ -869,10 +905,13 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         state = CreatureStageCore.step(previous: state, input: input, spec: spec)
 
         var cue = CreatureLabPose.StageCue()
-        cue.headYaw = state.headYaw
-        cue.headPitch = state.headPitch
-        cue.neckYaw = state.neckYaw
-        cue.neckPitch = state.neckPitch
+        // No.041: the manual 顔の向き offset adds on top of the automatic face tracking.
+        lock.lock(); let headY = userHeadYaw; let headP = userHeadPitch; lock.unlock()
+        let hc = MagicModelAdjust.headCue(yawDeg: headY, pitchDeg: headP)
+        cue.headYaw = state.headYaw + hc.headYaw
+        cue.headPitch = state.headPitch + hc.headPitch
+        cue.neckYaw = state.neckYaw + hc.neckYaw
+        cue.neckPitch = state.neckPitch + hc.neckPitch
         cue.blinkDip = state.blinkDip
         cue.blink = state.blink
         cue.wingKick = state.wingKick

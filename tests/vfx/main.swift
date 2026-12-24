@@ -276,4 +276,41 @@ for f in [0.0, 0.35, 0.72] {
     check(arFade < liveFade && arFade > 0, "halo opacity stays below the LIVE fade at \(f)")
 }
 check(close(0.54 * 0.60, 0.324, 1e-9) && close(0.23 * 0.60, 0.138, 1e-9) && close(0.04 * 0.60, 0.024, 1e-9), "No.040 halo opacity numbers")
+
+// No.041: 顔の向き (head / neck) direct hand control shared by LIVE and AR.
+check(MagicModelAdjust.headYawMin == -45 && MagicModelAdjust.headYawMax == 45
+      && MagicModelAdjust.headPitchMin == -20 && MagicModelAdjust.headPitchMax == 20,
+      "No.041 head limits: ±45° yaw, ±20° pitch")
+check(MagicModelAdjust.clampHeadYaw(99) == 45 && MagicModelAdjust.clampHeadYaw(-99) == -45
+      && MagicModelAdjust.clampHeadPitch(99) == 20 && MagicModelAdjust.clampHeadPitch(-99) == -20,
+      "head clamp closes the range")
+check(MagicModelAdjust.clampHeadYaw(.nan) == 0 && MagicModelAdjust.clampHeadPitch(.nan) == 0,
+      "head clamp NaN safe")
+check(MagicModelAdjust.headDragYaw(startDeg: 0, deltaX: 100) > 0
+      && MagicModelAdjust.headDragYaw(startDeg: 0, deltaX: -100) < 0,
+      "head drag right turns right, left turns left")
+check(MagicModelAdjust.headDragPitch(startDeg: 0, deltaY: -100) == 20
+      && MagicModelAdjust.headDragPitch(startDeg: 0, deltaY: 100) == -20,
+      "head drag up looks up, down looks down")
+check(MagicModelAdjust.headDragYaw(startDeg: 0, deltaX: .nan) == 0
+      && MagicModelAdjust.headDragPitch(startDeg: 0, deltaY: .nan) == 0, "head drag NaN safe")
+check(MagicModelAdjust.headDragYaw(startDeg: 0, deltaX: 10000) == 45, "head yaw drag clamps at 45°")
+let headCue = MagicModelAdjust.headCue(yawDeg: 30, pitchDeg: 10)
+check(headCue.headYaw == 30 && close(headCue.neckYaw, 30 * 0.38, 1e-9),
+      "head cue shares 38% into the neck (yaw)")
+check(headCue.headPitch == -10 && close(headCue.neckPitch, -10 * 0.38, 1e-9),
+      "head cue negates 上向き for the bone right axis and shares 38% into the neck")
+check(MagicModelAdjust.headNeckShare == 0.38, "head neck share matches CreatureStageCore.neckShare")
+// AR emitter: the particle emitting direction (+X) turned by arOrientation lands on the head aim.
+let straightAim = MagicModelAdjust.arEmitterAim(directionX: 1, directionY: 0, directionZ: 0)
+check(close(straightAim.yawRadians, 0) && close(straightAim.pitchDeg, 0), "straight aim keeps the emitter at rest")
+for (dx, dy, dz) in [(0.0, 0.0, -1.0), (0.0, 0.5, -0.8660254), (0.5, -0.25, 0.8291562), (0.7071068, 0.0, 0.7071068)] {
+    let pair = MagicModelAdjust.arEmitterAim(directionX: dx, directionY: dy, directionZ: dz)
+    let f = MagicModelAdjust.arForward(yawRadians: pair.yawRadians, pitchDeg: pair.pitchDeg)
+    check(close(f.x, dx, 1e-5) && close(f.y, dy, 1e-5) && close(f.z, dz, 1e-5),
+          "emitter aim round-trips through arForward (\(dx),\(dy),\(dz))")
+}
+let zeroAim = MagicModelAdjust.arEmitterAim(directionX: 0, directionY: 0, directionZ: 0)
+check(zeroAim.yawRadians == 0 && zeroAim.pitchDeg == 0, "zero direction falls back to straight")
+check(MagicModelAdjust.arEmitterAim(directionX: .nan, directionY: 0, directionZ: 0).yawRadians == 0, "aim NaN safe")
 print("VFX core Swift \(checks) PASS")

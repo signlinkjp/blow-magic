@@ -117,3 +117,7 @@ python3 tests/no039_ar_parity_contract.py
 # No.040: AR fire coverage guard (bounded flame/halo gain, LIVE a^2.6 fade, shorter reach).
 echo "== No.040 AR fire coverage guard"
 python3 tests/no040_ar_fire_guard_contract.py
+
+# No.041: AR post-placement UI cleanup + direct hand control (pinch size, drag body / face, head bones).
+echo "== No.041 hand control / AR post-placement UI"
+python3 tests/no041_hand_control_contract.py

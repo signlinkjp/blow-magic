@@ -354,4 +354,59 @@ enum MagicModelAdjust {
         let dx = x - px, dy = y - py
         return (px + dx * cos(a) + dy * sin(a), py - dx * sin(a) + dy * cos(a))
     }
+
+    // ------------------------------------------------------------------ No.041 顔の向き (head / neck)
+    //
+    // Direct hand control of the face direction on both 3D creatures (🦖 T-REX `DEF-head` +
+    // `DEF-neck.01–04`, 🐉 ドラゴン `Head` + `Neck1–4`). A one-finger drag in 顔の向き mode (or the
+    // 顔の左右 / 顔の上下 sliders) stores a user offset shared by LIVE MAGIC and AR MAGIC; the head
+    // bone takes the full value and the last neck bone adds `headNeckShare` of it — the same 0.38
+    // share the face-tracking cue uses in `CreatureStageCore.step` (`neckShare`). Positive 左右 is a
+    // turn to the screen right; positive 上下 is 上向き (look up), the same sign as 上下の向き.
+    static let headYawMin: Double = -45
+    static let headYawMax: Double = 45
+    static let headPitchMin: Double = -20
+    static let headPitchMax: Double = 20
+    static let headYawDefault: Double = 0
+    static let headPitchDefault: Double = 0
+    static let headNeckShare: Double = 0.38
+    static let storageHeadYaw = "magic.headYaw"
+    static let storageHeadPitch = "magic.headPitch"
+
+    static func clampHeadYaw(_ raw: Double) -> Double {
+        guard raw.isFinite else { return headYawDefault }
+        return min(headYawMax, max(headYawMin, raw))
+    }
+    static func clampHeadPitch(_ raw: Double) -> Double {
+        guard raw.isFinite else { return headPitchDefault }
+        return min(headPitchMax, max(headPitchMin, raw))
+    }
+    /// One-finger drag in 顔の向き mode: right drag turns the head to the screen right, up drag
+    /// lifts it (上向き). Same degrees-per-point as the body drag.
+    static func headDragYaw(startDeg: Double, deltaX: Double) -> Double {
+        guard deltaX.isFinite else { return clampHeadYaw(startDeg) }
+        return clampHeadYaw(startDeg + deltaX * dragYawDegreesPerPoint)
+    }
+    static func headDragPitch(startDeg: Double, deltaY: Double) -> Double {
+        guard deltaY.isFinite else { return clampHeadPitch(startDeg) }
+        return clampHeadPitch(startDeg - deltaY * dragPitchDegreesPerPoint)
+    }
+    /// Splits a manual 顔の向き offset into the `CreatureLabPose.StageCue` degrees. The cue's head
+    /// pitch rotates about the bone's right axis where a positive value looks *down* (the
+    /// face-tracking cue), so the user-facing 上向き positive is negated here.
+    static func headCue(yawDeg: Double, pitchDeg: Double) -> (headYaw: Double, headPitch: Double, neckYaw: Double, neckPitch: Double) {
+        let y = clampHeadYaw(yawDeg)
+        let p = -clampHeadPitch(pitchDeg)
+        return (y, p, y * headNeckShare, p * headNeckShare)
+    }
+    /// AR: the head aim direction in the content node's space (model aim rotated by the placement
+    /// orientation yaw) → the (yawRadians, pitchDeg) pair fed to `arOrientation`, so the VFX mouth
+    /// node's local +X — the particle emitting direction — leaves along the way the face looks.
+    static func arEmitterAim(directionX x: Double, directionY y: Double, directionZ z: Double) -> (yawRadians: Double, pitchDeg: Double) {
+        guard x.isFinite, y.isFinite, z.isFinite else { return (0, 0) }
+        let len = sqrt(x * x + y * y + z * z)
+        guard len > 1e-6 else { return (0, 0) }
+        let nx = x / len, ny = min(1, max(-1, y / len)), nz = z / len
+        return (atan2(-nz, nx), asin(ny) * 180 / .pi)
+    }
 }
