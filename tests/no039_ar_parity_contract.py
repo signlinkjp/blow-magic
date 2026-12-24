@@ -99,7 +99,7 @@ checks = {
         'let flame:Double' in ar
         and 'flame:parent.flame' in ar
         and 'func update(power raw: Double, effect: Int, origin: SCNVector3, scale rawScale: Double = MagicVfxCore.scaleStandard, flame rawFlame: Double = 1)' in vfx
-        and 'let gain = MagicVfxCore.fireFlameGainLayer(item.effect, item.layer.name) ? flame : 1' in vfx
+        and 'let gain = MagicVfxCore.fireLayerGain(effect: item.effect, name: item.layer.name, scale: raw, flame: flame)' in vfx
         and 'item.system.particleSize = spec.size * CGFloat(size * gain)' in vfx
         and 'spec.sizeCurve.map { $0 * CGFloat(size * gain) }' in vfx
         and 'lastFlame' in vfx,
@@ -107,11 +107,12 @@ checks = {
         'static func fireFlameGainLayer(_ effect: Int, _ name: String) -> Bool' in core
         and 'effect == 2 && (name == "flame" || name == "halo")' in core,
     'fire has the additive halo layer in the shared table and in the SceneKit specs':
-        'Layer(name: "halo", birthRate: 60, lifeSpan: 0.45, powerExponent: 0.95)' in core
+        'Layer(name: "halo", birthRate: 36, lifeSpan: 0.42, powerExponent: 0.95)' in core
         and 'case (2, "halo"):' in vfx
         and 'image: ARMagicTextures.fireGlow' in vfx
         and 'sizeCurve: [0.22, 0.48, 0.67, 0.39]' in vfx
-        and 'opacityCurve: [0.54, 0.23, 0.04, 0], opacityTimes: [0, 0.35, 0.72, 1]' in vfx
+        # No.040: LIVE a² fade × fireHaloOpacity 0.60 (0.54/0.23/0.04 → 0.32/0.14/0.024)
+        and 'opacityCurve: [0.32, 0.14, 0.024, 0], opacityTimes: [0, 0.35, 0.72, 1]' in vfx
         and 'color: rgb(1.00, 0.56, 0.16)' in vfx
         and 'blend: .additive' in vfx[vfx.index('case (2, "halo"):'):vfx.index('case (2, "smoke"):')],
     'halo uses the LIVE glow numbers from the shared core':

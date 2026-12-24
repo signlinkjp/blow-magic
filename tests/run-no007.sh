@@ -113,3 +113,7 @@ python3 tests/no038_vfx_max_contract.py
 # No.039: AR fire parity with LIVE, AR size back to 1.0.2 presence, AR direction controls.
 echo "== No.039 AR fire parity / size / direction"
 python3 tests/no039_ar_parity_contract.py
+
+# No.040: AR fire coverage guard (bounded flame/halo gain, LIVE a^2.6 fade, shorter reach).
+echo "== No.040 AR fire coverage guard"
+python3 tests/no040_ar_fire_guard_contract.py

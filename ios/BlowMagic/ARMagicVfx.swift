@@ -71,6 +71,8 @@ final class ARMagicVfxRig {
     /// No.039: `flame` is the LIVE 炎の大きさ table (`FlameStyle.scale(level:creature:)`: 小/標準/大
     /// × T-Rex 1.8 / dragon 1.0). LIVE multiplies its flame puff and glow by it; here the fire's
     /// `flame` and `halo` layers take the same multiplier so the AR and LIVE flames match.
+    /// No.040: the fire layers take the bounded `MagicVfxCore.fireLayerGain` instead of the raw
+    /// 迫力 × 炎の大きさ product, so MAX + T-Rex stays a flame instead of a screen-filling wall.
     func update(power raw: Double, effect: Int, origin: SCNVector3, scale rawScale: Double = MagicVfxCore.scaleStandard, flame rawFlame: Double = 1) {
         mouth.position = origin
         let p = raw.isFinite ? min(1, max(0, raw)) : 0
@@ -107,8 +109,9 @@ final class ARMagicVfxRig {
         let alpha = MagicVfxCore.alphaScale(raw)
         for item in attached {
             let spec = item.spec
-            // No.039: fire's flame + halo take the LIVE 炎の大きさ multiplier; everything else 1.
-            let gain = MagicVfxCore.fireFlameGainLayer(item.effect, item.layer.name) ? flame : 1
+            // No.040: fire's flame + halo take the bounded No.039 gain (迫力 × 炎の大きさ, capped
+            // and with the halo smaller); every other layer / spell keeps 1.
+            let gain = MagicVfxCore.fireLayerGain(effect: item.effect, name: item.layer.name, scale: raw, flame: flame)
             item.system.particleSize = spec.size * CGFloat(size * gain)
             item.system.particleVelocity = spec.velocity * CGFloat(speed)
             item.system.spreadingAngle = min(179, spec.spread * CGFloat(spread))
@@ -290,12 +293,13 @@ enum ARMagicVfxBuilder {
         // ------------------------------------------------------------------ FIRE (index 2)
         case (2, "core"):
             // ① White-hot core jet: tight, fast, additive white → yellow.
+            // No.040: shorter reach (2.0 / damping 0.8) so the nib stays at the lips.
             return ARMagicLayerSpec(
                 image: ARMagicTextures.coreJet, life: 0.11, lifeVar: 0.04,
                 size: 0.15, sizeVar: 0.05, sizeCurve: [0.13, 0.11, 0.05],
                 opacityCurve: [1, 0.95, 0], opacityTimes: [0, 0.55, 1],
-                velocity: 2.2, velocityVar: 0.6, spread: 7,
-                direction: v3(1, 0.06, 0), acceleration: v3(0, 0.5, 0), damping: 0.5,
+                velocity: 2.0, velocityVar: 0.6, spread: 7,
+                direction: v3(1, 0.06, 0), acceleration: v3(0, 0.5, 0), damping: 0.8,
                 stretch: 1, blend: .additive, angleVar: 20,
                 color: rgb(1.0, 0.97, 0.86), colorVar: v4(0.02, 0.05, 0.05, 0),
                 colorRamp: [rgb(1.0, 0.98, 0.88), rgb(1.0, 0.86, 0.45), rgb(1.0, 0.55, 0.15)],
@@ -303,16 +307,21 @@ enum ARMagicVfxBuilder {
         case (2, "flame"):
             // ② Turbulent flame tongues: noise-torn sprites that spread into a cone and rise,
             // with a temperature ramp white → yellow → orange → deep red across their life.
+            // No.040: (a) the LIVE a^2.6 fade (`pow(a, 2.6)·0.86 + 0.06·a` at f = 0/0.25/0.5/0.75/1)
+            // — the old [0.95, 0.85, 0.55, 0] kept old tongues bright so 90 of them piled into a
+            // white wall; (b) a warm yellow→orange→red ramp so overlapping tongues stay yellow/orange
+            // instead of clipping to white; (c) a shorter reach (velocity 2.4, damping 0.62) so the
+            // plume stops ~0.4 m from the mouth instead of walking into the lens ~1 m away.
             return ARMagicLayerSpec(
                 image: ARMagicTextures.flame, life: 0.62, lifeVar: 0.24,
                 size: 0.30, sizeVar: 0.11,
                 sizeCurve: [0.16, 0.34, 0.48, 0.28],
-                opacityCurve: [0.95, 0.85, 0.55, 0], opacityTimes: [0, 0.35, 0.72, 1],
-                velocity: 3.0, velocityVar: 0.8, spread: 20,
-                direction: v3(1, 0.16, 0), acceleration: v3(0.2, 1.5, 0), damping: 0.35,
+                opacityCurve: [0.92, 0.45, 0.17, 0.04, 0], opacityTimes: [0, 0.25, 0.5, 0.75, 1],
+                velocity: 2.4, velocityVar: 0.8, spread: 20,
+                direction: v3(1, 0.16, 0), acceleration: v3(0.2, 1.5, 0), damping: 0.62,
                 stretch: 1, blend: .additive, angleVar: 14, spin: 40, spinVar: 50,
                 color: rgb(1, 1, 1), colorVar: v4(0.02, 0.05, 0.05, 0),
-                colorRamp: [rgb(1.0, 1.0, 1.0), rgb(1.0, 0.93, 0.82), rgb(0.86, 0.55, 0.42), rgb(0.55, 0.35, 0.30)],
+                colorRamp: [rgb(1.0, 0.86, 0.52), rgb(1.0, 0.70, 0.28), rgb(0.88, 0.40, 0.14), rgb(0.50, 0.20, 0.12)],
                 colorTimes: [0, 0.28, 0.68, 1])
         case (2, "halo"):
             // ③ No.039: additive light spill behind the flame — the AR counterpart of the LIVE
@@ -321,25 +330,28 @@ enum ARMagicVfxBuilder {
             // It rides the same velocity/acceleration as the flame layer so every puff keeps its
             // halo. Opacity is the LIVE a² fade: strength · (1 − f)². Size is the flame curve
             // × 1.4 — the LIVE glow diameter ÷ puff height (`2·(2.15 + f·2.3) ÷ (3.1·(1 + f))` ≈ 1.4).
+            // No.040: opacity = LIVE a² fade × fireHaloOpacity 0.60 ([0.54, 0.23, 0.04, 0] × 0.6),
+            // life 0.42 s, and the same shorter reach as the flame — a glow, not a second plume.
             return ARMagicLayerSpec(
-                image: ARMagicTextures.fireGlow, life: 0.58, lifeVar: 0.22,
+                image: ARMagicTextures.fireGlow, life: 0.42, lifeVar: 0.22,
                 size: 0.30, sizeVar: 0.09,
                 sizeCurve: [0.22, 0.48, 0.67, 0.39],
-                opacityCurve: [0.54, 0.23, 0.04, 0], opacityTimes: [0, 0.35, 0.72, 1],
-                velocity: 3.0, velocityVar: 0.8, spread: 20,
-                direction: v3(1, 0.16, 0), acceleration: v3(0.2, 1.5, 0), damping: 0.35,
+                opacityCurve: [0.32, 0.14, 0.024, 0], opacityTimes: [0, 0.35, 0.72, 1],
+                velocity: 2.4, velocityVar: 0.8, spread: 20,
+                direction: v3(1, 0.16, 0), acceleration: v3(0.2, 1.5, 0), damping: 0.62,
                 stretch: 1, blend: .additive, angleVar: 180,
                 color: rgb(1.00, 0.56, 0.16), sorting: .distance)
         case (2, "smoke"):
             // ④ Black smoke trail: normal alpha blend, dark curls that swell and rise from the
             // flame's outer edge so the white-hot core has a real contrast.
+            // No.040: shorter reach (velocity 1.5, damping 0.9) so the soot stays behind the flame.
             return ARMagicLayerSpec(
                 image: ARMagicTextures.smoke, life: 0.95, lifeVar: 0.35,
                 size: 0.24, sizeVar: 0.10,
                 sizeCurve: [0.16, 0.36, 0.56, 0.66],
                 opacityCurve: [0, 0.66, 0.50, 0], opacityTimes: [0, 0.18, 0.65, 1],
-                velocity: 1.8, velocityVar: 0.5, spread: 24,
-                direction: v3(1, 0.30, 0), acceleration: v3(0.25, 1.5, 0), damping: 0.45,
+                velocity: 1.5, velocityVar: 0.5, spread: 24,
+                direction: v3(1, 0.30, 0), acceleration: v3(0.25, 1.5, 0), damping: 0.9,
                 stretch: 1, blend: .alpha, angleVar: 180, spin: 40, spinVar: 50,
                 color: rgb(0.22, 0.21, 0.21), colorVar: v4(0, 0, 0.1, 0),
                 sorting: .distance)

@@ -232,4 +232,48 @@ check(close(MagicModelAdjust.freeAimYaw(faceMode: false, trackedYaw: 99, sliderY
 check(close(MagicModelAdjust.freeAimYaw(faceMode: true, trackedYaw: 1.234, sliderYawDeg: 30), 1.234),
       "face mode keeps the tracked yaw")
 check(MagicModelAdjust.freeAimYaw(faceMode: false, trackedYaw: 0, sliderYawDeg: .nan) == 0, "free aim NaN safe")
+
+// No.040: AR fire coverage guard — the fire layers take a bounded 迫力 × 炎の大きさ gain so the
+// additive plume at ~1 m from the lens no longer fills the camera view at MAX 200%.
+check(MagicVfxCore.fireSizeSlope == 0.30 && MagicVfxCore.fireFlameSlope == 0.30
+      && MagicVfxCore.fireHaloGain == 0.60 && MagicVfxCore.fireMaxSizeGain == 1.70
+      && MagicVfxCore.fireHaloOpacity == 0.60, "No.040 guard constants")
+// MAX 200% + T-Rex 標準 (flame 1.80): 1.30 × 1.24 = 1.612 (Build 23 was 2.00 × 1.80 = 3.60).
+let gFlameMax = MagicVfxCore.fireLayerGain(effect: 2, name: "flame", scale: 2.0, flame: 1.80)
+check(close(gFlameMax, 1.612, 1e-9), "MAX + T-Rex flame gain is 1.612")
+check(gFlameMax < 3.60 / 2 && gFlameMax <= MagicVfxCore.fireMaxSizeGain, "MAX + T-Rex flame gain is under half of Build 23")
+check(close(MagicVfxCore.fireLayerGain(effect: 2, name: "flame", scale: 2.0, flame: 1.0), 1.30, 1e-9), "MAX + dragon flame gain is 1.30")
+check(close(MagicVfxCore.fireLayerGain(effect: 2, name: "flame", scale: 1.0, flame: 1.0), 1.0, 1e-9), "標準 + dragon flame gain is 1.0")
+check(close(MagicVfxCore.fireLayerGain(effect: 2, name: "flame", scale: 2.0, flame: 2.34), MagicVfxCore.fireMaxSizeGain, 1e-9), "大 T-Rex at MAX clamps to fireMaxSizeGain")
+check(MagicVfxCore.fireLayerGain(effect: 2, name: "flame", scale: 2.0, flame: 0.64) < gFlameMax, "小 flame is smaller")
+// Halo follows the flame gain × fireHaloGain: 0.967 at MAX + T-Rex, 0.60 for the dragon.
+check(close(MagicVfxCore.fireLayerGain(effect: 2, name: "halo", scale: 2.0, flame: 1.80), 1.612 * 0.60, 1e-9), "halo gain is 0.60 × the flame gain")
+check(close(MagicVfxCore.fireLayerGain(effect: 2, name: "halo", scale: 1.0, flame: 1.0), 0.60, 1e-9), "halo gain at 標準 dragon is 0.60")
+// Monotonic in both controls across the slider range and the 小/標準/大 steps.
+for s in stride(from: 0.5, through: 2.0, by: 0.25) {
+    let lo = MagicVfxCore.fireLayerGain(effect: 2, name: "flame", scale: s, flame: 1.80)
+    check(lo >= 0.5 && lo <= MagicVfxCore.fireMaxSizeGain, "guard stays in range at \(s)")
+    if s + 0.25 <= 2.0 {
+        check(MagicVfxCore.fireLayerGain(effect: 2, name: "flame", scale: s + 0.25, flame: 1.80) >= lo, "迫力 monotonic at \(s)")
+    }
+}
+let steps: [Double] = [0.80 * 1.8, 1.00 * 1.8, 1.30 * 1.8]
+let gains = steps.map { MagicVfxCore.fireLayerGain(effect: 2, name: "flame", scale: 2.0, flame: $0) }
+check(gains[0] < gains[1] && gains[1] < gains[2], "炎の大きさ 小<標準<大 at MAX")
+// Only the fire's flame + halo take the gain; every other layer and spell stays 1.
+for (effect, name) in [(2, "core"), (2, "smoke"), (2, "sparks"), (0, "ribbons"), (1, "film"), (3, "shards"), (4, "jet"), (5, "petals")] {
+    check(MagicVfxCore.fireLayerGain(effect: effect, name: name, scale: 2.0, flame: 1.80) == 1, "no coverage guard on \(effect) \(name)")
+}
+check(MagicVfxCore.fireLayerGain(effect: 2, name: "flame", scale: .nan, flame: .nan) == 1.30, "NaN falls back to MAX + dragon")
+// The No.040 halo is lighter: 36/s × 0.42 s → 24.2 live at MAX (was 43.2), opacity 60% of the LIVE a² fade.
+let halo = MagicVfxCore.fireLayers.first { $0.name == "halo" }
+check(halo?.birthRate == 36 && halo?.lifeSpan == 0.42, "halo layer is lighter")
+check(close(MagicVfxCore.liveCount(2, power: 1, scale: 2.0), 241.95, 0.1), "fire MAX live count ~242")
+check(MagicVfxCore.liveCount(2, power: 1, scale: 2.0) <= MagicVfxCore.liveCap, "fire MAX under liveCap")
+for f in [0.0, 0.35, 0.72] {
+    let liveFade = MagicVfxCore.fireGlowStrength * pow(1 - f, 2)
+    let arFade = liveFade * MagicVfxCore.fireHaloOpacity
+    check(arFade < liveFade && arFade > 0, "halo opacity stays below the LIVE fade at \(f)")
+}
+check(close(0.54 * 0.60, 0.324, 1e-9) && close(0.23 * 0.60, 0.138, 1e-9) && close(0.04 * 0.60, 0.024, 1e-9), "No.040 halo opacity numbers")
 print("VFX core Swift \(checks) PASS")

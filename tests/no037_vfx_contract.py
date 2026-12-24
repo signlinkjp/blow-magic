@@ -124,9 +124,11 @@ checks = {
     'fire layers carry core, flame, smoke and sparks settings':
         all(token in vfx for token in (
             'case (2, "core"):', 'case (2, "flame"):', 'case (2, "smoke"):', 'case (2, "sparks"):',
-            'acceleration: v3(0.2, 1.5, 0)', 'acceleration: v3(0.25, 1.5, 0)', 'damping: 0.45',
+            'acceleration: v3(0.2, 1.5, 0)', 'acceleration: v3(0.25, 1.5, 0)', 'damping: 0.9',
             'direction: v3(1, 0.30, 0)', 'stretch: 2.8',
-            'colorRamp: [rgb(1.0, 1.0, 1.0), rgb(1.0, 0.93, 0.82), rgb(0.86, 0.55, 0.42), rgb(0.55, 0.35, 0.30)]',
+            # No.040 warmed the flame ramp (yellow → orange → red) so overlapping additive tongues
+            # stay yellow/orange instead of clipping to white.
+            'colorRamp: [rgb(1.0, 0.86, 0.52), rgb(1.0, 0.70, 0.28), rgb(0.88, 0.40, 0.14), rgb(0.50, 0.20, 0.12)]',
         )),
     'wind layers carry streaks, rings, mist and debris settings':
         all(token in vfx for token in (

@@ -14,6 +14,10 @@ import Foundation
 /// below (`fireGlowRadius` / `fireGlowGrowth` / `fireGlowStrength` / `fireGlowCore`), so the same
 /// creature + 炎の大きさ + 迫力 produces the same flame on both cameras.
 ///
+/// No.040 (AR fire coverage guard, `fireLayerGain`): the fire layers take a *bounded* combined
+/// gain of 迫力 × 炎の大きさ so the AR plume — drawn in real-world metres about a metre from the
+/// lens — keeps its outline and leaves the creature and background visible at MAX 200%.
+///
 /// The layer table is the 1.0× (標準) baseline. `scale` is the 迫力 multiplier (0.5× … 2.0×,
 /// default 2.0× = MAX):
 ///   size     = scale                      (太さ・大きさ: every sprite is `scale`× bigger)
@@ -58,7 +62,9 @@ enum MagicVfxCore {
         Layer(name: "flame", birthRate: 95, lifeSpan: 0.62, powerExponent: 0.90),
         // No.039: the additive halo behind the flame tongues. LIVE draws the same light spill as a
         // glow sprite per particle (`glowStrength = 0.54`, radius `(2.15 + f·2.3) ×` puff radius).
-        Layer(name: "halo", birthRate: 60, lifeSpan: 0.45, powerExponent: 0.95),
+        // No.040: 60/s over 0.45 s stacked ~43 additive glows into a second plume in AR; 36/s over
+        // 0.42 s (24 at MAX, 15 at 標準) keeps it a glow that follows the tongues.
+        Layer(name: "halo", birthRate: 36, lifeSpan: 0.42, powerExponent: 0.95),
         Layer(name: "smoke", birthRate: 34, lifeSpan: 0.95, powerExponent: 1.20),
         Layer(name: "sparks", birthRate: 50, lifeSpan: 0.70, powerExponent: 1.10),
     ]
@@ -79,6 +85,36 @@ enum MagicVfxCore {
     /// smoke, embers and the core jet stay at their own size.
     static func fireFlameGainLayer(_ effect: Int, _ name: String) -> Bool {
         effect == 2 && (name == "flame" || name == "halo")
+    }
+
+    // ------------------------------------------------------------------ No.040 AR fire coverage guard
+    //
+    // Build 23 (No.039) stacked every fire multiplier in AR — 迫力 size 2.0 × 炎の大きさ T-Rex 1.8
+    // × content presence 1.35 — and added the additive halo. The tongues left the mouth ~1 m from
+    // the lens as 0.3–0.4 m additive sprites, so a few frames into a cast the whole camera view
+    // saturated to white (tools/lab/ar_fire_guard_preview.py reproduces it). The fire layers keep
+    // both controls (still monotonic: 50–200% and 小/標準/大 each change the flame) through a
+    // bounded gain, and the halo rides inside the tongue outline as a glow:
+    //
+    //   flame: (1 + 0.30·(s − 1)) × (1 + 0.30·(flame − 1)), capped at fireMaxSizeGain
+    //          MAX + T-Rex 標準: 1.30 × 1.24 = 1.61   (Build 23: 2.00 × 1.80 = 3.60)
+    //          MAX + T-Rex 大   : 1.30 × 1.40 = 1.82 → capped 1.70
+    //          標準 + T-Rex 標準: 1.24   /   標準 + ドラゴン: 1.00
+    //   halo : fireHaloGain × the flame gain (0.60 → 0.97 at MAX, 0.60 at 標準 + ドラゴン)
+    static let fireSizeSlope: Double = 0.30
+    static let fireFlameSlope: Double = 0.30
+    static let fireHaloGain: Double = 0.60
+    static let fireMaxSizeGain: Double = 1.70
+    /// AR halo opacity as a fraction of the LIVE a² fade (`fireGlowStrength` 0.54 → 0.54/0.23/0.04
+    /// at f = 0/0.35/0.72). No.040 keeps 60% of it so the additive glow stays a light spill.
+    static let fireHaloOpacity: Double = 0.60
+    /// Combined bounded size gain of a fire layer (1 for every other layer and spell).
+    static func fireLayerGain(effect: Int, name: String, scale rawScale: Double, flame rawFlame: Double) -> Double {
+        guard fireFlameGainLayer(effect, name) else { return 1 }
+        let s = clampScale(rawScale)
+        let f = rawFlame.isFinite ? min(2.34, max(0.64, rawFlame)) : 1
+        let gain = min(fireMaxSizeGain, (1 + fireSizeSlope * (s - 1)) * (1 + fireFlameSlope * (f - 1)))
+        return name == "halo" ? gain * fireHaloGain : gain
     }
     static let iceLayers: [Layer] = [
         Layer(name: "shards", birthRate: 60, lifeSpan: 0.55, powerExponent: 0.85),
@@ -147,7 +183,7 @@ enum MagicVfxCore {
 
     /// Steady-state live particles (birthRate × lifeSpan) at the given power and 迫力 scale: the
     /// budget the SceneKit systems may hold at once. At 標準 (1.0) the numbers match No.037; at
-    /// MAX (2.0) the biggest effect (fire, with its No.039 halo) holds ~261 sprites across its five systems (5 draw
+    /// MAX (2.0) the biggest effect (fire, with its No.040 halo 36/s × 0.42 s) holds ~242 sprites across its five systems (5 draw
     /// calls) — still far below the old 96-node sphere path's per-frame Swift cost, and bounded
     /// by `liveCap` so a stuck breath can never grow without limit.
     static func liveCount(_ effect: Int, power: Double = 1, scale: Double = 1) -> Double {
