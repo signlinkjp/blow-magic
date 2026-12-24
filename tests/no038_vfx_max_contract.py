@@ -50,15 +50,15 @@ checks = {
             'static func sizeScale', 'static func densityScale', 'static func alphaScale',
             'static func speedScale', 'static func spreadScale', 'static func stretchScale',
             '1 + 0.6 * (clampScale(raw) - 1)', '1 / (1 + 0.25 * (s - 1))')),
-    'core liveCap is 240 and holds MAX live counts':
-        'static let liveCap: Double = 240' in core,
+    'core liveCap is 280 and holds MAX live counts':
+        'static let liveCap: Double = 280' in core,
     'SceneKit rig scales size (incl. size curve), velocity, spread, stretch and opacity curve':
         all(tok in vfx for tok in (
-            'func update(power raw: Double, effect: Int, origin: SCNVector3, scale rawScale: Double = MagicVfxCore.scaleStandard)',
-            'private func applyScale(_ raw: Double)', 'MagicVfxCore.sizeScale(raw)',
+            'func update(power raw: Double, effect: Int, origin: SCNVector3, scale rawScale: Double = MagicVfxCore.scaleStandard, flame rawFlame: Double = 1)',
+            'private func applyScale(_ raw: Double, flame: Double = 1)', 'MagicVfxCore.sizeScale(raw)',
             'MagicVfxCore.speedScale(raw)', 'MagicVfxCore.spreadScale(raw)',
             'MagicVfxCore.stretchScale(raw)', 'MagicVfxCore.alphaScale(raw)',
-            'spec.sizeCurve.map { $0 * CGFloat(size) }',
+            'spec.sizeCurve.map { $0 * CGFloat(size * gain) }',
             'spec.opacityCurve.map { $0 * CGFloat(alpha) }',
             'MagicVfxCore.birthRate(item.layer, power: p, scale: s)')),
     'bubble, ice and petals get their own layered VFX and procedural textures':
@@ -69,7 +69,7 @@ checks = {
             'makeBubble(seed:', 'makeGlint()', 'makeIceShard()', 'makePetal(seed:',
             '_ = bubble; _ = glint; _ = iceShard; _ = petal')),
     'AR feeds the 迫力 slider into the rig':
-        'vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)),scale:parent.vfxPower)' in ar
+        'vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)),scale:parent.vfxPower,flame:parent.flame)' in ar
         and '@AppStorage("magic.vfxPower") private var vfxPower = MagicVfxCore.scaleDefault' in ar,
     'LIVE canvas applies 迫力 to spawn budget, size, speed, spread and opacity':
         all(tok in magic for tok in (
@@ -97,7 +97,7 @@ checks = {
         'struct ModelAdjustControls: View' in magic
         and 'DisclosureGroup(tr("モデル調整"),isExpanded:$modelPanelOpen)' in magic
         and 'DisclosureGroup(tr("モデル調整"),isExpanded:$modelPanelOpen)' in ar
-        and 'ModelAdjustControls(scale:$scale,pitch:$pitch,yaw:$yaw,showYaw:true,scaleRange:0.1...5)' in ar
+        and 'ModelAdjustControls(scale:$scale,pitch:$pitch,yaw:$yaw,showYaw:true,scaleRange:0.1...5,yawEnabled:!faceMode)' in ar
         and 'ModelAdjustControls(scale:$modelScale,pitch:$modelPitch,yaw:$modelYaw,showYaw:true,scaleRange:MagicModelAdjust.scaleMin...MagicModelAdjust.scaleMax)' in magic,
     'LIVE passes scale / pitch / yaw into the 3D stage and the 2D fallback':
         'CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw)' in magic
@@ -125,9 +125,10 @@ checks = {
         and 'MagicModelAdjust.liveYaw(custom: customYawValue, shared: modelYawValue)' in stage
         and 'simd_quatf(angle:yaw,axis:simd_float3(0,1,0)) * simd_quatf(angle:pitch,axis:simd_float3(1,0,0))' in stage,
     'AR content node carries yaw × local-Z pitch so the mouth rig, light and emission follow':
-        'let pitchRad=Float(MagicModelAdjust.arPitchAngle(parent.pitch))' in ar
-        and 'content.simdOrientation=simd_quatf(angle:Float(aimYaw),axis:SIMD3<Float>(0,1,0)) * simd_quatf(angle:pitchRad,axis:SIMD3<Float>(0,0,1))' in ar
-        and 'content.scale=SCNVector3(scale,scale,scale)' in ar
+        'let q=MagicModelAdjust.arOrientation(yawRadians:aimYaw,pitchDeg:parent.pitch)' in ar
+        and 'content.simdOrientation=simd_quatf(ix:Float(q.x),iy:Float(q.y),iz:Float(q.z),r:Float(q.w))' in ar
+        and 'let presence=Float(ARPlacementPolicy.frontPresence)' in ar
+        and 'content.scale=SCNVector3(scale*presence,scale*presence,scale*presence)' in ar
         and 'detail.updateWorld(time:simulation.time,power:simulation.power,effect:parent.effect,vfxScale:parent.vfxPower)' in ar
         and 'MagicVfxCore.mouthGlow(effect:effect,power:power,time:time,scale:vfxScale)' in stage,
     'AR model adjust reset restores scale 1, pitch 0 and yaw 0':
@@ -157,11 +158,12 @@ checks = {
         ar.count('tr("配置を戻す")') >= 2 and 'reset += 1' in ar
         and 'backTitle' in ar and 'Button(backTitle) { screenVisible=false;touch=false;arMedia.stop();dismiss() }' in ar
         and 'message(tr("配置しました。長押しで発射"))' in ar,
-    'policy front placement constants stay 1.2–1.5 m ahead and 1.25 m below the lens':
-        'static let frontDistance: Double = 1.35' in policy
-        and 'static let frontDistanceMin: Double = 1.2' in policy
-        and 'static let frontDistanceMax: Double = 1.5' in policy
-        and 'static let frontDrop: Double = 1.25' in policy
+    'policy front placement constants: 0.95–1.25 m ahead, 1.10 m below the lens, presence 1.35':
+        'static let frontDistance: Double = 1.05' in policy
+        and 'static let frontDistanceMin: Double = 0.95' in policy
+        and 'static let frontDistanceMax: Double = 1.25' in policy
+        and 'static let frontDrop: Double = 1.10' in policy
+        and 'static let frontPresence: Double = 1.35' in policy
         and 'static func frontPoint(' in policy and 'static func frontYaw(' in policy,
     'old floor-scan guidance is gone from the iOS AR screen and home':
         all(s not in ar for s in ('床にカメラを向け', '床を認識できません', '空間を認識中です', '床をタップして配置', '床を再認識'))

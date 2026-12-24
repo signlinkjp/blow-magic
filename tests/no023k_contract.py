@@ -80,7 +80,8 @@ checks = {
     # with the slider kept visible outside the settings panel.
     'AR size slider reaches 5x on both platforms':
         # No.038: AR now uses the shared ModelAdjustControls with the same 0.1x–5x range.
-        'ModelAdjustControls(scale:$scale,pitch:$pitch,yaw:$yaw,showYaw:true,scaleRange:0.1...5)' in ar_swift
+        # No.039: the same control disables 左右の向き while 人物を狙う tracks the face.
+        'ModelAdjustControls(scale:$scale,pitch:$pitch,yaw:$yaw,showYaw:true,scaleRange:0.1...5,yawEnabled:!faceMode)' in ar_swift
         and 'slider(transform,tr("サイズ"),490,90)' in ar_kt,
 
     # 4. no network of our own

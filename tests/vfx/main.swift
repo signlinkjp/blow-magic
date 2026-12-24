@@ -17,7 +17,7 @@ check(MagicVfxCore.effects == [0, 1, 2, 3, 4, 5], "effect list")
 let expected: [Int: [String]] = [
     0: ["ribbons", "rings", "mist", "debris"],
     1: ["film", "globules", "glints", "mist"],
-    2: ["core", "flame", "smoke", "sparks"],
+    2: ["core", "flame", "halo", "smoke", "sparks"],
     3: ["shards", "core", "snow", "mist"],
     4: ["jet", "foam", "droplets", "mist"],
     5: ["petals", "ribbons", "sparkles", "mist"],
@@ -59,7 +59,7 @@ for effect in 0...5 {
     check(maxed > base, "MAX emits more than 標準 \(effect)")
     check(maxed <= MagicVfxCore.liveCap, "MAX under liveCap \(effect)")
 }
-check(MagicVfxCore.liveCap == 240, "liveCap raised to 240 for MAX")
+check(MagicVfxCore.liveCap == 280, "liveCap raised to 280 for MAX + fire halo")
 check(abs(MagicVfxCore.sizeScale(2.0) / MagicVfxCore.sizeScale(1.0) - 2.0) < 1e-9, "MAX is 2× the 1.0× baseline")
 
 // Emission: off below the gate, clamped at full power, monotonic, safe for NaN.
@@ -163,4 +163,73 @@ check(upRight.y < flatRight.y && abs(upRight.x - flatRight.x) > 0.1, "fallback h
 check(abs(upRight.y - upLeft.y) < 1e-9 && abs(upRight.x + upLeft.x) < 1e-9, "fallback mirror symmetric")
 check(MagicModelAdjust.storageScale == "magic.modelScale" && MagicModelAdjust.storagePitch == "magic.modelPitch"
       && MagicModelAdjust.storageYaw == "magic.modelYaw" && MagicModelAdjust.storageVfxPower == "magic.vfxPower", "storage keys")
+
+// No.039: fire parity with LIVE MAGIC — the fire halo layer and the LIVE glow numbers.
+check(MagicVfxCore.fireLayers.contains { $0.name == "halo" }, "fire has the halo glow layer")
+check(MagicVfxCore.fireGlowRadius == 2.15 && MagicVfxCore.fireGlowGrowth == 2.3
+      && MagicVfxCore.fireGlowStrength == 0.54 && MagicVfxCore.fireGlowCore == 0.50, "LIVE glow numbers shared")
+check(MagicVfxCore.fireGlowRGB.r == 1.00 && MagicVfxCore.fireGlowRGB.g == 0.56 && MagicVfxCore.fireGlowRGB.b == 0.16,
+      "fire glow is the LIVE warm orange")
+check(MagicVfxCore.fireFlameGainLayer(2, "flame") && MagicVfxCore.fireFlameGainLayer(2, "halo"), "fire flame/halo take 炎の大きさ")
+for (effect, name) in [(2, "core"), (2, "smoke"), (2, "sparks"), (4, "jet"), (0, "ribbons"), (1, "film")] {
+    check(!MagicVfxCore.fireFlameGainLayer(effect, name), "no flame gain on \(effect) \(name)")
+}
+// Fire at MAX (density 1.6×) stays inside the bounded live budget with the halo layer.
+check(MagicVfxCore.liveCount(2, power: 1, scale: 2.0) <= MagicVfxCore.liveCap, "fire MAX incl. halo under liveCap")
+check(MagicVfxCore.liveCount(2, power: 1, scale: 1.0) <= MagicVfxCore.liveCap, "fire 標準 incl. halo under liveCap")
+check(MagicVfxCore.liveCount(0, power: 1, scale: 2.0) <= MagicVfxCore.liveCap
+      && MagicVfxCore.liveCount(1, power: 1, scale: 2.0) <= MagicVfxCore.liveCap
+      && MagicVfxCore.liveCount(3, power: 1, scale: 2.0) <= MagicVfxCore.liveCap
+      && MagicVfxCore.liveCount(4, power: 1, scale: 2.0) <= MagicVfxCore.liveCap
+      && MagicVfxCore.liveCount(5, power: 1, scale: 2.0) <= MagicVfxCore.liveCap, "other five MAX under liveCap")
+
+// No.039: AR orientation — the sliders and drags must actually turn the model.
+func close(_ a: Double, _ b: Double, _ eps: Double = 1e-9) -> Bool { abs(a - b) < eps }
+let q0 = MagicModelAdjust.arOrientation(yawRadians: 0, pitchDeg: 0)
+check(close(q0.x, 0) && close(q0.y, 0) && close(q0.z, 0) && close(q0.w, 1), "identity orientation")
+for (yawDeg, pitchDeg) in [(0.0, 0.0), (30.0, 0.0), (-75.0, 0.0), (0.0, 45.0), (0.0, -45.0), (120.0, 20.0), (-170.0, -35.0)] {
+    let q = MagicModelAdjust.arOrientation(yawRadians: yawDeg * .pi / 180, pitchDeg: pitchDeg)
+    let norm = sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+    check(close(norm, 1, 1e-9), "unit quaternion \(yawDeg) \(pitchDeg)")
+    // Rotate the local +X by the quaternion and compare with arForward (same rotation).
+    let vx = q.w * q.w + q.x * q.x - q.y * q.y - q.z * q.z
+    let vy = 2 * (q.x * q.y + q.w * q.z)
+    let vz = 2 * (q.x * q.z - q.w * q.y)
+    let f = MagicModelAdjust.arForward(yawRadians: yawDeg * .pi / 180, pitchDeg: pitchDeg)
+    check(close(vx, f.x, 1e-9) && close(vy, f.y, 1e-9) && close(vz, f.z, 1e-9), "quaternion agrees with forward \(yawDeg) \(pitchDeg)")
+}
+// Yaw turns the creature; pitch lifts (positive) / drops (negative) its mouth forward.
+let fwdFlat = MagicModelAdjust.arForward(yawRadians: 0, pitchDeg: 0)
+check(close(fwdFlat.x, 1) && close(fwdFlat.y, 0) && close(fwdFlat.z, 0), "forward is local +X")
+let fwdYaw = MagicModelAdjust.arForward(yawRadians: Double.pi / 2, pitchDeg: 0)
+check(abs(fwdYaw.x) < 1e-9 && abs(fwdYaw.z + 1) < 1e-9, "yaw 90° turns forward to -Z")
+let yawStep = MagicModelAdjust.arForward(yawRadians: 30 * .pi / 180, pitchDeg: 0)
+check(yawStep.z < -0.4 && yawStep.x > 0.8, "yaw slider visibly changes the aim")
+let up = MagicModelAdjust.arForward(yawRadians: 0, pitchDeg: 45)
+let down = MagicModelAdjust.arForward(yawRadians: 0, pitchDeg: -45)
+check(close(up.y, sqrt(0.5)) && close(down.y, -sqrt(0.5)), "pitch ±45° lifts / drops the aim")
+// Default placement: anchor yaw turns the creature's +X back at the camera (camera at +Z of the anchor).
+let anchorYaw = -Double.pi / 2
+let facing = MagicModelAdjust.arWorldForward(anchorYawRadians: anchorYaw, yawRadians: 0, pitchDeg: 0)
+check(close(facing.x, 0, 1e-9) && close(facing.y, 0, 1e-9) && close(facing.z, 1, 1e-9), "placed creature faces the camera")
+let turned = MagicModelAdjust.arWorldForward(anchorYawRadians: anchorYaw, yawRadians: 30 * .pi / 180, pitchDeg: 0)
+check(abs(turned.x - facing.x) > 0.2, "slider yaw turns the placed creature")
+// Drag: horizontal travel turns yaw, upward travel lifts pitch; both clamp / wrap safely.
+check(MagicModelAdjust.dragYaw(startYawDeg: 0, deltaX: 100) == 45, "drag right 100 pt = +45°")
+check(MagicModelAdjust.dragYaw(startYawDeg: 170, deltaX: 100) == -145, "drag yaw wraps")
+check(MagicModelAdjust.dragYaw(startYawDeg: 10, deltaX: .nan) == 10, "drag yaw NaN safe")
+let dragUp = MagicModelAdjust.dragPitch(startPitchDeg: 0, deltaY: -100)
+let dragDown = MagicModelAdjust.dragPitch(startPitchDeg: 0, deltaY: 100)
+check(dragUp == 20 && dragDown == -20, "drag up lifts pitch, drag down drops it")
+check(MagicModelAdjust.dragPitch(startPitchDeg: 0, deltaY: -10000) == 45
+      && MagicModelAdjust.dragPitch(startPitchDeg: 0, deltaY: 10000) == -45, "drag pitch clamps ±45°")
+check(MagicModelAdjust.dragPitch(startPitchDeg: 5, deltaY: .nan) == 5, "drag pitch NaN safe")
+// 自由方向: the slider yaw drives the aim immediately; 人物を狙う hands it to the tracker.
+check(close(MagicModelAdjust.freeAimYaw(faceMode: false, trackedYaw: 1.234, sliderYawDeg: 30), 30 * .pi / 180),
+      "free mode aim follows the yaw slider")
+check(close(MagicModelAdjust.freeAimYaw(faceMode: false, trackedYaw: 99, sliderYawDeg: -90), -.pi / 2),
+      "free mode ignores the tracked yaw")
+check(close(MagicModelAdjust.freeAimYaw(faceMode: true, trackedYaw: 1.234, sliderYawDeg: 30), 1.234),
+      "face mode keeps the tracked yaw")
+check(MagicModelAdjust.freeAimYaw(faceMode: false, trackedYaw: 0, sliderYawDeg: .nan) == 0, "free aim NaN safe")
 print("VFX core Swift \(checks) PASS")

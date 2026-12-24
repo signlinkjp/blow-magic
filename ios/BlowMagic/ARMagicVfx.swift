@@ -36,6 +36,7 @@ final class ARMagicVfxRig {
     private var attached: [Attached] = []
     private var lastEffect = -2
     private var lastScale = -1.0
+    private var lastFlame = -1.0
 
     init() {
         mouth.name = "magicVfxMouth"
@@ -66,10 +67,15 @@ final class ARMagicVfxRig {
     /// sprite size (also the lifetime size curves), velocity, spread, stretch and the opacity
     /// curve (0.8× at MAX so overlapping additive sprites do not blow out to white). The mouth
     /// node is a child of the scaled content node, so model size and pitch carry the whole rig.
-    func update(power raw: Double, effect: Int, origin: SCNVector3, scale rawScale: Double = MagicVfxCore.scaleStandard) {
+    ///
+    /// No.039: `flame` is the LIVE 炎の大きさ table (`FlameStyle.scale(level:creature:)`: 小/標準/大
+    /// × T-Rex 1.8 / dragon 1.0). LIVE multiplies its flame puff and glow by it; here the fire's
+    /// `flame` and `halo` layers take the same multiplier so the AR and LIVE flames match.
+    func update(power raw: Double, effect: Int, origin: SCNVector3, scale rawScale: Double = MagicVfxCore.scaleStandard, flame rawFlame: Double = 1) {
         mouth.position = origin
         let p = raw.isFinite ? min(1, max(0, raw)) : 0
         let s = MagicVfxCore.clampScale(rawScale)
+        let flame = rawFlame.isFinite ? min(2.34, max(0.64, rawFlame)) : 1
         if effect != lastEffect {
             // A new magic starts clean instead of burning the old one's trailing sprites.
             for item in attached where item.effect != effect {
@@ -78,9 +84,10 @@ final class ARMagicVfxRig {
             }
             lastEffect = effect
         }
-        if abs(s - lastScale) > 0.0001 {
-            applyScale(s)
+        if abs(s - lastScale) > 0.0001 || abs(flame - lastFlame) > 0.0001 {
+            applyScale(s, flame: flame)
             lastScale = s
+            lastFlame = flame
         }
         for item in attached {
             let rate = item.effect == effect ? MagicVfxCore.birthRate(item.layer, power: p, scale: s) : 0
@@ -92,7 +99,7 @@ final class ARMagicVfxRig {
     /// Push the 迫力 slider into every system once per change. SceneKit's property controllers
     /// override the static `particleSize` / opacity curves, so both curves are rebuilt with the
     /// same size and alpha factors; layers without a size curve use `particleSize` directly.
-    private func applyScale(_ raw: Double) {
+    private func applyScale(_ raw: Double, flame: Double = 1) {
         let size = MagicVfxCore.sizeScale(raw)
         let speed = MagicVfxCore.speedScale(raw)
         let spread = MagicVfxCore.spreadScale(raw)
@@ -100,14 +107,16 @@ final class ARMagicVfxRig {
         let alpha = MagicVfxCore.alphaScale(raw)
         for item in attached {
             let spec = item.spec
-            item.system.particleSize = spec.size * CGFloat(size)
+            // No.039: fire's flame + halo take the LIVE 炎の大きさ multiplier; everything else 1.
+            let gain = MagicVfxCore.fireFlameGainLayer(item.effect, item.layer.name) ? flame : 1
+            item.system.particleSize = spec.size * CGFloat(size * gain)
             item.system.particleVelocity = spec.velocity * CGFloat(speed)
             item.system.spreadingAngle = min(179, spec.spread * CGFloat(spread))
             if spec.stretch > 1.01 { item.system.stretchFactor = spec.stretch * CGFloat(stretch) }
             var controllers = item.system.propertyControllers ?? [:]
             controllers[.opacity] = ARMagicVfxBuilder.curve(spec.opacityCurve.map { $0 * CGFloat(alpha) }, spec.opacityTimes)
             if !spec.sizeCurve.isEmpty {
-                controllers[.size] = ARMagicVfxBuilder.curve(spec.sizeCurve.map { $0 * CGFloat(size) }, nil)
+                controllers[.size] = ARMagicVfxBuilder.curve(spec.sizeCurve.map { $0 * CGFloat(size * gain) }, nil)
             }
             item.system.propertyControllers = controllers
         }
@@ -305,8 +314,24 @@ enum ARMagicVfxBuilder {
                 color: rgb(1, 1, 1), colorVar: v4(0.02, 0.05, 0.05, 0),
                 colorRamp: [rgb(1.0, 1.0, 1.0), rgb(1.0, 0.93, 0.82), rgb(0.86, 0.55, 0.42), rgb(0.55, 0.35, 0.30)],
                 colorTimes: [0, 0.28, 0.68, 1])
+        case (2, "halo"):
+            // ③ No.039: additive light spill behind the flame — the AR counterpart of the LIVE
+            // canvas glow sprite (same colour, same 0.54 strength, same (2.15 + f·2.3) growth of
+            // the radius around the flame puff). Shared numbers live in MagicVfxCore.fireGlow*.
+            // It rides the same velocity/acceleration as the flame layer so every puff keeps its
+            // halo. Opacity is the LIVE a² fade: strength · (1 − f)². Size is the flame curve
+            // × 1.4 — the LIVE glow diameter ÷ puff height (`2·(2.15 + f·2.3) ÷ (3.1·(1 + f))` ≈ 1.4).
+            return ARMagicLayerSpec(
+                image: ARMagicTextures.fireGlow, life: 0.58, lifeVar: 0.22,
+                size: 0.30, sizeVar: 0.09,
+                sizeCurve: [0.22, 0.48, 0.67, 0.39],
+                opacityCurve: [0.54, 0.23, 0.04, 0], opacityTimes: [0, 0.35, 0.72, 1],
+                velocity: 3.0, velocityVar: 0.8, spread: 20,
+                direction: v3(1, 0.16, 0), acceleration: v3(0.2, 1.5, 0), damping: 0.35,
+                stretch: 1, blend: .additive, angleVar: 180,
+                color: rgb(1.00, 0.56, 0.16), sorting: .distance)
         case (2, "smoke"):
-            // ③ Black smoke trail: normal alpha blend, dark curls that swell and rise from the
+            // ④ Black smoke trail: normal alpha blend, dark curls that swell and rise from the
             // flame's outer edge so the white-hot core has a real contrast.
             return ARMagicLayerSpec(
                 image: ARMagicTextures.smoke, life: 0.95, lifeVar: 0.35,
@@ -319,7 +344,7 @@ enum ARMagicVfxBuilder {
                 color: rgb(0.22, 0.21, 0.21), colorVar: v4(0, 0, 0.1, 0),
                 sorting: .distance)
         case (2, "sparks"):
-            // ④ Sparks / embers: small, fast, additive streaks with a white → orange → red ramp.
+            // ⑤ Sparks / embers: small, fast, additive streaks with a white → orange → red ramp.
             return ARMagicLayerSpec(
                 image: ARMagicTextures.ember, life: 0.70, lifeVar: 0.35,
                 size: 0.044, sizeVar: 0.022,
@@ -570,12 +595,14 @@ enum ARMagicTextures {
     static let glint: CGImage? = makeGlint()
     static let iceShard: CGImage? = makeIceShard()
     static let petal: CGImage? = makePetal(seed: 0.7)
+    // No.039: the fire halo glow — the same radial falloff as the LIVE glow sprite.
+    static let fireGlow: CGImage? = makeFireGlow()
 
     /// Touch every sprite so the pixel loops run on a background queue before the first cast.
     static func warm() {
         _ = flame; _ = coreJet; _ = smoke; _ = ember; _ = ribbon; _ = ring
         _ = mist; _ = foam; _ = waterJet; _ = droplet; _ = leaf
-        _ = bubble; _ = glint; _ = iceShard; _ = petal
+        _ = bubble; _ = glint; _ = iceShard; _ = petal; _ = fireGlow
     }
 
     // ------------------------------------------------------------------ noise
@@ -804,6 +831,18 @@ enum ARMagicTextures {
             let rimHot = exp(-pow((r - 0.38) / 0.035, 2)) * 0.45
             let rgb = mix(irid, (1.0, 1.0, 1.0), clamp01(spec + rimHot * clamp01(0.5 - px * 1.2)))
             return (rgb.0, rgb.1, rgb.2, clamp01(alpha) * 0.92)
+        }
+    }
+
+    /// Fire halo glow (No.039): the LIVE `renderGlow(1.00, 0.56, 0.16, 0.50)` radial falloff
+    /// — alpha = core · (1 − t)^2.2 over the tile radius — so the AR fire spills the same warm
+    /// light around the plume as the LIVE canvas flame.
+    private static func makeFireGlow() -> CGImage? {
+        let tint = MagicVfxCore.fireGlowRGB
+        let core = MagicVfxCore.fireGlowCore
+        return makeImage(tile) { px, py in
+            let t = min(1, sqrt(px * px + py * py) / 0.5)
+            return (tint.r, tint.g, tint.b, core * pow(1 - t, 2.2))
         }
     }
 

@@ -1,12 +1,18 @@
 import Foundation
 
-/// No.037 / No.038: shared numbers for the AR MAGIC!! effect refresh and the 迫力 slider.
+/// No.037 / No.038 / No.039: shared numbers for the AR MAGIC!! effect refresh and the 迫力 slider.
 ///
 /// All six spells (wind 0, bubble 1, fire 2, ice 3, water 4, petals 5) are drawn by the SceneKit
-/// rig (`ARPlacement.swift` → `ARMagicVfxRig`): every effect has four layers, and the mouth light
-/// is the bounded `mouthGlow` table below. Before No.038 only wind / fire / water left the old
-/// `SCNSphere` path and bubble / ice / petals stayed as small emissive balls; the 迫力 slider
-/// scales size, density, speed, spread and opacity across all six.
+/// rig (`ARPlacement.swift` → `ARMagicVfxRig`): every effect has four layers — fire has a fifth,
+/// the additive `halo` glow (No.039) — and the mouth light is the bounded `mouthGlow` table
+/// below. Before No.038 only wind / fire / water left the old `SCNSphere` path and bubble / ice /
+/// petals stayed as small emissive balls; the 迫力 slider scales size, density, speed, spread and
+/// opacity across all six.
+///
+/// No.039 (fire quality parity with LIVE MAGIC): the AR rig now also reads the LIVE flame table
+/// (`FlameStyle.scale(level:creature:)`, T-Rex 1.8× / dragon 1.0×) and the LIVE glow numbers
+/// below (`fireGlowRadius` / `fireGlowGrowth` / `fireGlowStrength` / `fireGlowCore`), so the same
+/// creature + 炎の大きさ + 迫力 produces the same flame on both cameras.
 ///
 /// The layer table is the 1.0× (標準) baseline. `scale` is the 迫力 multiplier (0.5× … 2.0×,
 /// default 2.0× = MAX):
@@ -32,7 +38,9 @@ enum MagicVfxCore {
     }
 
     // Layers ①–④ of each effect. Fire / water / wind keep the No.037 table; bubble, ice and petals
-    // get their own four-layer tables. Fire's layer ⑤ is the omni mouth light (`mouthGlow`).
+    // get their own four-layer tables. Fire's layers: ① core jet ② flame tongues ③ halo glow
+    // (No.039, the additive light-spill LIVE draws with its glow sprite) ④ smoke ⑤ sparks; plus the
+    // omni mouth light (`mouthGlow`).
     static let windLayers: [Layer] = [
         Layer(name: "ribbons", birthRate: 52, lifeSpan: 0.55, powerExponent: 0.85),
         Layer(name: "rings", birthRate: 6.5, lifeSpan: 0.55, powerExponent: 0.80),
@@ -48,9 +56,30 @@ enum MagicVfxCore {
     static let fireLayers: [Layer] = [
         Layer(name: "core", birthRate: 90, lifeSpan: 0.11, powerExponent: 1.00),
         Layer(name: "flame", birthRate: 95, lifeSpan: 0.62, powerExponent: 0.90),
+        // No.039: the additive halo behind the flame tongues. LIVE draws the same light spill as a
+        // glow sprite per particle (`glowStrength = 0.54`, radius `(2.15 + f·2.3) ×` puff radius).
+        Layer(name: "halo", birthRate: 60, lifeSpan: 0.45, powerExponent: 0.95),
         Layer(name: "smoke", birthRate: 34, lifeSpan: 0.95, powerExponent: 1.20),
         Layer(name: "sparks", birthRate: 50, lifeSpan: 0.70, powerExponent: 1.10),
     ]
+
+    // ------------------------------------------------------------------ No.039 炎の光 (peak parity)
+    //
+    // These are the LIVE MAGIC canvas numbers (MagicScreen.swift fire draw: glow radius
+    // `(2.15 + f·2.3) × flame`, `glowStrength = 0.54`, glow sprite `renderGlow(1.00, 0.56, 0.16, 0.50)`
+    // with alpha `core · (1 − t)^2.2`). The AR halo layer and its texture read the same values so
+    // the flame is equally bright on both cameras.
+    static let fireGlowRadius: Double = 2.15
+    static let fireGlowGrowth: Double = 2.3
+    static let fireGlowStrength: Double = 0.54
+    static let fireGlowCore: Double = 0.50
+    static let fireGlowRGB: (r: Double, g: Double, b: Double) = (1.00, 0.56, 0.16)
+    /// Layers of the fire that take the LIVE 炎の大きさ multiplier (T-Rex 1.8× / dragon 1.0×).
+    /// LIVE scales the flame puff (and its glow, which is derived from the puff radius) only —
+    /// smoke, embers and the core jet stay at their own size.
+    static func fireFlameGainLayer(_ effect: Int, _ name: String) -> Bool {
+        effect == 2 && (name == "flame" || name == "halo")
+    }
     static let iceLayers: [Layer] = [
         Layer(name: "shards", birthRate: 60, lifeSpan: 0.55, powerExponent: 0.85),
         Layer(name: "core", birthRate: 70, lifeSpan: 0.14, powerExponent: 0.95),
@@ -118,13 +147,13 @@ enum MagicVfxCore {
 
     /// Steady-state live particles (birthRate × lifeSpan) at the given power and 迫力 scale: the
     /// budget the SceneKit systems may hold at once. At 標準 (1.0) the numbers match No.037; at
-    /// MAX (2.0) the biggest effect (fire) holds ~218 sprites across its four systems (4 draw
+    /// MAX (2.0) the biggest effect (fire, with its No.039 halo) holds ~261 sprites across its five systems (5 draw
     /// calls) — still far below the old 96-node sphere path's per-frame Swift cost, and bounded
     /// by `liveCap` so a stuck breath can never grow without limit.
     static func liveCount(_ effect: Int, power: Double = 1, scale: Double = 1) -> Double {
         layers(effect).reduce(0) { $0 + birthRate($1, power: power, scale: scale) * $1.lifeSpan }
     }
-    static let liveCap: Double = 240
+    static let liveCap: Double = 280
 
     /// LIVE canvas (SwiftUI Canvas) fractional emission budget. Matches `MagicMath.timedSpawn`
     /// exactly at 標準 and scales density / cap with the slider: cap 160 at ≤1.0 → 256 at MAX.
@@ -179,8 +208,8 @@ enum MagicVfxCore {
     }
 }
 
-/// No.038: shared limits, storage keys and transforms for the モデル調整 controls — model size
-/// and up/down pitch (plus the existing left/right yaw) on both LIVE MAGIC and AR MAGIC.
+/// No.038 / No.039: shared limits, storage keys and transforms for the モデル調整 controls — model
+/// size and up/down pitch (plus the existing left/right yaw) on both LIVE MAGIC and AR MAGIC.
 /// Plain Foundation so the desktop tests can check clamping and the pitch sign.
 enum MagicModelAdjust {
     static let scaleMin: Double = 0.4
@@ -227,6 +256,54 @@ enum MagicModelAdjust {
     /// is a positive rotation around the local Z axis. The rig's particles emit along local +X
     /// from a mouth node under the content transform, so the plume follows automatically.
     static func arPitchAngle(_ raw: Double) -> Double { pitchRadians(raw) }
+
+    /// No.039: the AR content orientation as a unit quaternion (x, y, z, w): yaw around the
+    /// vertical axis, then the model pitch around its own local +Z (forward +X → up +Y).
+    /// `R_y(yaw) · R_z(pitch)`:
+    ///   v = (sin(p/2)·sin(y/2), cos(p/2)·sin(y/2), sin(p/2)·cos(y/2)), w = cos(p/2)·cos(y/2)
+    /// Plain Foundation so tests/ar-fast can prove the sliders and drags actually turn the model.
+    static func arOrientation(yawRadians: Double, pitchDeg: Double) -> (x: Double, y: Double, z: Double, w: Double) {
+        let yaw = yawRadians.isFinite ? yawRadians : 0
+        let halfYaw = yaw * 0.5
+        let halfPitch = pitchRadians(pitchDeg) * 0.5
+        return (sin(halfPitch) * sin(halfYaw),
+                cos(halfPitch) * sin(halfYaw),
+                sin(halfPitch) * cos(halfYaw),
+                cos(halfPitch) * cos(halfYaw))
+    }
+    /// The creature's forward direction (+X) after `arOrientation` — content space (before the
+    /// placement anchor's own yaw). A positive yaw turns it, a positive pitch lifts it.
+    static func arForward(yawRadians: Double, pitchDeg: Double) -> (x: Double, y: Double, z: Double) {
+        let yaw = yawRadians.isFinite ? yawRadians : 0
+        let p = pitchRadians(pitchDeg)
+        return (cos(p) * cos(yaw), sin(p), -cos(p) * sin(yaw))
+    }
+    /// World-space forward including the placement anchor yaw (the anchor is built with
+    /// `ARPlacementPolicy.frontYaw`, so anchor 0 / yaw 0 / pitch 0 faces the camera).
+    static func arWorldForward(anchorYawRadians: Double, yawRadians: Double, pitchDeg: Double) -> (x: Double, y: Double, z: Double) {
+        let f = arForward(yawRadians: yawRadians, pitchDeg: pitchDeg)
+        let a = anchorYawRadians.isFinite ? anchorYawRadians : 0
+        return (f.x * cos(a) + f.z * sin(a), f.y, -f.x * sin(a) + f.z * cos(a))
+    }
+
+    /// No.039: AR drag-to-turn limits (deg per point of finger travel) and the free-mode aim yaw.
+    /// In 自由方向 (faceMode off) the slider / drag yaw drives the model immediately; with 人物を狙う
+    /// on, the face tracker keeps ownership of the yaw (the slider is disabled on screen).
+    static let dragYawDegreesPerPoint: Double = 0.45
+    static let dragPitchDegreesPerPoint: Double = 0.20
+    static func dragYaw(startYawDeg: Double, deltaX: Double) -> Double {
+        guard deltaX.isFinite else { return yaw(startYawDeg) }
+        return yaw(startYawDeg + deltaX * dragYawDegreesPerPoint)
+    }
+    static func dragPitch(startPitchDeg: Double, deltaY: Double) -> Double {
+        guard deltaY.isFinite else { return pitch(startPitchDeg) }
+        return pitch(startPitchDeg - deltaY * dragPitchDegreesPerPoint)
+    }
+    static func freeAimYaw(faceMode: Bool, trackedYaw: Double, sliderYawDeg: Double) -> Double {
+        if faceMode { return trackedYaw.isFinite ? trackedYaw : 0 }
+        guard sliderYawDeg.isFinite else { return 0 }
+        return sliderYawDeg * .pi / 180
+    }
 
     /// LIVE MAGIC (built-in stage and imported model): the model faces +Z toward the camera, so
     /// a positive "上向き" pitch is a negative rotation around X. Degrees for the renderer.

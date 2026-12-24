@@ -29,16 +29,21 @@ struct ARPlacementScreen: View {
     @AppStorage("magic.modelPitch") private var pitch = MagicModelAdjust.pitchDefault
     @AppStorage("magic.modelYaw") private var yaw = 0.0
     @AppStorage("magic.vfxPower") private var vfxPower = MagicVfxCore.scaleDefault
+    // No.039: the same 炎の大きさ setting as LIVE MAGIC (小/標準/大, T-Rex 1.8× base) so the AR
+    // flame is the same size as the LIVE flame for the same creature.
+    @AppStorage("magic.flame") private var flameLevel = FlameStyle.auto
     @State private var reset = 0
     @State private var quickPlace = 0
-    @State private var modelPanelOpen = false
+    // No.039: open by default so 大きさ / 上下の向き / 左右の向き are visible right after placing
+    // (Build 22 hid them behind the closed モデル調整 group and the direction control was missed).
+    @State private var modelPanelOpen = true
     @State private var status = tr("画面をタップして目の前に配置")
     @State private var allowed = AVCaptureDevice.authorizationStatus(for:.video) == .authorized
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if ARWorldTrackingConfiguration.isSupported && allowed {
-                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, pitch:pitch, yaw:$yaw, reset:reset, effect:effect, input:Double(touch ? 0.75:0), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace, vfxPower:vfxPower, quickPlace:quickPlace)
+                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, pitch:pitch, yaw:$yaw, reset:reset, effect:effect, input:Double(touch ? 0.75:0), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace, vfxPower:vfxPower, quickPlace:quickPlace, flame:FlameStyle.scale(level:flameLevel, creature:kind))
                     .ignoresSafeArea()
                 if displayMode != 2 { GeometryReader { geo in
                     ForEach(Array(faceBoxes.enumerated()),id:\.offset){item in
@@ -96,7 +101,7 @@ struct ARPlacementScreen: View {
                     VfxPowerControl(value:$vfxPower, compact:false)
                     DisclosureGroup(tr("モデル調整"),isExpanded:$modelPanelOpen) {
                         VStack(alignment:.leading,spacing:8) {
-                            ModelAdjustControls(scale:$scale,pitch:$pitch,yaw:$yaw,showYaw:true,scaleRange:0.1...5)
+                            ModelAdjustControls(scale:$scale,pitch:$pitch,yaw:$yaw,showYaw:true,scaleRange:0.1...5,yawEnabled:!faceMode)
                                 .disabled(arMedia.busy)
                             Button(tr("リセット")) { scale=1; pitch=0; yaw=0 }.disabled(arMedia.busy)
                         }
@@ -155,6 +160,7 @@ private struct WorldScene: UIViewRepresentable {
     @Binding var selectedFace:ARFaceTarget?
     let vfxPower:Double
     let quickPlace:Int
+    let flame:Double
     func makeCoordinator()->Coordinator { Coordinator(self) }
     func makeUIView(context:Context)->ARSCNView {
         let view=ARSCNView(frame:.zero)
@@ -292,10 +298,22 @@ private struct WorldScene: UIViewRepresentable {
                 gesture.rotation=0
             }
         }
-        // No.038: a pan simply re-centres the creature in front of the camera (no raycast needed).
+        // No.039: one-finger drag turns the creature (horizontal = 左右の向き, vertical = 上下の向き)
+        // in 自由方向; Build 22 re-placed it in front of the camera on release, so dragging never
+        // changed the direction. Re-placing is still 配置を戻す → タップ / ここに置く.
+        var dragStartYaw=0.0
+        var dragStartPitch=0.0
         @objc func move(_ gesture:UIPanGestureRecognizer){
-            guard gesture.state == .ended,running,parent.placed,!parent.media.busy,!parent.faceMode else{return}
-            placeInFront()
+            guard running,parent.placed,!parent.media.busy,!parent.faceMode else{return}
+            switch gesture.state {
+            case .began:
+                dragStartYaw=parent.yaw;dragStartPitch=parent.pitch
+            case .changed:
+                let t=gesture.translation(in:view)
+                parent.yaw=MagicModelAdjust.dragYaw(startYawDeg:dragStartYaw,deltaX:Double(t.x))
+                parent.pitch=MagicModelAdjust.dragPitch(startPitchDeg:dragStartPitch,deltaY:Double(t.y))
+            default: break
+            }
         }
         @objc func place(_ gesture:UITapGestureRecognizer){
             guard running, let view=view else {return}
@@ -431,7 +449,7 @@ private struct WorldScene: UIViewRepresentable {
                 }else{ready=false}
                 publishTarget(ready:ready)
                 if !ready {simulation.cancelEmission()}
-            }else{aimYaw=parent.yaw*Double.pi/180;ready=true}
+            }else{aimYaw=MagicModelAdjust.freeAimYaw(faceMode:parent.faceMode,trackedYaw:aimYaw,sliderYawDeg:parent.yaw);ready=true}
             let input=ready ? parent.input:0
             var origin:CreatureMesh.V?=nil
             if let detail=worldCreature,let p=detail.updateWorld(time:simulation.time,power:simulation.power,effect:parent.effect,vfxScale:parent.vfxPower),
@@ -445,15 +463,19 @@ private struct WorldScene: UIViewRepresentable {
             if vfxOwned,magicVfx == nil {let rig=ARMagicVfxRig();rig.attach(to:content);magicVfx=rig}
             if let vfx=magicVfx {
                 let m=origin ?? bounds.local(CreatureMesh.muzzleLocal(kind:renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow))
-                vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)),scale:parent.vfxPower)
+                vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)),scale:parent.vfxPower,flame:parent.flame)
             }
             parent.sound.update(mode:"ar",effect:parent.effect,kind:renderedKind,power:Float(simulation.power),ready:ready)
             let scale=Float(ARPlacementPolicy.scale(kind:renderedKind,userScale:parent.scale))
-            content.scale=SCNVector3(scale,scale,scale)
-            // No.038: yaw around Y then pitch around the creature's local Z (forward +X → +Y up),
-            // so the mouth rig, its light and the whole creature tilt together with the slider.
-            let pitchRad=Float(MagicModelAdjust.arPitchAngle(parent.pitch))
-            content.simdOrientation=simd_quatf(angle:Float(aimYaw),axis:SIMD3<Float>(0,1,0)) * simd_quatf(angle:pitchRad,axis:SIMD3<Float>(0,0,1))
+            // No.039: presence gain so 大きさ 1.00× is at least the 1.0.2 floor-tap size
+            // (see ARPlacementPolicy.frontApparentSize / legacyApparentSize).
+            let presence=Float(ARPlacementPolicy.frontPresence)
+            content.scale=SCNVector3(scale*presence,scale*presence,scale*presence)
+            // No.039: yaw around Y then pitch around the creature's local Z (forward +X → +Y up),
+            // built from the shared, unit-tested quaternion (MagicModelAdjust.arOrientation).
+            // The mouth rig, its light and the whole creature tilt with the sliders and the drag.
+            let q=MagicModelAdjust.arOrientation(yawRadians:aimYaw,pitchDeg:parent.pitch)
+            content.simdOrientation=simd_quatf(ix:Float(q.x),iy:Float(q.y),iz:Float(q.z),r:Float(q.w))
             if worldCreature==nil {meshNode?.geometry=Self.model(renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow,bounds:bounds).geometry}
             let alive=Set(simulation.particles.map{$0.id})
             for id in Array(particleNodes.keys) where !alive.contains(id) {

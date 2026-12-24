@@ -38,7 +38,7 @@ upstream = [(m.group(1), float(m.group(2)), float(m.group(3)), float(m.group(4))
 expected_layers = {
     0: ['ribbons', 'rings', 'mist', 'debris'],
     1: ['film', 'globules', 'glints', 'mist'],
-    2: ['core', 'flame', 'smoke', 'sparks'],
+    2: ['core', 'flame', 'halo', 'smoke', 'sparks'],
     3: ['shards', 'core', 'snow', 'mist'],
     4: ['jet', 'foam', 'droplets', 'mist'],
     5: ['petals', 'ribbons', 'sparkles', 'mist'],
@@ -76,7 +76,7 @@ checks = {
     'ARPlacement builds the rig and feeds it the mouth point':
         'let vfxOwned=MagicVfxCore.handles(parent.effect)' in ar
         and 'let rig=ARMagicVfxRig();rig.attach(to:content);magicVfx=rig' in ar
-        and 'vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)),scale:parent.vfxPower)' in ar,
+        and 'vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)),scale:parent.vfxPower,flame:parent.flame)' in ar,
     'ARPlacement keeps the sphere path as a fallback':
         'if !vfxOwned { for p in simulation.particles {' in ar
         and 'particleShapes[p.effect]=sphere' in ar
@@ -87,18 +87,18 @@ checks = {
         'DispatchQueue.global(qos:.userInitiated).async{ARMagicTextures.warm()}' in ar,
     'rig emits in the content node local space':
         'system.isLocal = true' in vfx
-        and 'func update(power raw: Double, effect: Int, origin: SCNVector3, scale rawScale: Double = MagicVfxCore.scaleStandard)' in vfx
+        and 'func update(power raw: Double, effect: Int, origin: SCNVector3, scale rawScale: Double = MagicVfxCore.scaleStandard, flame rawFlame: Double = 1)' in vfx
         and 'mouth.position = origin' in vfx,
     'a new magic resets the old layers':
         'item.system.reset()' in vfx and 'item.system.birthRate = 0' in vfx
         and 'isEmitting' not in vfx,
 
     # 2. layers match the shared table
-    'four layer cases per handled effect, names match the shared table':
+    'four layer cases per handled effect (fire has the No.039 halo), names match the shared table':
         all(table(e) == expected_layers[e] == spec_names.get(e) for e in expected_layers)
-        and len(upstream) == 24,
+        and len(upstream) == 25,
     'every layer case returns a system spec':
-        vfx.count('ARMagicLayerSpec(') >= 24,
+        vfx.count('ARMagicLayerSpec(') >= 25,
 
     # 3. SceneKit particle configuration
     'SCNParticleSystem layers with the required features':
@@ -156,7 +156,7 @@ checks = {
     'glow is capped well below the old 650':
         0 < max_glow <= 650 * 0.15,
     'steady-state live sprites stay under the cap':
-        live_peak <= live_cap and live_cap <= 240,
+        live_peak <= live_cap and live_cap <= 280,
 
     # 5. project, tests and preview ship
     'Xcode project lists both new Swift files':

@@ -109,3 +109,7 @@ echo "== No.038 VFX MAX, model adjust, instant AR placement"
 "$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/ARPlacementPolicy.swift tests/ar-fast/main.swift -o "$D/ar-fast"
 "$D/ar-fast"
 python3 tests/no038_vfx_max_contract.py
+
+# No.039: AR fire parity with LIVE, AR size back to 1.0.2 presence, AR direction controls.
+echo "== No.039 AR fire parity / size / direction"
+python3 tests/no039_ar_parity_contract.py

@@ -687,6 +687,9 @@ struct ModelAdjustControls: View {
     @Binding var yaw: Double
     var showYaw: Bool = true
     var scaleRange: ClosedRange<Double> = MagicModelAdjust.scaleMin...MagicModelAdjust.scaleMax
+    /// No.039: AR の「人物を狙う」中は左右の向きが顔追跡に任されるので、スライダーを無効にして
+    /// 「効かないのに動く」見た目をなくす（上下の向きは追跡中もそのまま効く）。
+    var yawEnabled: Bool = true
     private var shownScale: Double {
         guard scale.isFinite else { return MagicModelAdjust.scaleDefault }
         return min(scaleRange.upperBound, max(scaleRange.lowerBound, scale))
@@ -732,6 +735,8 @@ struct ModelAdjustControls: View {
                            in: MagicModelAdjust.yawMin...MagicModelAdjust.yawMax, step: 1)
                         .accessibilityLabel(tr("左右の向き"))
                 }
+                .disabled(!yawEnabled)
+                .opacity(yawEnabled ? 1 : 0.45)
             }
         }
     }
