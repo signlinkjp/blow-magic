@@ -67,8 +67,9 @@
 
 ## 発火記録
 
-- Run: （発火後に記入）
-- 結果: （同上）
+- Run: https://github.com/signlinkjp/blow-magic/actions/runs/51729615318 （`fix/magic-mouth-042` head `fd0ab6e`、signing=manual / upload=yes / internal_beta=no / marketing_version=1.0.3 / build_number=31）
+- 結果: **success**（archive / export / Upload to TestFlight すべて success）。
+- ASC（App ID `6844052754`）: **1.0.3 (Build 31) VALID**（uploaded 2026-12-25T05:13:54Z 前後）。バージョン紐付け・審査提出は未実施。
 
 ## 実機で確認してほしいこと（Build 31 到着後）
 1. MY MAGIC CREATURE →「ファイルを選ぶ」で GLB を読み込むと、**カメラ映像がそのまま見え、その上にキャラが正対・標準サイズで立つ**こと。
