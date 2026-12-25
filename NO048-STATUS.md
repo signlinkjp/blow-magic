@@ -103,7 +103,9 @@ No.040–047（AR 炎ガード／AR 配置後UI・手操作／口の向き発射
 
 ## 発火記録
 
-（CI 発火後に追記）
+- Run: https://github.com/signlinkjp/blow-magic/actions/runs/51740970176 （`fix/magic-mouth-042` head `37bc9af`、signing=manual / upload=yes / internal_beta=no / marketing_version=1.0.3 / build_number=32）
+- 結果: **success**（archive / export / Upload to TestFlight すべて success）。
+- ASC（App ID `6844052754`）: **1.0.3 (Build 32) VALID**（uploaded 2026-12-24T22:43:57-08:00）。バージョン紐付け・審査提出は未実施。
 
 ## 実機で確認してほしいこと（Build 32 到着後）
 1. MY MAGIC CREATURE →「ファイルを選ぶ」で GLB を読み込むと、**カメラ映像がそのまま見え**、その上に
