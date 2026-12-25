@@ -1513,8 +1513,12 @@ enum MagicSprites {
             // Vertical heat ramp: white base, amber, orange, smoke-dark tip.
             let heat: (Double,Double,Double)
             if v < 0.30 {
+                // No.043: this band used to run the red channel 1.0 → 0.0 while green stayed
+                // 0.86-0.99, so the bottom of every puff was a fluorescent green (0.0, 0.86, 0.46)
+                // — the "radioactive" green glow around the flame, worst in AR where the additive
+                // sprites stack in mid-tones. Keep red at 1.0 like the amber band above it.
                 let t=v/0.30
-                heat=(1.0+(0.0-1.0)*t, 0.99+(0.86-0.99)*t, 0.94+(0.46-0.94)*t)
+                heat=(1.0, 0.99+(0.86-0.99)*t, 0.94+(0.46-0.94)*t)
             } else if v < 0.62 {
                 let t=(v-0.30)/0.32
                 heat=(1.0, 0.86+(0.48-0.86)*t, 0.46+(0.09-0.46)*t)

@@ -32,6 +32,8 @@ core_s = (ios / 'CreatureStageCore.swift').read_text()
 live = (ios / 'MagicScreen.swift').read_text()
 vfx = (ios / 'ARMagicVfx.swift').read_text()
 rig_k = (root / 'android/app/src/main/java/jp/signlink/blowmagic/CreatureLabRig.kt').read_text()
+app_s = (ios / 'BlowMagicApp.swift').read_text()
+main_k = (root / 'android/app/src/main/java/jp/signlink/blowmagic/MainActivity.kt').read_text()
 vfx_core = (ios / 'MagicVfxCore.swift').read_text()
 run_no007 = (root / 'tests/run-no007.sh').read_text()
 
@@ -249,7 +251,17 @@ checks = {
         and 'opacityCurve: [0.32, 0.14, 0.024, 0], opacityTimes: [0, 0.35, 0.72, 1]' in vfx
         and 'velocity: 2.4, velocityVar: 0.8, spread: 20' in vfx and 'damping: 0.62' in vfx
         and 'sizeCurve: [0.16, 0.34, 0.48, 0.28]' in vfx,
-    # 6. wired
+    # 6. firePuff: the fluorescent green base band of the shared flame sprite is gone
+    'firePuff base band keeps red at 1.0 (no green radioactive glow)':
+        'heat=(1.0, 0.99+(0.86-0.99)*t, 0.94+(0.46-0.94)*t)' in live
+        and '1.0+(0.0-1.0)*t' not in live,
+    # 7. T-set (2026-12-25): language setting label 🌐 言語 (Language) / 🌐 Language in English UI
+    'T-set language label: 🌐 言語 (Language) on both platforms, not doubled in English':
+        'private var languageSettingLabel: String' in app_s
+        and 'base.caseInsensitiveCompare("Language") == .orderedSame ? "🌐 \\(base)" : "🌐 \\(base) (Language)"' in app_s
+        and 'Section(languageSettingLabel)' in app_s and 'Picker(languageSettingLabel' in app_s
+        and 'val langLabel=tr("言語")' in main_k and '(Language)' in main_k,
+    # 8. wired
     'No.043 contract is wired into run-no007.sh': 'python3 tests/no043_mouth_tip_contract.py' in run_no007,
 }
 

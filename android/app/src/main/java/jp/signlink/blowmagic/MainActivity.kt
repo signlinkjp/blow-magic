@@ -889,7 +889,9 @@ class HomeActivity:ComponentActivity(){
     private fun showSettings(){
         showingSettings=true
         val p=screen();p.addView(action(tr("〈 ホーム")){showHome()});p.addView(label(tr("設定"),28f))
-        p.addView(label(tr("言語"),16f))
+        // T-set (2026-12-25): `🌐 言語 (Language)` (English UI already reads "Language" → `🌐 Language`)
+        val langLabel=tr("言語").let{b->if(b.equals("Language",true))"🌐 $b" else "🌐 $b (Language)"}
+        p.addView(label(langLabel,16f))
         val languages=Spinner(this).apply{adapter=ArrayAdapter(this@HomeActivity,android.R.layout.simple_spinner_dropdown_item,MagicLanguage.names);setSelection(MagicLanguage.index)}
         languages.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{override fun onNothingSelected(parent:AdapterView<*>?){};override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){if(position!=MagicLanguage.index){MagicLanguage.save(this@HomeActivity,position);showSettings()}}};p.addView(languages)
         p.addView(Switch(this).apply{text=tr("息検知");setTextColor(Color.WHITE);isChecked=MagicPreferences.mic(this@HomeActivity);setOnCheckedChangeListener{_,on->MagicPreferences.saveMic(this@HomeActivity,on)}})

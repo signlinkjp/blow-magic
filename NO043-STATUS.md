@@ -1,7 +1,13 @@
-# AR MAGIC!! No.043 — 口先（mouth tip）から発射＋AR炎の自然な色味（Build 26 準備）
+# AR MAGIC!! No.043 — 口先（mouth tip）から発射＋AR炎の自然な色味＋緑バグ修正（Build 27）
 
 2026-12-25 / ブランチ `fix/magic-mouth-042`（基点 `0824191` = 1.0.3 Build 25）
-**ASC変更・審査提出は未実施（トモアキさんの実機確認後に Build 26 発火）。**
+**ASC変更・審査提出は未実施（トモアキさんの実機確認待ち）。**
+
+## TestFlight の発火履歴（重要）
+- **Build 26**（commit `7f07068`, run 51706568119）は 11:05 JST に発火・アップロード成功・ASC VALID。
+  ただしその直後の比較画像確認で、LIVE/AR 共有の炎スプライト `MagicSprites.firePuff` の**根元が蛍光グリーンになっている
+  バグ**（下記 2-b）を見つけたため、**Build 26 が入っていない修正は Build 27 として追加アップロード**した。
+  → 実機で試すのは **Build 27（最新）**。Build 26 は TestFlight に残るが採用しない。
 
 ## 指示（原文・2026-12-25 10:22 画面収録つき）
 
@@ -51,6 +57,17 @@
 
 ## 2) AR: 「赤い放射能感」を消す自然な炎の色（ARMagicVfx.swift の色のみ）
 
+### 2-a) 根本原因: `MagicSprites.renderFirePuff` の根元が蛍光グリーンだった（No.043 で修正）
+
+`MagicScreen.swift` の `renderFirePuff` の熱ランプで `v < 0.30`（スプライトの根元 30%）の赤チャンネルが
+`1.0 + (0.0 - 1.0) * t` と 1.0→0.0 に落ち、緑は 0.86〜0.99 のままだった → 根元の色が `(0.0, 0.86, 0.46)` の
+**蛍光グリーン**（例: v=0.25 で (0.17, 0.88, 0.55)）。LIVE は白飛びで目立たないが、AR は加算の中間調が多く、
+録画フレームでも黄〜白の炎の周りに 15,000px 超の大きな緑のにじみとして写っていた（収録 588×1280 の色解析:
+hue 70–170° が点灯画素の約 25%）。「放射能感」の主因。
+修正: `heat=(1.0, 0.99+(0.86-0.99)*t, 0.94+(0.46-0.94)*t)`（次のアンバー帯の r=1.0 と連続に）。
+デスクトップ再現では緑（hue 70–170°）0.36–0.62% → **0.00%**。
+
+### 2-b) 色ランプを自然な炎の階調へ
 Build 25 の AR 炎は No.042 で色ランプを白／淡桃にした結果、加算合成の重なりで
 白〜蛍光イエローの球＋オレンジの縁になり、これが「放射能感」の見え方だった（`tools/lab/ar_build26_preview.py` の
 再現シミュレーションで確認）。**サイズ・速度・ダンピング・不透明度カーブ・発生数（No.040 の被覆ガード）は一切変えず、
@@ -64,10 +81,15 @@ Build 25 の AR 炎は No.042 で色ランプを白／淡桃にした結果、�
 | halo | 不変（`color: rgb(1,1,1)` × 共有 fireGlow、No.040 の 0.60 倍カーブ） | 不変 |
 
 - 対象: both creatures（T-Rex / Dragon）。firePuff / fireGlow / smoke スプライトは LIVE 共有のまま。
-- デスクトップ再現（`tools/lab/ar_build26_preview.py`）: 迫力 MAX 200%、炎の大きさ 大
-  - T-Rex t=0.70: `yellow_hot` 4.44% → 3.54%、`yellow(hue 50-70°)` 0.82% → 0.09%、`orange` 7.60% → 7.81%
-  - Dragon t=0.70: `yellow_hot` 11.22% → 8.54%、`yellow` 1.71% → 0.02%
-  - 白クリップ率は不変（明るさの迫力は維持、`bright_50` は T-Rex 6.77%→5.97%）。
+- デスクトップ再現（`tools/lab/ar_build26_preview.py`、Before は緑バグ＋旧ランプ）: 迫力 MAX 200%、炎の大きさ 大
+  - T-Rex t=0.70: `yellow_hot` 4.44% → 3.54%、`yellow(hue 50-70°)` 0.82% → 0.00%、`orange` 7.60% → 8.43%、`green` 0.36% → 0.00%
+  - Dragon t=0.70: `yellow_hot` 11.22% → 8.54%、`yellow` 1.71% → 0.00%、`green` 0.62% → 0.00%
+  - 白クリップ率はほぼ同じ（T-Rex 5.58%→6.20%、Dragon 15.1%→16.7%）、`bright_50` は T-Rex 6.77%→6.40%。
+
+## 2-c) Tセット新ルール（2026-12-25 本人指定）: 言語選択ラベル
+- iOS 設定画面の言語 Section / Picker と Android 設定の言語ラベルを **`🌐 言語 (Language)`** に変更。
+  英語UIでは `🌐 Language`（二重にしない）。`BlowMagicApp.swift` の `languageSettingLabel` / `MainActivity.kt` の `langLabel`。
+- AR MAGIC!! の対応言語は **12言語**: 日本語 / English / 简体中文 / 繁體中文 / 한국어 / Español / Français / Deutsch / Português / Italiano / ไทย / Tiếng Việt。
 
 ## 3) 先祖返りなし（契約テストで固定）
 
@@ -80,7 +102,7 @@ Build 25 の AR 炎は No.042 で色ランプを白／淡桃にした結果、�
 ## 検証
 
 - 全 33 Swift ファイル `swiftc -parse`: エラー 0。
-- `bash tests/run-no007.sh`: EXIT 0、**421 PASS**（No.043 契約 14/14 を含む）。
+- `bash tests/run-no007.sh`: EXIT 0、**423 PASS**（No.043 契約 16/16 を含む）。
 - `bash tests/run-no022.sh`: EXIT 0（lab: ALL LAB CHECKS PASSED、stage Kotlin 131/131・Swift 141/141、parity PASS）。
 - 追加: `tests/no043_mouth_tip_contract.py`（GLB 実測＋ソース契約）、`tests/lab/main.swift` に No.043 の口先チェック。
 - 比較画像: `downloads/ar-magic-build26-preview/`（LIVE 口先マーク図 ×2、AR 色味 Before/After ×2、`build26_metrics.json`）。

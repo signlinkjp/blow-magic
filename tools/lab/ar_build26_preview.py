@@ -328,8 +328,12 @@ def render_mouth_sheet(key, out_path):
 # --------------------------------------------------------------------------- Part B: AR palette
 
 
-def tex_fire_puff(seed=3.1):
-    """Mirror of MagicSprites.renderFirePuff(seed) (LIVE sprite shared with AR since No.042)."""
+def tex_fire_puff(seed=3.1, fixed=True):
+    """Mirror of MagicSprites.renderFirePuff(seed) (LIVE sprite shared with AR since No.042).
+
+    fixed=False reproduces the Build 25 (No.042) bug: the v<0.30 base band ran the red channel
+    1.0 → 0.0 while green stayed 0.86-0.99, i.e. a fluorescent green base (0.0, 0.86, 0.46).
+    """
     def fn(px, py):
         angle = np.arctan2(py, px)
         ca, sa = np.cos(angle), np.sin(angle)
@@ -349,7 +353,8 @@ def tex_fire_puff(seed=3.1):
         heat = np.zeros(v.shape + (3,))
         t = v / 0.30
         m0 = v < 0.30
-        heat[m0] = np.stack([1.0 + (0.0 - 1.0) * t, 0.99 + (0.86 - 0.99) * t, 0.94 + (0.46 - 0.94) * t], -1)[m0]
+        r_base = np.ones_like(t) if fixed else (1.0 + (0.0 - 1.0) * t)
+        heat[m0] = np.stack([r_base, 0.99 + (0.86 - 0.99) * t, 0.94 + (0.46 - 0.94) * t], -1)[m0]
         t = np.clip((v - 0.30) / 0.32, 0, 1)
         m1 = (v >= 0.30) & (v < 0.62)
         heat[m1] = np.stack([np.ones_like(t), 0.86 + (0.48 - 0.86) * t, 0.46 + (0.09 - 0.46) * t], -1)[m1]
@@ -388,16 +393,18 @@ def tex_smoke_new():
 
 _ORIG_TEXTURES = guard.textures
 _TEX_CACHE = {}
+_ACTIVE = {'fixed': True}
 
 
 def textures_no043():
-    if not _TEX_CACHE:
+    key = 'fixed' if _ACTIVE['fixed'] else 'buggy'
+    if key not in _TEX_CACHE:
         t = dict(_ORIG_TEXTURES())
-        t['flame'] = tex_fire_puff(3.1)
+        t['flame'] = tex_fire_puff(3.1, fixed=_ACTIVE['fixed'])
         t['fire_glow'] = tex_fire_glow()
         t['smoke'] = tex_smoke_new()
-        _TEX_CACHE.update(t)
-    return _TEX_CACHE
+        _TEX_CACHE[key] = t
+    return _TEX_CACHE[key]
 
 
 guard.textures = textures_no043
@@ -447,6 +454,7 @@ def fire_stats(layer):
         white_clip=round(float((r >= 1.0).mean()), 4),
         orange=round(float(((hue >= 10) & (hue < 50) & lit).sum() / total), 4),
         yellow=round(float(((hue >= 50) & (hue < 70) & lit).sum() / total), 4),
+        green=round(float(((hue >= 70) & (hue < 170) & lit).sum() / total), 4),
         bright_50=round(float((lum >= 0.50).mean()), 4),
         mean_add=round(float(lum.mean()), 4),
         max_mean_saturation=round(float(sat[mx > 0.4].mean()), 3) if (mx > 0.4).any() else 0.0,
@@ -461,7 +469,9 @@ def ar_palette_sheet(out_path, creature):
     else:
         guard.FLAME_TREX = 1.30            # 炎の大きさ 大 × dragon base 1.00
         guard.CONTENT_SCALE = 0.75 * 0.70 * 1.35   # AR 大きさ 0.70× in the recording
+    _ACTIVE['fixed'] = False      # Build 25: buggy green base band of the firePuff sprite
     before = guard.simulate(frames, guard.fire_gain_after, fire_specs(BUILD25), seed=11)
+    _ACTIVE['fixed'] = True       # Build 26: fixed sprite + natural palette
     after = guard.simulate(frames, guard.fire_gain_after, fire_specs(BUILD26), seed=11)
     bg, _ = guard.background()
 
@@ -474,10 +484,10 @@ def ar_palette_sheet(out_path, creature):
         sheet.paste(comp(before[t]).resize((cell_w, cell_h), Image.LANCZOS), (i * cell_w, 30))
         sheet.paste(comp(after[t]).resize((cell_w, cell_h), Image.LANCZOS), (i * cell_w, 30 + cell_h))
     d = ImageDraw.Draw(sheet)
-    d.text((8, 6), 'BEFORE Build25 (No.042) %s  MAX 200%%  flame %.2f' % (creature, guard.FLAME_TREX),
-           fill=(255, 170, 90), font=base.load_font(13, True))
-    d.text((8, 36 + cell_h), 'AFTER Build26 (No.043) natural palette: white core -> bright yellow -> orange -> soft warm',
-           fill=(120, 230, 255), font=base.load_font(13, True))
+    d.text((8, 6), 'BEFORE Build25 (No.042) %s  MAX 200%%  flame %.2f (green base band + white/pink ramp)' % (creature, guard.FLAME_TREX),
+           fill=(255, 170, 90), font=base.load_font(11, True))
+    d.text((8, 36 + cell_h), 'AFTER Build26 (No.043) green base band fixed; palette: white core -> bright yellow -> orange -> soft warm',
+           fill=(120, 230, 255), font=base.load_font(11, True))
     for i, t in enumerate(frames):
         d.text((i * cell_w + 6, 14), 't=%.2fs' % t, fill=(230, 230, 230), font=base.load_font(12, False))
     sheet.save(out_path)

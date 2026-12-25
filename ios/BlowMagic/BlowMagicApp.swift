@@ -93,6 +93,13 @@ struct MagicSettings:View {
     @AppStorage("magic.mouth") private var mouthCast=true
     @State private var proSheet=false
     @State private var restoreNote=""
+    /// T-set (2026-12-25): the language setting is `🌐 言語 (Language)` so a foreign user can find
+    /// it even when the app is in Japanese; the English UI already reads "Language" so it is not
+    /// doubled there (`🌐 Language`).
+    private var languageSettingLabel: String {
+        let base = tr("言語")
+        return base.caseInsensitiveCompare("Language") == .orderedSame ? "🌐 \(base)" : "🌐 \(base) (Language)"
+    }
     private func restoreText()->String {
         switch ProStore.shared.phase {
         case .restored: return "✓ " + tr("購入を復元しました")
@@ -104,8 +111,8 @@ struct MagicSettings:View {
     var body:some View{
         NavigationStack {
             Form{
-                Section(tr("言語")){
-                    Picker(tr("言語"),selection:$language){ForEach(Array(MagicLanguage.codes.enumerated()),id:\.offset){item in Text(MagicLanguage.names[item.offset]).tag(item.element)}}
+                Section(languageSettingLabel){
+                    Picker(languageSettingLabel,selection:$language){ForEach(Array(MagicLanguage.codes.enumerated()),id:\.offset){item in Text(MagicLanguage.names[item.offset]).tag(item.element)}}
                     .pickerStyle(.navigationLink)
                 }
                 Section("FREE / PRO"){
