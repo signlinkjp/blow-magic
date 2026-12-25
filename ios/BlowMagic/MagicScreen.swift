@@ -1268,6 +1268,7 @@ struct MagicParticles: View {
                         let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))*(effect == .fire ? flame : 1)*CGFloat(MagicVfxCore.sizeScale(vfxScale))
                         if effect == .fire, let puff=MagicSprites.firePuff(3.1) {
                             var layer = layer
+                            let directional = castAxis != nil
                             if let d = castAxis {
                                 layer.translateBy(x:origin.x,y:origin.y)
                                 layer.rotate(by:.radians(Double(atan2(d.y,d.x)) + .pi/2))
@@ -1277,7 +1278,13 @@ struct MagicParticles: View {
                                 let kd=CGFloat(k)
                                 layer.opacity = 0.92-0.24*Double(kd)
                                 let w=s*(1.0+0.5*kd), h=s*(1.55+0.75*kd)
-                                layer.draw(Image(decorative:puff,scale:1),in:CGRect(x:origin.x-w/2,y:origin.y-h*0.52-kd*s*0.42,width:w,height:h))
+                                // No.043: with a cast direction the sprite's "up" maps to the aim, so
+                                // y = origin.y - h seats the white-hot base at the mouth tip (origin) and the
+                                // tongues leave the lips forward; the old centred rect spread ~0.5h of flame
+                                // behind the origin, over the face. A free aim point (no creature) keeps the
+                                // centred rect around the point.
+                                let top = directional ? origin.y-h-kd*s*0.42 : origin.y-h*0.52-kd*s*0.42
+                                layer.draw(Image(decorative:puff,scale:1),in:CGRect(x:origin.x-w/2,y:top,width:w,height:h))
                             }
                         }
                         if let image=MagicSprites.glow(effect) {

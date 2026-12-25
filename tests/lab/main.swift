@@ -65,6 +65,20 @@ for (spec, relative, expectedJoints) in models {
         check(open.y < closed.y - 0.005, "\(spec.key) jaw opens downward",
               String(format: "closed.y=%.4f open.y=%.4f", closed.y, open.y))
 
+        // No.043: the mouth tip (front lip edge) leads. With the jaw wide open the socket must
+        // stay at the front of the mouth (near the upper lip tip), not slide back into the face.
+        let headWorld = pose.worldMatrices[pose.headNode!]
+        let upperTip = headWorld.transform(spec.upperLipLocalInHead)
+        let vx = open.x - upperTip.x, vy = open.y - upperTip.y, vz = open.z - upperTip.z
+        let gap = (vx * vx + vy * vy + vz * vz).squareRoot()
+        let bodyHeight = max(1e-6, pose.boundsMax.y - pose.boundsMin.y)
+        check(gap < 0.10 * bodyHeight, "\(spec.key) open jaw keeps the socket at the mouth tip",
+              String(format: "gap=%.4f (%.3f of body)", gap, gap / bodyHeight))
+        let ahead = vx * pose.aimWorld.x + vy * pose.aimWorld.y + vz * pose.aimWorld.z
+        check(ahead > -0.06 * bodyHeight, "\(spec.key) open jaw does not pull the socket back into the face",
+              String(format: "ahead=%.4f", ahead))
+        check(abs(CreatureLabPose.mouthTipLowerShare - 0.25) < 1e-12, "No.043 mouth tip lower-lip share", "\(CreatureLabPose.mouthTipLowerShare)")
+
         // the aim direction is a unit vector pointing away from the head
         pose.update(time: 0, breathPower: 0)
         check(approx(pose.aimWorld.length, 1.0, 1e-6), "\(spec.key) aim is normalised")

@@ -291,12 +291,14 @@ public enum CreatureStageCore {
 
     // ---------------------------------------------------------------- mouth socket
 
-    /// World-space mouth point: halfway between the upper lip (head bone) and the moving lower
-    /// lip (jaw bone). Same formula as `CreatureLabRig.mouthWorld` on Android.
+    /// World-space mouth point: the mouth tip (口先) at the front lip edge — the upper lip's
+    /// front tip leads (0.75) and the moving lower lip adds 0.25, so the magic starts at the
+    /// front of the mouth and still follows the jaw opening (No.043). Same formula as
+    /// `CreatureLabPose.mouthWorld` and Android's `CreatureLabRig.mouthWorld`.
     public static func mouthWorld(spec: CreatureLabSpec, headWorld: Mat4, jawWorld: Mat4) -> Vec3 {
         let upper = headWorld.transform(spec.upperLipLocalInHead)
         let lower = jawWorld.transform(spec.lowerLipLocalInJaw)
-        return (upper + lower) * 0.5
+        return CreatureLabPose.mouthTip(upper: upper, lower: lower)
     }
 
     /// World-space unit direction the magic leaves the mouth.

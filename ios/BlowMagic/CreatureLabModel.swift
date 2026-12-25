@@ -4,6 +4,12 @@ import Foundation
 /// offsets that locate the mouth and the aim direction. These numbers come from
 /// `tools/lab/measure_creature.py` and are identical to the Kotlin `CreatureLabRig` values,
 /// so Android and iOS render the same mouth point from the same data.
+///
+/// No.043: the lip points are the FRONT edge of the lips (the mouth tip, 口先) measured from
+/// the shipped GLB vertices (`scratch` measurement: front-most lower edge of the upper jaw and
+/// front-most upper edge of the lower jaw, on the lateral centre line). The build-25 values
+/// sat deeper in the mouth, so with the jaw wide open (breath) the socket slid back into the
+/// face. `CreatureLabPose.mouthWorld` now weights the upper lip tip 0.75 / lower lip 0.25.
 public struct CreatureLabSpec {
     public let key: String
     public let displayName: String
@@ -33,10 +39,10 @@ public struct CreatureLabSpec {
         jawOpenSign: -1,
         maxExtraJawDegrees: 40,
         jawAxis: Vec3(1, 0, 0),
-        upperLipLocalInHead: Vec3(-0.01512, 0.17682, -0.02466),
-        lowerLipLocalInJaw: Vec3(-0.01472, 0.12439, -0.00160),
+        upperLipLocalInHead: Vec3(-0.01011, 0.18516, -0.02010),
+        lowerLipLocalInJaw: Vec3(-0.00760, 0.13157, -0.00115),
         forwardLocalInHead: Vec3(-0.05449, 0.99797, -0.03283),
-        restMouthWorld: Vec3(-0.06338, 0.28422, 0.47683),
+        restMouthWorld: Vec3(-0.07477, 0.31188, 0.48943),
         neckBones: ["DEF-neck.01", "DEF-neck.02", "DEF-neck.03", "DEF-neck.04"],
         tailBones: (1...12).map { String(format: "DEF-tail.%02d", $0) },
         wingBones: [],
@@ -53,10 +59,10 @@ public struct CreatureLabSpec {
         jawOpenSign: 1,
         maxExtraJawDegrees: 32,
         jawAxis: Vec3(1, 0, 0),
-        upperLipLocalInHead: Vec3(-0.00071, -0.16042, 0.59593),
-        lowerLipLocalInJaw: Vec3(0.00011, -0.19851, 0.38961),
+        upperLipLocalInHead: Vec3(-0.00241, -0.16402, 0.60338),
+        lowerLipLocalInJaw: Vec3(-0.00435, -0.23364, 0.42262),
         forwardLocalInHead: Vec3(-0.00238, -0.16217, 0.98676),
-        restMouthWorld: Vec3(-0.00030, 2.84704, 2.47677),
+        restMouthWorld: Vec3(-0.00289, 2.86085, 2.52020),
         neckBones: ["Neck1", "Neck2", "Neck3", "Neck4"],
         tailBones: (1...7).map { "Tail\($0)" },
         wingBones: [

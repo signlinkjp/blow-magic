@@ -302,8 +302,9 @@ enum ARMagicVfxBuilder {
 
         // ------------------------------------------------------------------ FIRE (index 2)
         case (2, "core"):
-            // ① White-hot core jet: tight, fast, additive white → yellow.
+            // ① White-hot core jet: tight, fast, additive white → yellow → orange.
             // No.040: shorter reach (2.0 / damping 0.8) so the nib stays at the lips.
+            // No.043: natural fire palette — white core → bright yellow → orange (no neon red).
             return ARMagicLayerSpec(
                 image: ARMagicTextures.coreJet, life: 0.11, lifeVar: 0.04,
                 size: 0.15, sizeVar: 0.05, sizeCurve: [0.13, 0.11, 0.05],
@@ -312,16 +313,20 @@ enum ARMagicVfxBuilder {
                 direction: v3(1, 0.06, 0), acceleration: v3(0, 0.5, 0), damping: 0.8,
                 stretch: 1, blend: .additive, angleVar: 20,
                 color: rgb(1.0, 0.97, 0.86), colorVar: v4(0.02, 0.05, 0.05, 0),
-                colorRamp: [rgb(1.0, 0.98, 0.88), rgb(1.0, 0.86, 0.45), rgb(1.0, 0.55, 0.15)],
+                colorRamp: [rgb(1.0, 0.96, 0.86), rgb(1.0, 0.84, 0.48), rgb(1.0, 0.62, 0.24)],
                 colorTimes: [0, 0.55, 1])
         case (2, "flame"):
             // ② Turbulent flame tongues: noise-torn sprites that spread into a cone and rise,
             // with a temperature ramp white → yellow → orange → deep red across their life.
             // No.040: (a) the LIVE a^2.6 fade (`pow(a, 2.6)·0.86 + 0.06·a` at f = 0/0.25/0.5/0.75/1)
             // — the old [0.95, 0.85, 0.55, 0] kept old tongues bright so 90 of them piled into a
-            // white wall; (b) a warm yellow→orange→red ramp so overlapping tongues stay yellow/orange
-            // instead of clipping to white; (c) a shorter reach (velocity 2.4, damping 0.62) so the
+            // white wall; (b) a warm ramp so overlapping tongues keep their colour instead of
+            // clipping to white; (c) a shorter reach (velocity 2.4, damping 0.62) so the
             // plume stops ~0.4 m from the mouth instead of walking into the lens ~1 m away.
+            // No.043: the build-25 ramp (white → pale pink) stacked to a fluorescent white-yellow
+            // ball with a hot orange rim that read as "radioactive". The ramp now runs white-hot →
+            // bright yellow → natural orange → soft warm, eating the green channel at the same
+            // time as red so the additive plume settles in orange instead of saturated neon.
             return ARMagicLayerSpec(
                 image: ARMagicTextures.flame, life: 0.62, lifeVar: 0.24,
                 size: 0.30, sizeVar: 0.11,
@@ -331,7 +336,7 @@ enum ARMagicVfxBuilder {
                 direction: v3(1, 0.16, 0), acceleration: v3(0.2, 1.5, 0), damping: 0.62,
                 stretch: 1, blend: .additive, angleVar: 180, spin: 0, spinVar: 120,
                 color: rgb(1, 1, 1), colorVar: v4(0.02, 0.05, 0.05, 0),
-                colorRamp: [rgb(1, 1, 1), rgb(1, 0.98, 0.94), rgb(1, 0.88, 0.78), rgb(1, 0.72, 0.58)],
+                colorRamp: [rgb(1.0, 0.96, 0.84), rgb(1.0, 0.80, 0.40), rgb(1.0, 0.56, 0.20), rgb(1.0, 0.72, 0.46)],
                 colorTimes: [0, 0.28, 0.68, 1])
         case (2, "halo"):
             // ③ No.039: additive light spill behind the flame — the AR counterpart of the LIVE
@@ -366,7 +371,8 @@ enum ARMagicVfxBuilder {
                 color: rgb(1, 1, 1),
                 sorting: .distance)
         case (2, "sparks"):
-            // ⑤ Sparks / embers: small, fast, additive streaks with a white → orange → red ramp.
+            // ⑤ Sparks / embers: small, fast, additive streaks with a white → amber → warm orange
+            // ramp. No.043: the old deep-red tail (0.85, 0.2, 0.05) is gone (natural palette).
             return ARMagicLayerSpec(
                 image: ARMagicTextures.ember, life: 0.70, lifeVar: 0.35,
                 size: 0.044, sizeVar: 0.022,
@@ -376,7 +382,7 @@ enum ARMagicVfxBuilder {
                 direction: v3(1, 0.25, 0), acceleration: v3(0.6, 1.1, 0), damping: 0.4,
                 stretch: 2.8, blend: .additive,
                 color: rgb(1.0, 0.9, 0.55), colorVar: v4(0.04, 0.1, 0.1, 0),
-                colorRamp: [rgb(1.0, 0.97, 0.80), rgb(1.0, 0.65, 0.22), rgb(0.85, 0.2, 0.05)],
+                colorRamp: [rgb(1.0, 0.96, 0.80), rgb(1.0, 0.70, 0.28), rgb(0.94, 0.48, 0.16)],
                 colorTimes: [0, 0.5, 1])
 
         // ------------------------------------------------------------------ WIND (index 0)

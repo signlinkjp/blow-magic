@@ -231,11 +231,27 @@ public final class CreatureLabPose {
         worldMatrices = world
     }
 
+    /// No.043: how much the moving lower lip still pulls the socket. The upper lip's front tip
+    /// (the mouth tip, 口先) leads, because a breath opens the jaw wide and the old 50/50 midpoint
+    /// slid back into the mouth cavity; the lower lip adds a quarter so the socket still follows
+    /// the jaw opening. Same constant as the Kotlin `CreatureLabRig.MOUTH_TIP_LOWER_SHARE`.
+    public static let mouthTipLowerShare: Double = 0.25
+
+    /// No.043: the mouth tip between the front lip edges — upper-lip tip `(1 − share)` plus the
+    /// front of the lower lip `share`.
+    public static func mouthTip(upper: Vec3, lower: Vec3) -> Vec3 {
+        let k = mouthTipLowerShare
+        return Vec3(upper.x * (1 - k) + lower.x * k,
+                    upper.y * (1 - k) + lower.y * k,
+                    upper.z * (1 - k) + lower.z * k)
+    }
+
     private func updateMouth() {
         guard let headNode, let jawNode else { return }
         let upper = worldMatrices[headNode].transform(spec.upperLipLocalInHead)
         let lower = worldMatrices[jawNode].transform(spec.lowerLipLocalInJaw)
-        mouthWorld = (upper + lower) * 0.5
+        // No.043: the magic leaves from the mouth tip (front lip edge), not the middle of the mouth.
+        mouthWorld = CreatureLabPose.mouthTip(upper: upper, lower: lower)
         aimWorld = worldMatrices[headNode].transformDirection(spec.forwardLocalInHead).normalized
     }
 

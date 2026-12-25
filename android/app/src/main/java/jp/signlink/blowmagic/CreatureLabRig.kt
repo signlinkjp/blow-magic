@@ -31,9 +31,9 @@ object CreatureLabRig {
         val maxExtraJawDegrees: Float,
         /** Rotational axis of the jaw in its own local space (unit length). */
         val jawAxis: FloatArray,
-        /** Mouth-side point (upper lip) in head-bone space. */
+        /** Mouth-side point (front edge of the upper lip = mouth tip) in head-bone space. No.043. */
         val upperLipLocalInHead: FloatArray,
-        /** Mouth-side point (lower lip) in jaw-bone space. */
+        /** Front edge of the lower lip in jaw-bone space. No.043. */
         val lowerLipLocalInJaw: FloatArray,
         /** Direction the magic leaves the mouth, in head-bone space. */
         val forwardLocalInHead: FloatArray,
@@ -55,10 +55,10 @@ object CreatureLabRig {
         jawOpenSign = -1f,
         maxExtraJawDegrees = 40f,
         jawAxis = floatArrayOf(1f, 0f, 0f),
-        upperLipLocalInHead = floatArrayOf(-0.01512f, 0.17682f, -0.02466f),
-        lowerLipLocalInJaw = floatArrayOf(-0.01472f, 0.12439f, -0.00160f),
+        upperLipLocalInHead = floatArrayOf(-0.01011f, 0.18516f, -0.02010f),
+        lowerLipLocalInJaw = floatArrayOf(-0.00760f, 0.13157f, -0.00115f),
         forwardLocalInHead = floatArrayOf(-0.05449f, 0.99797f, -0.03283f),
-        restMouthWorld = floatArrayOf(-0.06338f, 0.28422f, 0.47683f),
+        restMouthWorld = floatArrayOf(-0.07477f, 0.31188f, 0.48943f),
         neckBones = listOf("DEF-neck.01", "DEF-neck.02", "DEF-neck.03", "DEF-neck.04"),
         tailBones = (1..12).map { "DEF-tail." + it.toString().padStart(2, '0') },
         wingBones = emptyList(),
@@ -75,10 +75,10 @@ object CreatureLabRig {
         jawOpenSign = 1f,
         maxExtraJawDegrees = 32f,
         jawAxis = floatArrayOf(1f, 0f, 0f),
-        upperLipLocalInHead = floatArrayOf(-0.00071f, -0.16042f, 0.59593f),
-        lowerLipLocalInJaw = floatArrayOf(0.00011f, -0.19851f, 0.38961f),
+        upperLipLocalInHead = floatArrayOf(-0.00241f, -0.16402f, 0.60338f),
+        lowerLipLocalInJaw = floatArrayOf(-0.00435f, -0.23364f, 0.42262f),
         forwardLocalInHead = floatArrayOf(-0.00238f, -0.16217f, 0.98676f),
-        restMouthWorld = floatArrayOf(-0.00030f, 2.84704f, 2.47677f),
+        restMouthWorld = floatArrayOf(-0.00289f, 2.86085f, 2.52020f),
         neckBones = listOf("Neck1", "Neck2", "Neck3", "Neck4"),
         tailBones = (1..7).map { "Tail$it" },
         wingBones = listOf(
@@ -222,14 +222,22 @@ object CreatureLabRig {
 
     // ---------------------------------------------------------------- mouth
 
-    /** World-space mouth point: halfway between the upper lip and the moving lower lip. */
+    /** No.043: weight of the moving lower lip in the mouth tip. The upper lip's front tip leads. */
+    const val MOUTH_TIP_LOWER_SHARE = 0.25f
+
+    /**
+     * World-space mouth point: the mouth tip (口先) at the front lip edge — the upper lip's front
+     * tip leads (0.75) and the moving lower lip adds 0.25, so the magic starts at the front of the
+     * mouth and still follows the jaw opening (No.043). Same formula as Swift `CreatureLabPose`.
+     */
     fun mouthWorld(spec: CreatureSpec, headWorld: FloatArray, jawWorld: FloatArray): FloatArray {
         val upper = transformPoint(headWorld, spec.upperLipLocalInHead)
         val lower = transformPoint(jawWorld, spec.lowerLipLocalInJaw)
+        val k = MOUTH_TIP_LOWER_SHARE
         return floatArrayOf(
-            (upper[0] + lower[0]) * 0.5f,
-            (upper[1] + lower[1]) * 0.5f,
-            (upper[2] + lower[2]) * 0.5f
+            upper[0] * (1f - k) + lower[0] * k,
+            upper[1] * (1f - k) + lower[1] * k,
+            upper[2] * (1f - k) + lower[2] * k
         )
     }
 

@@ -23,11 +23,12 @@ CT = {5120: ('b', 1), 5121: ('B', 1), 5122: ('h', 2), 5123: ('H', 2), 5125: ('I'
 NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
 
 SPECS = {
+    # No.043: front-lip (mouth tip) anchors, identical to CreatureLabSpec / CreatureLabRig.
     'trex': dict(jaw='DEF-jaw', head='DEF-head', sign=-1.0, max_deg=40.0,
-                 upper=(-0.01512, 0.17682, -0.02466), lower=(-0.01472, 0.12439, -0.00160),
+                 upper=(-0.01011, 0.18516, -0.02010), lower=(-0.00760, 0.13157, -0.00115),
                  forward=(-0.05449, 0.99797, -0.03283), anim='01_Idle'),
     'fire-dragon': dict(jaw='Jaw', head='Head', sign=1.0, max_deg=32.0,
-                        upper=(-0.00071, -0.16042, 0.59593), lower=(0.00011, -0.19851, 0.38961),
+                        upper=(-0.00241, -0.16402, 0.60338), lower=(-0.00435, -0.23364, 0.42262),
                         forward=(-0.00238, -0.16217, 0.98676), anim='Idle'),
 }
 
@@ -290,7 +291,8 @@ def main(glb_path, out_path):
         # mouth socket + aim
         upper = world[head_index] @ np.append(spec['upper'], 1.0)
         lower = world[jaw_index] @ np.append(spec['lower'], 1.0)
-        mouth = (upper[:3] + lower[:3]) / 2
+        # No.043: mouth tip — upper lip tip 0.75, moving lower lip 0.25
+        mouth = upper[:3] * 0.75 + lower[:3] * 0.25
         fwd = world[head_index][:3, :3] @ np.array(spec['forward'])
         fwd /= np.linalg.norm(fwd)
         tip = mouth + fwd * size * 0.18

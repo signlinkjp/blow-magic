@@ -130,7 +130,7 @@ checks = {
             'MagicSprites.firePuff(3.1) ?? makeFlame',
             'MagicSprites.smoke ?? makeSmoke',
             'opacityCurve: [0, 0, 0.072, 0], opacityTimes: [0, 0.42, 0.71, 1]',
-            'colorRamp: [rgb(1, 1, 1), rgb(1, 0.98, 0.94), rgb(1, 0.88, 0.78), rgb(1, 0.72, 0.58)]',
+            'colorRamp: [rgb(1.0, 0.96, 0.84), rgb(1.0, 0.80, 0.40), rgb(1.0, 0.56, 0.20), rgb(1.0, 0.72, 0.46)]',
         )),
     'wind layers carry streaks, rings, mist and debris settings':
         all(token in vfx for token in (

@@ -97,7 +97,7 @@ checks = {
         and 'opacityCurve: [0.92, 0.45, 0.17, 0.04, 0], opacityTimes: [0, 0.25, 0.5, 0.75, 1]' in flame_spec
         and 'velocity: 2.4, velocityVar: 0.8, spread: 20' in flame_spec
         and 'damping: 0.62' in flame_spec
-        and 'colorRamp: [rgb(1, 1, 1), rgb(1, 0.98, 0.94), rgb(1, 0.88, 0.78), rgb(1, 0.72, 0.58)]' in flame_spec,
+        and 'colorRamp: [rgb(1.0, 0.96, 0.84), rgb(1.0, 0.80, 0.40), rgb(1.0, 0.56, 0.20), rgb(1.0, 0.72, 0.46)]' in flame_spec,
     'flame: the curve matches the LIVE canvas fade formula (pow(a,2.6)·0.86 + 0.06·a)':
         all(abs(round((1 - f) ** 2.6 * 0.86 + 0.06 * (1 - f), 2) - v) <= 0.011
             for f, v in ((0.0, 0.92), (0.25, 0.45), (0.5, 0.17), (0.75, 0.04), (1.0, 0.0))),

@@ -121,3 +121,7 @@ python3 tests/no040_ar_fire_guard_contract.py
 # No.041: AR post-placement UI cleanup + direct hand control (pinch size, drag body / face, head bones).
 echo "== No.041 hand control / AR post-placement UI"
 python3 tests/no041_hand_control_contract.py
+
+# No.043: mouth tip (口先) anchor + natural AR fire palette.
+echo "== No.043 mouth tip + AR fire palette"
+python3 tests/no043_mouth_tip_contract.py
