@@ -36,6 +36,10 @@ struct ARPlacementScreen: View {
     // MAGIC. `toast` shows only short-lived status lines after placement (never the placed message).
     @AppStorage("magic.headYaw") private var headYaw = 0.0
     @AppStorage("magic.headPitch") private var headPitch = 0.0
+    // No.044: 自動モード (natural head motion + timed casts); 手動モード is the default and keeps
+    // every existing AR gesture / slider / hold-cast control unchanged.
+    @AppStorage("magic.autoMode") private var autoMode = false
+    @AppStorage("magic.autoTiming") private var autoTiming = AutoShowCore.defaultTiming
     @State private var adjustMode = 0
     @State private var toast = ""
     @State private var toastSerial = 0
@@ -45,12 +49,31 @@ struct ARPlacementScreen: View {
     // (Build 22 hid them behind the closed モデル調整 group and the direction control was missed).
     @State private var modelPanelOpen = true
     @State private var status = tr("画面をタップして目の前に配置")
+    /// No.044: 魔法の大きさ（太さ） — the 小/標準/大 control now sizes every spell, like LIVE.
+    /// 炎 keeps the 炎の大きさ label; both write the shared `magic.flame` value.
+    @ViewBuilder private var spellSizePicker: some View {
+        if effect == 2 {
+            VStack(alignment:.leading,spacing:2) {
+                Text(tr("炎の大きさ")).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+                Picker(tr("炎の大きさ"),selection:Binding(get:{FlameStyle.shown(flameLevel)},set:{flameLevel=$0})) {
+                    Text(tr("小")).tag(0); Text(tr("標準")).tag(1); Text(tr("大")).tag(2)
+                }.pickerStyle(.segmented).accessibilityLabel(tr("炎の大きさ"))
+            }
+        } else {
+            VStack(alignment:.leading,spacing:2) {
+                Text(tr("魔法の大きさ")).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+                Picker(tr("魔法の大きさ"),selection:Binding(get:{FlameStyle.shown(flameLevel)},set:{flameLevel=$0})) {
+                    Text(tr("小")).tag(0); Text(tr("標準")).tag(1); Text(tr("大")).tag(2)
+                }.pickerStyle(.segmented).accessibilityLabel(tr("魔法の大きさ"))
+            }
+        }
+    }
     @State private var allowed = AVCaptureDevice.authorizationStatus(for:.video) == .authorized
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if ARWorldTrackingConfiguration.isSupported && allowed {
-                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, pitch:$pitch, yaw:$yaw, reset:reset, effect:effect, input:Double(touch ? 0.75:0), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace, vfxPower:vfxPower, quickPlace:quickPlace, flame:FlameStyle.scale(level:flameLevel, creature:kind), adjustMode:adjustMode, headYaw:$headYaw, headPitch:$headPitch)
+                WorldScene(media:arMedia,sound:capture.sfx,touch:touch,kind:kind, scale:$scale, pitch:$pitch, yaw:$yaw, reset:reset, effect:effect, input:Double(touch ? 0.75:0), active:phase == .active, faceMode:faceMode, status:$status, placed:$placed, targetReady:$targetReady, faceBoxes:$faceBoxes, selectedFace:$selectedFace, vfxPower:vfxPower, quickPlace:quickPlace, flame:FlameStyle.scale(level:flameLevel, creature:kind), adjustMode:adjustMode, headYaw:$headYaw, headPitch:$headPitch, autoMode:autoMode, autoTiming:autoTiming, recording:arMedia.recording, flameLevel:flameLevel)
                     .ignoresSafeArea()
                 if displayMode != 2 { GeometryReader { geo in
                     ForEach(Array(faceBoxes.enumerated()),id:\.offset){item in
@@ -118,6 +141,8 @@ struct ARPlacementScreen: View {
                 if displayMode == 1 {
                     VStack(spacing:6) {
                         VfxPowerControl(value:$vfxPower, compact:true)
+                        spellSizePicker
+                        AutoModeControls(autoMode:$autoMode,timing:$autoTiming,compact:true)
                         HoldCastButton(label:!placed ? tr("タップで配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
                         MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("タップで配置"))
                     }.padding(10).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
@@ -131,6 +156,8 @@ struct ARPlacementScreen: View {
                         // 1.0.1: both the dragon and the T-Rex are free.
                     HStack { Toggle(tr("人物を狙う"),isOn:$faceMode).font(.subheadline).disabled(!placed);Spacer();Text(faceMode ? (targetReady ? tr("追跡中"):tr("顔をタップ")) : tr("自由方向")).font(.caption) }
                     VfxPowerControl(value:$vfxPower, compact:false)
+                    spellSizePicker
+                    AutoModeControls(autoMode:$autoMode,timing:$autoTiming,compact:false)
                     DisclosureGroup(tr("モデル調整"),isExpanded:$modelPanelOpen) {
                         VStack(alignment:.leading,spacing:8) {
                             ModelAdjustControls(scale:$scale,pitch:$pitch,yaw:$yaw,showYaw:true,scaleRange:0.1...5,yawEnabled:!faceMode)
@@ -139,7 +166,7 @@ struct ARPlacementScreen: View {
                                 .disabled(arMedia.busy)
                             Button(tr("リセット")) { scale=1; pitch=0; yaw=0 }.disabled(arMedia.busy)
                         }
-                    }.font(.caption)
+                    }.disclosureGroupStyle(ModelAdjustDisclosureStyle())
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:5) {
                         ForEach(Array(Magic.allCases.enumerated()),id:\.offset) { item in
                             let unlocked=MagicEditionAccess.magic(item.offset)
@@ -209,6 +236,12 @@ private struct WorldScene: UIViewRepresentable {
     let adjustMode:Int
     @Binding var headYaw:Double
     @Binding var headPitch:Double
+    // No.044: 自動モード (natural head motion + timed casts) and whether a recording is running.
+    let autoMode:Bool
+    let autoTiming:Int
+    let recording:Bool
+    /// No.044: 魔法の大きさ（太さ） level for the other five spells (shared `magic.flame`).
+    let flameLevel:Int
     func makeCoordinator()->Coordinator { Coordinator(self) }
     func makeUIView(context:Context)->ARSCNView {
         let view=ARSCNView(frame:.zero)
@@ -283,6 +316,14 @@ private struct WorldScene: UIViewRepresentable {
         var particlePool:[SCNNode]=[]
         var suspended=true
         var lastTick=0.0
+        // No.044: 自動モード clocks (uptime seconds). autoFireStart is pushed to now + fireLead when
+        // auto mode turns on, the interval changes or a recording starts, so the first cast lands
+        // about half a second into the clip.
+        var autoModeActive=false
+        var autoStart=0.0
+        var autoFireStart=0.0
+        var lastAutoTiming = -1
+        var recordingActive=false
         private var filteredARLight=1.0
         var lastScale=1.0,lastYaw=0.0
         var aimYaw=0.0
@@ -513,9 +554,15 @@ private struct WorldScene: UIViewRepresentable {
                 publishTarget(ready:ready)
                 if !ready {simulation.cancelEmission()}
             }else{aimYaw=MagicModelAdjust.freeAimYaw(faceMode:parent.faceMode,trackedYaw:aimYaw,sliderYawDeg:parent.yaw);ready=true}
-            let input=ready ? parent.input:0
+            // No.044: 自動モード — natural head motion plus 手動 / 3秒ごと / 5秒ごと timed casts.
+            if parent.autoMode != autoModeActive { autoModeActive=parent.autoMode; if autoModeActive { autoStart=now; autoFireStart=now+AutoShowCore.fireLead; lastAutoTiming=parent.autoTiming } }
+            if parent.autoMode && parent.autoTiming != lastAutoTiming { lastAutoTiming=parent.autoTiming; autoFireStart=now+AutoShowCore.fireLead }
+            if parent.recording != recordingActive { recordingActive=parent.recording; if recordingActive && parent.autoMode { autoFireStart=now+AutoShowCore.fireLead } }
+            let autoCue = parent.autoMode ? AutoShowCore.cue(time: now-autoStart, fireTime: now-autoFireStart, timing: parent.autoTiming) : AutoShowCore.Cue()
+            let input=ready ? max(parent.input, autoCue.power):0
             // No.041: the placed creature's head / neck follows the 顔の向き drag / slider.
             if let detail=worldCreature { detail.setHeadAdjust(yaw:parent.headYaw,pitch:parent.headPitch) }
+            worldCreature?.setAutoPose(yaw:autoCue.headYaw,pitch:autoCue.headPitch)
             var origin:CreatureMesh.V?=nil
             if let detail=worldCreature,let p=detail.updateWorld(time:simulation.time,power:simulation.power,effect:parent.effect,vfxScale:parent.vfxPower),
                p.x.isFinite,p.y.isFinite,p.z.isFinite {
@@ -528,6 +575,7 @@ private struct WorldScene: UIViewRepresentable {
             if vfxOwned,magicVfx == nil {let rig=ARMagicVfxRig();rig.attach(to:content);magicVfx=rig}
             if let vfx=magicVfx {
                 let m=origin ?? bounds.local(CreatureMesh.muzzleLocal(kind:renderedKind,time:simulation.time,power:simulation.power,afterglow:simulation.afterglow))
+                vfx.setSizeLevel(parent.flameLevel)
                 vfx.update(power:vfxOwned ? simulation.power:0,effect:vfxOwned ? parent.effect:-1,origin:SCNVector3(Float(m.x),Float(m.y),Float(m.z)),scale:parent.vfxPower,flame:parent.flame)
                 // No.041: the plume leaves along the head's aim direction (顔の向き), not the body +X.
                 let aimPair = worldCreature?.worldAim ?? (x:1.0,y:0.0,z:0.0)

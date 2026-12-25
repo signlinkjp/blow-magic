@@ -38,6 +38,16 @@ final class ARMagicVfxRig {
     private var lastEffect = -2
     private var lastScale = -1.0
     private var lastFlame = -1.0
+    /// No.044: 魔法の大きさ（太さ） level for the other five spells (小/標準/大, shared setting
+    /// `magic.flame`). Fire keeps its FlameStyle table in `flame`.
+    private var sizeLevel: Int = SpellStyle.auto
+
+    /// No.044: called before `update` every frame with the shared 炎の大きさ / 魔法の大きさ level.
+    /// A change forces `applyScale` on the next update (the flame value changes with the level too).
+    func setSizeLevel(_ level: Int) {
+        let next = SpellStyle.shown(level)
+        if next != sizeLevel { sizeLevel = next; lastScale = -1.0 }
+    }
 
     init() {
         mouth.name = "magicVfxMouth"
@@ -132,6 +142,16 @@ final class ARMagicVfxRig {
                 controllers[.size] = ARMagicVfxBuilder.curve(spec.sizeCurve.map { $0 * CGFloat(size * gain) }, nil)
             }
             item.system.propertyControllers = controllers
+            // No.044: 魔法の大きさ（太さ） — the other five spells take the same 小/標準/大 step as the
+            // flame (fire stays on its No.040 bounded gain; step 1.0 at 標準 leaves them unchanged).
+            let spell = SpellStyle.nonFireScale(level: sizeLevel, effect: item.effect)
+            if spell != 1 {
+                item.system.particleSize = spec.size * CGFloat(size * gain) * CGFloat(spell)
+                if !spec.sizeCurve.isEmpty {
+                    controllers[.size] = ARMagicVfxBuilder.curve(spec.sizeCurve.map { $0 * CGFloat(size * gain) * CGFloat(spell) }, nil)
+                    item.system.propertyControllers = controllers
+                }
+            }
         }
     }
 }

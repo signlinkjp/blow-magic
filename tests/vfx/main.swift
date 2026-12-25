@@ -313,4 +313,114 @@ for (dx, dy, dz) in [(0.0, 0.0, -1.0), (0.0, 0.5, -0.8660254), (0.5, -0.25, 0.82
 let zeroAim = MagicModelAdjust.arEmitterAim(directionX: 0, directionY: 0, directionZ: 0)
 check(zeroAim.yawRadians == 0 && zeroAim.pitchDeg == 0, "zero direction falls back to straight")
 check(MagicModelAdjust.arEmitterAim(directionX: .nan, directionY: 0, directionZ: 0).yawRadians == 0, "aim NaN safe")
+// No.044: 自動モード (AutoShowCore) — natural look-around, windup → strike → exhale cycle, timings.
+check(AutoShowCore.timing(0) == 0 && AutoShowCore.timing(3) == 3 && AutoShowCore.timing(5) == 5
+      && AutoShowCore.timing(4) == 0 && AutoShowCore.timing(-7) == 0,
+      "No.044 timings are 手動 / 3秒ごと / 5秒ごと only")
+check(AutoShowCore.timingOptions == [0, 3, 5] && AutoShowCore.defaultTiming == 3
+      && AutoShowCore.storageMode == "magic.autoMode" && AutoShowCore.storageTiming == "magic.autoTiming",
+      "No.044 storage keys / options / default timing")
+check(AutoShowCore.fireLead == 0.55 && AutoShowCore.windupSeconds == 0.55 && AutoShowCore.burstSeconds == 0.95
+      && AutoShowCore.castLevel > 0.75 && AutoShowCore.castLevel <= 1,
+      "No.044 fire lead / windup / burst / cast level")
+// 手動 timing: the head still moves naturally but never fires by itself.
+var manualMaxPower = 0.0
+var manualMinYaw = 0.0, manualMaxYaw = 0.0
+for i in 0..<1200 {
+    let t = Double(i) / 30.0
+    let c = AutoShowCore.cue(time: t, fireTime: t, timing: 0)
+    manualMaxPower = max(manualMaxPower, c.power)
+    manualMinYaw = min(manualMinYaw, c.headYaw); manualMaxYaw = max(manualMaxYaw, c.headYaw)
+}
+check(manualMaxPower == 0, "手動 timing never auto-fires")
+check(manualMinYaw < -10 && manualMaxYaw > 10, "the head still looks around at 手動 timing")
+// 3秒ごと / 5秒ごと: one burst per period at castLevel, starting at each cycle boundary.
+func burstStats(timing: Int, seconds: Double) -> (count: Int, peak: Double, start: [Double]) {
+    var count = 0, peak = 0.0, on = false, start: [Double] = []
+    let dt = 0.01
+    for i in 0..<Int(seconds / dt) {
+        let t = Double(i) * dt
+        let p = AutoShowCore.cue(time: t, fireTime: t, timing: timing).power
+        peak = max(peak, p)
+        if p > 0.025 && !on { on = true; count += 1; start.append(t) }
+        if p <= 0.025 { on = false }
+    }
+    return (count, peak, start)
+}
+let b3 = burstStats(timing: 3, seconds: 12.0)
+check(b3.count == 4, "3秒ごと fires once every 3 s (12 s → 4 bursts)")
+check(abs(b3.peak - AutoShowCore.castLevel) < 0.01, "3秒ごと peak power is castLevel")
+check(abs(b3.start.first ?? -1) < 0.05, "3秒ごと fires right at the cycle start")
+for k in 1..<b3.start.count { check(abs((b3.start[k] - b3.start[k - 1]) - 3.0) < 0.03, "3秒ごと interval #\(k) = 3 s") }
+let b5 = burstStats(timing: 5, seconds: 15.0)
+check(b5.count == 3, "5秒ごと fires once every 5 s (15 s → 3 bursts)")
+for k in 1..<b5.start.count { check(abs((b5.start[k] - b5.start[k - 1]) - 5.0) < 0.03, "5秒ごと interval #\(k) = 5 s") }
+// Windup: pull aside / up with no power; strike: swing toward the fire direction while exhaling.
+let windupCue = AutoShowCore.cue(time: 2.0, fireTime: 3.0 - 0.05, timing: 3)
+check(windupCue.power == 0 && windupCue.headYaw < -8 && windupCue.headPitch > 2,
+      "windup pulls the head aside / up with no power")
+let strikeCue = AutoShowCore.cue(time: 2.0, fireTime: 0.30, timing: 3)
+check(strikeCue.power > 0.5 && strikeCue.headYaw > 3 && strikeCue.headPitch < -1,
+      "strike turns toward the aim while exhaling")
+// 録画直後: fireTime = now − (recordStart + fireLead) starts the windup at once and the first
+// burst is in full swing at fireLead (0.55 s).
+let leadStart = AutoShowCore.cue(time: 0, fireTime: -AutoShowCore.fireLead + 0.10, timing: 3)
+let leadWindup = AutoShowCore.cue(time: 0, fireTime: -0.05, timing: 3)
+let leadBurst = AutoShowCore.cue(time: 0, fireTime: 0.30, timing: 3)
+check(leadStart.power == 0 && leadStart.headYaw < AutoShowCore.idleYaw(at: 0), "windup starts with the recording")
+check(leadWindup.power == 0 && leadWindup.headYaw < -8 && leadWindup.headPitch > 2,
+      "windup is at its windup pose just before the first burst")
+check(leadBurst.power > AutoShowCore.castLevel * 0.9, "first burst is in full swing ~0.55 s after recording")
+// Continuity: no jump over 3° per 0.01 s across the whole 3 s cycle (wrap included).
+var worstJump = 0.0
+var prevCue = AutoShowCore.cue(time: 0, fireTime: 0, timing: 3)
+for i in 1...300 {
+    let u = Double(i) * 0.01
+    let c = AutoShowCore.cue(time: 0, fireTime: u, timing: 3)
+    worstJump = max(worstJump, abs(c.headYaw - prevCue.headYaw))
+    worstJump = max(worstJump, abs(c.headPitch - prevCue.headPitch) * 3)
+    prevCue = c
+}
+check(worstJump < 3.0, "cycle is continuous (wrap included), worst jump \(worstJump)")
+// Bounds: head idle stays inside ±(idleYaw+idleYawSecond), breath in −1…1, tilt in ±imageTilt.
+var maxIdleYaw = 0.0, maxBreath = 0.0, maxTilt = 0.0, maxBody = 0.0
+for i in 0..<900 {
+    let t = Double(i) / 30.0
+    let c = AutoShowCore.cue(time: t, fireTime: t, timing: 0)
+    maxIdleYaw = max(maxIdleYaw, abs(c.headYaw))
+    maxBreath = max(maxBreath, abs(c.breath))
+    maxTilt = max(maxTilt, abs(c.tilt))
+    maxBody = max(maxBody, abs(c.bodyYaw))
+}
+check(maxIdleYaw <= AutoShowCore.idleYaw + AutoShowCore.idleYawSecond + 1e-9, "idle look-around stays bounded")
+check(maxBreath <= 1 && maxTilt <= AutoShowCore.imageTilt + 1e-9 && maxBody <= AutoShowCore.bodyYaw + 1e-9,
+      "breath / tilt / body sway stay bounded")
+// autoHeadCue mirrors headCue: clamped ±24/±12, 上向き positive → negated bone pitch, 38% neck.
+let ac = MagicModelAdjust.autoHeadCue(yawDeg: 40, pitchDeg: 30)
+check(ac.headYaw == 24 && ac.headPitch == -12 && close(ac.neckYaw, 24 * 0.38) && close(ac.neckPitch, -12 * 0.38),
+      "autoHeadCue clamps and shares the neck like headCue")
+let acZero = MagicModelAdjust.autoHeadCue(yawDeg: .nan, pitchDeg: .nan)
+check(acZero.headYaw == 0 && acZero.headPitch == 0, "autoHeadCue NaN safe")
+check(MagicModelAdjust.clampAutoCombined(100, limit: 72) == 72
+      && MagicModelAdjust.clampAutoCombined(-100, limit: 72) == -72
+      && MagicModelAdjust.clampAutoCombined(.nan, limit: 72) == 0,
+      "combined auto cue clamp")
+// No.044: 魔法の大きさ（太さ） for all six spells — fire keeps FlameStyle, other five take the step.
+check(SpellStyle.shown(-1) == 1 && SpellStyle.shown(0) == 0 && SpellStyle.shown(2) == 2 && SpellStyle.shown(9) == 1,
+      "SpellStyle level normalisation")
+for e in 0...5 {
+    check(SpellStyle.nonFireScale(level: 1, effect: e) == 1.0, "標準 leaves spell \(e) unchanged")
+}
+check(SpellStyle.nonFireScale(level: 0, effect: 0) == 0.80 && SpellStyle.nonFireScale(level: 2, effect: 4) == 1.30,
+      "小/大 thin or thicken the other five spells")
+check(SpellStyle.nonFireScale(level: 2, effect: 2) == 1.0 && SpellStyle.nonFireScale(level: 0, effect: 2) == 1.0,
+      "fire is never doubled (its FlameStyle table carries 炎の大きさ)")
+check(SpellStyle.scale(level: 2, effect: 2, flame: 1.8) == 1.8 && SpellStyle.scale(level: 2, effect: 1, flame: 1.8) == 1.30,
+      "SpellStyle.scale: fire = flame, others = step")
+for e in 0...5 {
+    let a = SpellStyle.scale(level: 0, effect: e, flame: 0.8)
+    let b = SpellStyle.scale(level: 1, effect: e, flame: 1.0)
+    let c = SpellStyle.scale(level: 2, effect: e, flame: 1.3)
+    check(a < b && b < c, "spell \(e) is monotonic 小 < 標準 < 大")
+}
 print("VFX core Swift \(checks) PASS")

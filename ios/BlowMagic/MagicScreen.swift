@@ -62,6 +62,12 @@ struct MagicScreen: View {
     // and the live pinch / drag gesture state.
     @AppStorage("magic.headYaw") private var headYaw = 0.0
     @AppStorage("magic.headPitch") private var headPitch = 0.0
+    // No.044: 自動モード (natural head motion + timed casts). 手動モード stays the default and keeps
+    // every existing gesture, slider, pinch and hold-cast control unchanged.
+    @AppStorage("magic.autoMode") private var autoMode = false
+    @AppStorage("magic.autoTiming") private var autoTiming = AutoShowCore.defaultTiming
+    @State private var autoStart: Double = ProcessInfo.processInfo.systemUptime
+    @State private var autoFireStart: Double = ProcessInfo.processInfo.systemUptime + AutoShowCore.fireLead
     @State private var adjustMode = 0
     @State private var liveDragging = false
     @State private var dragStartYaw = 0.0
@@ -71,7 +77,8 @@ struct MagicScreen: View {
     @State private var pinchActive = false
     @State private var pinchStartScale = 1.0
     @State private var suppressTap = false
-    @State private var modelPanelOpen = false
+    /// No.044: open by default so the bold モデル調整 header is not a closed, easy-to-miss line.
+    @State private var modelPanelOpen = true
     @State private var autoTrack = true
     @State private var origin = CGPoint(x:0.5,y:0.32)
     @State private var creature = 0
@@ -96,13 +103,22 @@ struct MagicScreen: View {
     @State private var customYaw=0.0
     /// No.025: the flame's size, next to the cast control in both panel modes, and only while
     /// 炎 is the magic in hand.
+    /// No.044: the same 小/標準/大 now sizes every spell — 炎 keeps the 炎の大きさ label, and the
+    /// other five show 魔法の大きさ (one stored value: magic.flame).
     @ViewBuilder private var flamePicker: some View {
         if effect == .fire {
-            HStack(spacing:6) {
+            VStack(alignment:.leading,spacing:2) {
                 Text(tr("炎の大きさ")).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
                 Picker(tr("炎の大きさ"),selection:Binding(get:{FlameStyle.shown(flameLevel)},set:{flameLevel=$0})) {
                     Text(tr("小")).tag(0); Text(tr("標準")).tag(1); Text(tr("大")).tag(2)
                 }.pickerStyle(.segmented).accessibilityLabel(tr("炎の大きさ"))
+            }
+        } else {
+            VStack(alignment:.leading,spacing:2) {
+                Text(tr("魔法の大きさ")).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+                Picker(tr("魔法の大きさ"),selection:Binding(get:{FlameStyle.shown(flameLevel)},set:{flameLevel=$0})) {
+                    Text(tr("小")).tag(0); Text(tr("標準")).tag(1); Text(tr("大")).tag(2)
+                }.pickerStyle(.segmented).accessibilityLabel(tr("魔法の大きさ"))
             }
         }
     }
@@ -126,7 +142,7 @@ struct MagicScreen: View {
             CameraPreview(session:capture.previewSession,front:capture.previewFront).ignoresSafeArea()
             CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
-                MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil,flameSize:flameLevel,vfxScale:vfxPower,modelScale:modelScale,modelPitch:modelPitch).id("\(capture.front)-\(customRevision)")
+                MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil,flameSize:flameLevel,vfxScale:vfxPower,modelScale:modelScale,modelPitch:modelPitch,autoMode:autoMode,autoTiming:autoTiming,autoStart:autoStart,autoFireStart:autoFireStart).id("\(capture.front)-\(customRevision)")
                     .allowsHitTesting(false)
                 Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged { value in
                     if customScene != nil {
@@ -208,6 +224,7 @@ struct MagicScreen: View {
                     VStack(spacing:6) {
                         VfxPowerControl(value:$vfxPower, compact:true)
                         flamePicker
+                        AutoModeControls(autoMode:$autoMode,timing:$autoTiming,compact:true)
                         HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR,held:$touch)
                         MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
                     }.padding(10).glassPanel(16)
@@ -241,10 +258,11 @@ struct MagicScreen: View {
                     }}.animation(.easeOut(duration:0.16),value:effect)
                     flamePicker
                     VfxPowerControl(value:$vfxPower, compact:false)
+                    AutoModeControls(autoMode:$autoMode,timing:$autoTiming,compact:false)
                     DisclosureGroup(tr("モデル調整"),isExpanded:$modelPanelOpen) {
                         ModelAdjustControls(scale:$modelScale,pitch:$modelPitch,yaw:$modelYaw,showYaw:true,scaleRange:MagicModelAdjust.scaleMin...MagicModelAdjust.scaleMax)
                         HeadAdjustControls(yaw:$headYaw,pitch:$headPitch)
-                    }.font(.caption)
+                    }.disclosureGroupStyle(ModelAdjustDisclosureStyle())
                     HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR && !arOpening,held:$touch)
                     MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
                     if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
@@ -288,9 +306,15 @@ struct MagicScreen: View {
             capture.setAnalysisRate(creature != 0 ? 6 : 10)
             if phase == .active && !showAR && !arOpening { capture.setMouthCast(mouthCast);capture.start() }
             stage.setHead(yaw:headYaw,pitch:headPitch)
+            if autoMode { let now=ProcessInfo.processInfo.systemUptime; autoStart=now; autoFireStart=now+AutoShowCore.fireLead }
         }
         .onChange(of:headYaw){ value in stage.setHead(yaw:value,pitch:headPitch) }
         .onChange(of:headPitch){ value in stage.setHead(yaw:headYaw,pitch:value) }
+        // No.044: 自動モード clock — restart the natural motion when it turns on and restart the
+        // cast cycle on a timing change or when a recording begins (first cast ≈ 0.55 s in).
+        .onChange(of:autoMode){ _ in let now=ProcessInfo.processInfo.systemUptime; autoStart=now; autoFireStart=now+AutoShowCore.fireLead }
+        .onChange(of:autoTiming){ _ in autoFireStart=ProcessInfo.processInfo.systemUptime+AutoShowCore.fireLead }
+        .onChange(of:capture.media.recording){ rec in if rec && autoMode { autoFireStart=ProcessInfo.processInfo.systemUptime+AutoShowCore.fireLead } }
         .onDisappear { invalidateImport(); if !showAR && !arOpening {capture.stop()}; touch=false }
         .onChange(of:phase) { p in guard !showAR && !arOpening else {return}; if p == .active { capture.start() } else { capture.stop(); touch=false } }
     }
@@ -863,6 +887,101 @@ struct HeadAdjustControls: View {
     }
 }
 
+// MARK: - No.044 自動モード & bold モデル調整 header
+
+/// No.044: モデル調整 used to be a plain caption line inside the live panel
+/// (「モデル調整が隠れててわかりづらいので、太字でアピールしてください」). The disclosure label is
+/// now a bold, high-contrast header button — slider icon + heavy title + chevron, a 48 pt tap row
+/// on a warm gradient plate with a white rim — while the DisclosureGroup call sites stay exactly
+/// `DisclosureGroup(tr("モデル調整"), isExpanded: $modelPanelOpen)` on both LIVE and AR. The panel
+/// body keeps its caption text; No.041's post-placement AR layout (small back capsule, round ↩,
+/// pill, no top band) is untouched.
+struct ModelAdjustDisclosureStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) { configuration.isExpanded.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "slider.horizontal.3").font(.headline.weight(.heavy)).accessibilityHidden(true)
+                    configuration.label
+                        .font(.headline.weight(.heavy))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.down").font(.subheadline.weight(.heavy))
+                        .rotationEffect(.degrees(configuration.isExpanded ? 180 : 0))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .background(
+                    LinearGradient(colors: [Color(red: 1.0, green: 0.62, blue: 0.16), Color(red: 0.98, green: 0.32, blue: 0.52)],
+                                   startPoint: .leading, endPoint: .trailing),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.78), lineWidth: 1.6))
+                .shadow(color: Color.orange.opacity(0.42), radius: 8, y: 3)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(tr("モデル調整"))
+            .accessibilityAddTraits(configuration.isExpanded ? .isSelected : [])
+            .accessibilityHint(tr("タップで開く"))
+            if configuration.isExpanded {
+                configuration.content
+                    .font(.caption)
+                    .padding(.top, 2)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
+/// No.044: 自動モード control shared by LIVE MAGIC and AR MAGIC. 手動モード (the default) leaves
+/// every existing control exactly as it was. In 自動モード the creature looks around like a living
+/// animal and, with 3秒ごと / 5秒ごと, casts by itself at that interval so the user only has to
+/// press record; 手動 timing keeps the natural head motion and the hold-to-cast control.
+/// `compact` is the single-row form for the essential capture panel.
+struct AutoModeControls: View {
+    @Binding var autoMode: Bool
+    @Binding var timing: Int
+    var compact: Bool = false
+    private var shownTiming: Int { AutoShowCore.timing(timing) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 4 : 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "wand.and.stars").font(.subheadline.weight(.bold)).accessibilityHidden(true)
+                Text(tr(autoMode ? "自動モード" : "手動モード"))
+                    .font(.subheadline.weight(.bold))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
+                Toggle(tr("自動モード"), isOn: $autoMode)
+                    .labelsHidden()
+                    .accessibilityLabel(tr("自動モード"))
+            }
+            if autoMode {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr("魔法のタイミング")).font(.caption).lineLimit(1).minimumScaleFactor(0.75)
+                    Picker(tr("魔法のタイミング"), selection: Binding(get: { shownTiming }, set: { timing = AutoShowCore.timing($0) })) {
+                        Text(tr("手動")).tag(0)
+                        Text(tr("3秒ごと")).tag(3)
+                        Text(tr("5秒ごと")).tag(5)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel(tr("魔法のタイミング"))
+                }
+                if !compact {
+                    Text(tr("自動で首を動かし、選んだ間隔で魔法を放ちます"))
+                        .font(.caption2).opacity(0.88)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
 struct MagicParticles: View {
     @ObservedObject var capture:Capture
     @ObservedObject var stage:CreatureStageHandle
@@ -878,6 +997,11 @@ struct MagicParticles: View {
     var vfxScale:Double = MagicVfxCore.scaleDefault
     var modelScale:Double = MagicModelAdjust.scaleDefault
     var modelPitch:Double = MagicModelAdjust.pitchDefault
+    /// No.044: 自動モード (natural head motion + timed casts). The defaults are 手動モード (zero cue).
+    var autoMode:Bool = false
+    var autoTiming:Int = AutoShowCore.manualTiming
+    var autoStart:Double = 0
+    var autoFireStart:Double = 0
     private func customRect(_ size:CGSize)->CGRect? {
         guard let img=customImage,let r=CustomImageLayout.rect(viewW:Double(size.width),viewH:Double(size.height),imageW:Double(img.size.width),imageH:Double(img.size.height),scale:customScale) else{return nil}
         return CGRect(x:r[0],y:r[1],width:r[2],height:r[3])
@@ -904,15 +1028,25 @@ struct MagicParticles: View {
     }
     @State private var afterglow: Double = 0
     @State private var lastShot: Double = -10
+    /// No.044: current 自動モード cue (zero in 手動モード) — head motion, timed cast power and the
+    /// custom image tilt / breathing share it between `step` and `draw`.
+    @State private var autoCue: AutoShowCore.Cue = .zero
     /// No.024: where the current cast is emitted, so the flame can be anchored to its source.
     @State private var castOrigin: CGPoint?
     @State private var castAxis: CGPoint?
     struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var vy: CGFloat; let radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0 }
     func step(_ now: Date, size: CGSize) {
-        guard phase == .active else { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow = 0; castOrigin=nil; return }
+        guard phase == .active else { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow = 0; castOrigin=nil; stage.setAutoPose(yaw:0,pitch:0,bodyYaw:0,bodyPitch:0,breath:0); if autoCue != .zero { autoCue = .zero }; return }
         // No.026-B: only a valid source in this frame can illuminate the cast root.
         castOrigin=nil
         let dt = min(0.05,max(0,now.timeIntervalSince(last ?? now))); last = now
+        let nowT = ProcessInfo.processInfo.systemUptime
+        // No.044: 自動モード cue. In 手動モード it is zero and `power` is exactly self.power, so
+        // every existing manual path below runs unchanged.
+        let cue = autoMode ? AutoShowCore.cue(time: nowT - autoStart, fireTime: nowT - autoFireStart, timing: autoTiming) : AutoShowCore.Cue()
+        if autoCue != cue { autoCue = cue }
+        stage.setAutoPose(yaw:cue.headYaw,pitch:cue.headPitch,bodyYaw:cue.bodyYaw,bodyPitch:cue.bodyPitch,breath:cue.breath)
+        let power: Float = autoMode ? max(self.power, Float(cue.power)) : self.power
         particles = particles.compactMap { original in
             var p = original; let move = CGFloat(p.flight.map { MagicMath.flightStep(age:p.age,dt:dt,seconds:$0) } ?? dt)
             if p.flight == nil {
@@ -924,7 +1058,6 @@ struct MagicParticles: View {
             p.age += dt; p.x += p.vx*move; p.y += p.vy*move
             return p.age < p.ttl ? p : nil
         }
-        let nowT = ProcessInfo.processInfo.systemUptime
         if power > 0.025 { lastShot = nowT }
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
         let sourceReady = !custom3D || stage.mouthPoint() != nil
@@ -969,13 +1102,20 @@ struct MagicParticles: View {
             }
         }
         if custom3D {guard let mouth=stage.mouthPoint() else{emissionCarry=0;return};start=mouth}
-        if let r=customRect(size) {start=CGPoint(x:r.minX+r.width*customAnchor.x,y:r.minY+r.height*customAnchor.y)}
+        if let r=customRect(size) {
+            let anchorPoint=CGPoint(x:r.minX+r.width*customAnchor.x,y:r.minY+r.height*customAnchor.y)
+            // No.044: 自動モード still-image sway — the mouth anchor follows the breathing / tilt pose.
+            start=autoMode ? tiltedPoint(anchorPoint,center:CGPoint(x:r.midX,y:r.midY),cue:cue) : anchorPoint
+        }
         // No.024: the ignition point of this frame, drawn back as the anchored flame root.
         castAxis = (custom3D || customImage != nil) ? nil : axis
         castOrigin = power > 0.025 ? start : nil
         let strength=CGFloat(power)
         // No.038: 魔法の迫力 slider affects the LIVE canvas too (size, density, speed, spread).
         let sizeMul=CGFloat(MagicVfxCore.sizeScale(vfxScale))
+        // No.044: 魔法の大きさ（太さ） for the other five spells (1.0 for fire — the flame has its own
+        // 炎の大きさ multiplier inside `draw` / `flame` above).
+        let spellMul=CGFloat(SpellStyle.nonFireScale(level: flameSize, effect: Magic.allCases.firstIndex(of: effect) ?? 0))
         let speedMul=CGFloat(MagicVfxCore.speedScale(vfxScale))
         let spreadMul=CGFloat(MagicVfxCore.spreadScale(vfxScale))
         var carry = emissionCarry
@@ -1008,7 +1148,7 @@ struct MagicParticles: View {
                 vx = CGFloat.random(in:-spread...spread)*strength*spreadMul
                 vy = -(speed+CGFloat.random(in:0...100))*max(0.35,strength)*speedMul
             }
-            let rr: CGFloat = (effect == .fire ? CGFloat.random(in:7...15)*(0.6+strength) : (effect == .bubble ? CGFloat.random(in:7...19)*(0.7+strength) : CGFloat.random(in:6...17)*(0.65+strength)))*sizeMul
+            let rr: CGFloat = (effect == .fire ? CGFloat.random(in:7...15)*(0.6+strength) : (effect == .bubble ? CGFloat.random(in:7...19)*(0.7+strength) : CGFloat.random(in:6...17)*(0.65+strength)))*sizeMul*spellMul
             let ttl: Double = effect == .fire ? Double.random(in:0.48...0.78) : (effect == .bubble ? Double.random(in:1.1...2.1) : Double.random(in:0.55...1.15))
             particles.append(Particle(kind:effect,x:start.x,y:start.y,vx:vx,vy:vy,radius:rr,ttl:ttl,spin:Double.random(in:0...6.28),flight:flight,seed:Double.random(in:0...100)))
         }
@@ -1017,8 +1157,17 @@ struct MagicParticles: View {
         if let m=mouth, ProcessInfo.processInfo.systemUptime-m.time<0.45, let (x,y)=MagicMath.aspectFill(x:Double(m.point.x),y:Double(m.point.y),iw:Double(m.imageSize.width),ih:Double(m.imageSize.height),w:Double(size.width),h:Double(size.height)), x>=0, y>=0, x<=Double(size.width), y<=Double(size.height) { return CGPoint(x:x,y:y) }
         return CGPoint(x:origin.x*size.width,y:origin.y*size.height)
     }
+    /// No.044: rotate + scale a point around `center` by the 自動モード still-image pose.
+    private func tiltedPoint(_ p: CGPoint, center: CGPoint, cue: AutoShowCore.Cue) -> CGPoint {
+        let s = CGFloat(1 + AutoShowCore.imageBreathAmount * cue.breath)
+        let a = CGFloat(cue.tilt * .pi / 180)
+        let dx = (p.x - center.x) * s, dy = (p.y - center.y) * s
+        return CGPoint(x: center.x + dx * cos(a) - dy * sin(a), y: center.y + dx * sin(a) + dy * cos(a))
+    }
     func placement(_ size:CGSize,aim:CGPoint)->(x:CGFloat,y:CGFloat,scale:CGFloat,flip:Bool) { let flip=aim.x<size.width*0.5; return (size.width*(flip ? 0.78:0.22),size.height*0.49,min(size.width,size.height)*0.155*CGFloat(MagicModelAdjust.liveScale(modelScale)),flip) }
     func draw(_ ctx:GraphicsContext,size:CGSize,now:Date,gpuPreview:Bool=false,batch:UIImage?=nil,showAnchor:Bool=false) {
+                    // No.044: 自動モード adds its timed cast pulse to the drawn flame (zero in 手動モード).
+                    let power:Float = autoMode ? max(self.power,Float(autoCue.power)) : self.power
                     // No.025: one multiplier for the flame, from the shared FlameStyle table.
                     let flame=CGFloat(FlameStyle.scale(level:flameSize,creature:creature))
                     // No.038: opacity guard for the 迫力 slider (0.8× at MAX so big additive
@@ -1038,7 +1187,19 @@ struct MagicParticles: View {
                             let (r,g,b)=MediaMath.litColor(face.color,shade:face.shade,power:Double(power),fire:effect == .fire); ctx.fill(path,with:.color(Color(red:r,green:g,blue:b)))
                         }
                     }
-                    if let image=customImage,let rect=customRect(size){ctx.draw(Image(uiImage:image),in:rect)}
+                    if let image=customImage,let rect=customRect(size){
+                        // No.044: 自動モード — a still image breathes (±2.5% scale) and sways gently (±2.5°).
+                        if autoMode && (autoCue.breath != 0 || autoCue.tilt != 0) {
+                            let c=CGPoint(x:rect.midX,y:rect.midY)
+                            let s=CGFloat(1+AutoShowCore.imageBreathAmount*autoCue.breath)
+                            var layer=ctx
+                            layer.translateBy(x:c.x,y:c.y)
+                            layer.rotate(by:.degrees(autoCue.tilt))
+                            layer.scaleBy(x:s,y:s)
+                            layer.translateBy(x:-c.x,y:-c.y)
+                            layer.draw(Image(uiImage:image),in:rect)
+                        } else { ctx.draw(Image(uiImage:image),in:rect) }
+                    }
                     if showAnchor && power<=0.025 {
                         let p:CGPoint? = custom3D ? stage.mouthPoint() : customRect(size).map{CGPoint(x:$0.minX+$0.width*customAnchor.x,y:$0.minY+$0.height*customAnchor.y)}
                         if let p {ctx.stroke(Path(ellipseIn:CGRect(x:p.x-8,y:p.y-8,width:16,height:16)),with:.color(.white),lineWidth:1.5)}
@@ -1266,6 +1427,8 @@ struct MagicParticles: View {
                         var layer=ctx
                         layer.blendMode = .plusLighter
                         let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))*(effect == .fire ? flame : 1)*CGFloat(MagicVfxCore.sizeScale(vfxScale))
+                        // No.044: the ignition orb follows 魔法の大きさ for the other five spells too.
+                        let cone=s*CGFloat(SpellStyle.nonFireScale(level: flameSize, effect: Magic.allCases.firstIndex(of: effect) ?? 0))
                         if effect == .fire, let puff=MagicSprites.firePuff(3.1) {
                             var layer = layer
                             let directional = castAxis != nil
@@ -1291,17 +1454,17 @@ struct MagicParticles: View {
                             // No.026-D: the ignition orb follows the material too, so a bubble or a
                             // water drop does not get the flame's full white flash at the mouth.
                             layer.opacity = effect == .fire ? 0.55 : (effect == .ice ? 0.40 : (effect == .bubble || effect == .water ? 0.24 : 0.30))
-                            layer.draw(Image(decorative:image,scale:1),in:CGRect(x:origin.x-s*1.7,y:origin.y-s*1.7,width:s*3.4,height:s*3.4))
+                            layer.draw(Image(decorative:image,scale:1),in:CGRect(x:origin.x-cone*1.7,y:origin.y-cone*1.7,width:cone*3.4,height:cone*3.4))
                         }
                     }
     }
     var body: some View {
         GeometryReader { geo in
-            let active = power>0.025 || !particles.isEmpty || creature != 0 || custom3D || capture.media.busy
+            let active = autoMode || power>0.025 || !particles.isEmpty || creature != 0 || custom3D || capture.media.busy
             let info = ProcessInfo.processInfo
             // No.025: a creature that is only standing there is drawn by SceneKit; the magic
             // canvas does not need 60 fps until something is actually cast (or captured).
-            let moving = power>0.025 || !particles.isEmpty || capture.media.busy
+            let moving = autoMode || power>0.025 || !particles.isEmpty || capture.media.busy
             let highRate = moving && !batchRequested && !capture.media.busy && !info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair) && UIScreen.main.maximumFramesPerSecond >= 60
             TimelineView(.animation(minimumInterval:active ? (highRate ? 1.0/60 : 1.0/30) : 0.10,paused:phase != .active)) { timeline in
                 Canvas { ctx,size in draw(ctx,size:size,now:timeline.date,gpuPreview: !batchRequested && _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_GPU"] == "1" && (highRate || labFixture) && !capture.media.busy,batch:batchFrame,showAnchor:!capture.media.busy) }.onChange(of:timeline.date) { date in

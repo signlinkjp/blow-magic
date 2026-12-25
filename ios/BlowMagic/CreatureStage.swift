@@ -49,6 +49,22 @@ final class CreatureStageHandle: ObservableObject {
         headPitch = MagicModelAdjust.clampHeadPitch(pitch)
         controller?.setHeadAdjust(yaw: headYaw, pitch: headPitch)
     }
+    /// No.044: 自動モード offsets (zero in 手動モード). Stored on the handle so a controller or an
+    /// imported model adopted a moment later picks up the current automatic pose.
+    private(set) var autoYaw: Double = 0
+    private(set) var autoPitch: Double = 0
+    private(set) var autoBodyYaw: Double = 0
+    private(set) var autoBodyPitch: Double = 0
+    private(set) var autoBreath: Double = 0
+    func setAutoPose(yaw: Double, pitch: Double, bodyYaw: Double = 0, bodyPitch: Double = 0, breath: Double = 0) {
+        autoYaw = yaw.isFinite ? yaw : 0
+        autoPitch = pitch.isFinite ? pitch : 0
+        autoBodyYaw = bodyYaw.isFinite ? bodyYaw : 0
+        autoBodyPitch = bodyPitch.isFinite ? bodyPitch : 0
+        autoBreath = breath.isFinite ? breath : 0
+        controller?.setAutoPose(yaw: autoYaw, pitch: autoPitch)
+        customView?.setAutoPose(bodyYaw: autoBodyYaw, bodyPitch: autoBodyPitch, breath: autoBreath)
+    }
 
     func mouthRay() -> (point: CGPoint, direction: CGPoint)? { controller?.mouthRay() }
     func mouthPoint() -> CGPoint? { customView?.customMouth() ?? controller?.mouthPoint() }
@@ -104,6 +120,11 @@ final class CreatureStageUIView: UIView {
     private var modelScaleValue:Double=MagicModelAdjust.scaleDefault
     private var modelPitchValue:Double=MagicModelAdjust.pitchDefault
     private var modelYawValue:Double=0
+    /// No.044: 自動モード pose for the imported (boneless) model — whole-body sway + breathing.
+    private var autoBodyYaw:Double=0
+    private var autoBodyPitch:Double=0
+    private var autoBreath:Double=0
+    private var customBaseScale:Double=1
     /// No.034: renders the imported scene offscreen at the output size (see customSnapshot).
     private var customRenderer:SCNRenderer?
     /// No.028: bumps on every 3D selection so a slower worker result cannot replace a newer one.
@@ -151,10 +172,22 @@ final class CreatureStageUIView: UIView {
     /// No.038: imported-model path of the モデル調整 controls.
     private func applyCustomAdjust() {
         guard let rig=customRig else{return}
-        let totalYaw=MagicModelAdjust.liveYaw(custom: customYawValue, shared: modelYawValue)
+        // No.044: 自動モード adds the natural whole-body sway on top of the manual yaw / pitch and
+        // a breathing swell on the rig scale (both zero / 1.0 in 手動モード).
+        let totalYaw=MagicModelAdjust.liveYaw(custom: customYawValue, shared: modelYawValue)+autoBodyYaw
         let yaw=Float(totalYaw)*Float.pi/180
-        let pitch=Float(MagicModelAdjust.livePitchXDegrees(modelPitchValue))*Float.pi/180
+        let pitch=Float(MagicModelAdjust.livePitchXDegrees(modelPitchValue+autoBodyPitch))*Float.pi/180
         rig.simdOrientation=simd_quatf(angle:yaw,axis:simd_float3(0,1,0)) * simd_quatf(angle:pitch,axis:simd_float3(1,0,0))
+        let swell=Float(1+AutoShowCore.meshBreathAmount*autoBreath)
+        rig.scale=SCNVector3(Float(customBaseScale)*swell,Float(customBaseScale)*swell,Float(customBaseScale)*swell)
+    }
+    /// No.044: 自動モード pose for the imported (boneless) model, called per frame from the LIVE
+    /// magic step. The mouth anchor is projected from `mesh`, so it follows the sway and swell.
+    func setAutoPose(bodyYaw:Double,bodyPitch:Double,breath:Double) {
+        let y=bodyYaw.isFinite ? bodyYaw:0, p=bodyPitch.isFinite ? bodyPitch:0, b=breath.isFinite ? breath:0
+        if abs(y-autoBodyYaw)<1e-6 && abs(p-autoBodyPitch)<1e-6 && abs(b-autoBreath)<1e-6 { return }
+        autoBodyYaw=y;autoBodyPitch=p;autoBreath=b
+        if customScene != nil { applyCustomAdjust() }
     }
 
     /// No.029: the imported scene arrives with the importer's own preview framing — a camera four
@@ -237,6 +270,7 @@ final class CreatureStageUIView: UIView {
                                                    viewWidth:Double(bounds.width),viewHeight:Double(bounds.height)) else{return}
         mesh.position=SCNVector3(-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-(lo.z+hi.z)/2)
         rig.scale=SCNVector3(Float(placed.scale*modelScaleValue),Float(placed.scale*modelScaleValue),Float(placed.scale*modelScaleValue))
+        customBaseScale=placed.scale*modelScaleValue
         rig.position=SCNVector3(0,Float(placed.rigY),0)
         applyCustomAdjust()
         if let camera=camera.camera {
@@ -343,6 +377,7 @@ final class CreatureStageUIView: UIView {
                 self.controller = built
                 built.setModelAdjust(scale: self.modelScaleValue, pitch: self.modelPitchValue, yaw: self.modelYawValue)
                 built.setHeadAdjust(yaw: self.handle.headYaw, pitch: self.handle.headPitch)
+                built.setAutoPose(yaw: self.handle.autoYaw, pitch: self.handle.autoPitch)
                 built.stageSize = self.bounds.size
                 self.sceneView.scene = built.scene
                 self.sceneView.delegate = built
@@ -445,6 +480,9 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     /// No.041: manual 顔の向き offset (head / neck bones) added on top of the tracking cue.
     private var userHeadYaw: Double = MagicModelAdjust.headYawDefault
     private var userHeadPitch: Double = MagicModelAdjust.headPitchDefault
+    /// No.044: 自動モード head / neck offset from `AutoShowCore` (zero in 手動モード).
+    private var autoHeadYaw: Double = 0
+    private var autoHeadPitch: Double = 0
     private var userMatrix = Mat4()
     private let lock = NSLock()
     /// No.041 (world/AR mode): the yaw that turned the rest head aim onto content +X, and the
@@ -488,6 +526,12 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     func setHeadAdjust(yaw: Double, pitch: Double) {
         let y = MagicModelAdjust.clampHeadYaw(yaw), p = MagicModelAdjust.clampHeadPitch(pitch)
         lock.lock(); userHeadYaw = y; userHeadPitch = p; lock.unlock()
+    }
+    /// No.044: 自動モード head / neck offset (user-facing degrees). Safe from the main thread while
+    /// the renderer reads it under the same lock.
+    func setAutoPose(yaw: Double, pitch: Double) {
+        let y = yaw.isFinite ? yaw : 0, p = pitch.isFinite ? pitch : 0
+        lock.lock(); autoHeadYaw = y; autoHeadPitch = p; lock.unlock()
     }
     func setEffect(_ index: Int) { lock.lock(); effectIndex = min(5,max(0,index)); lock.unlock() }
 
@@ -644,11 +688,15 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         guard worldMode,pose.headNode != nil,pose.jawNode != nil else{return nil}
         // No.041: the placed creature's head / neck follows the manual 顔の向き offset too; the
         // mouth socket and aim direction below then come from the turned head automatically.
-        lock.lock(); let headY = userHeadYaw; let headP = userHeadPitch; lock.unlock()
+        // No.044: 自動モード adds its natural look-around / windup / strike offset on top.
+        lock.lock(); let headY = userHeadYaw; let headP = userHeadPitch; let autoY = autoHeadYaw; let autoP = autoHeadPitch; lock.unlock()
         let hc = MagicModelAdjust.headCue(yawDeg: headY, pitchDeg: headP)
+        let ac = MagicModelAdjust.autoHeadCue(yawDeg: autoY, pitchDeg: autoP)
         var stage = CreatureLabPose.StageCue()
-        stage.headYaw = hc.headYaw; stage.headPitch = hc.headPitch
-        stage.neckYaw = hc.neckYaw; stage.neckPitch = hc.neckPitch
+        stage.headYaw = MagicModelAdjust.clampAutoCombined(hc.headYaw + ac.headYaw, limit: MagicModelAdjust.autoCombinedYawLimit)
+        stage.headPitch = MagicModelAdjust.clampAutoCombined(hc.headPitch + ac.headPitch, limit: MagicModelAdjust.autoCombinedPitchLimit)
+        stage.neckYaw = MagicModelAdjust.clampAutoCombined(hc.neckYaw + ac.neckYaw, limit: MagicModelAdjust.autoCombinedNeckYawLimit)
+        stage.neckPitch = MagicModelAdjust.clampAutoCombined(hc.neckPitch + ac.neckPitch, limit: MagicModelAdjust.autoCombinedNeckPitchLimit)
         pose.update(time:time,breathPower:power,stage:stage)
         // No.041: head aim in content space = model aim rotated by the placement orientation.
         let aim = pose.aimWorld
@@ -908,12 +956,20 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
 
         var cue = CreatureLabPose.StageCue()
         // No.041: the manual 顔の向き offset adds on top of the automatic face tracking.
-        lock.lock(); let headY = userHeadYaw; let headP = userHeadPitch; lock.unlock()
+        // No.044: 自動モード adds its natural look-around / windup / strike offset on top of both.
+        lock.lock(); let headY = userHeadYaw; let headP = userHeadPitch; let autoY = autoHeadYaw; let autoP = autoHeadPitch; lock.unlock()
         let hc = MagicModelAdjust.headCue(yawDeg: headY, pitchDeg: headP)
-        cue.headYaw = state.headYaw + hc.headYaw
-        cue.headPitch = state.headPitch + hc.headPitch
-        cue.neckYaw = state.neckYaw + hc.neckYaw
-        cue.neckPitch = state.neckPitch + hc.neckPitch
+        let ac = MagicModelAdjust.autoHeadCue(yawDeg: autoY, pitchDeg: autoP)
+        cue.headYaw = state.headYaw + hc.headYaw + ac.headYaw
+        cue.headPitch = state.headPitch + hc.headPitch + ac.headPitch
+        cue.neckYaw = state.neckYaw + hc.neckYaw + ac.neckYaw
+        cue.neckPitch = state.neckPitch + hc.neckPitch + ac.neckPitch
+        if autoY != 0 || autoP != 0 {
+            cue.headYaw = MagicModelAdjust.clampAutoCombined(cue.headYaw, limit: MagicModelAdjust.autoCombinedYawLimit)
+            cue.headPitch = MagicModelAdjust.clampAutoCombined(cue.headPitch, limit: MagicModelAdjust.autoCombinedPitchLimit)
+            cue.neckYaw = MagicModelAdjust.clampAutoCombined(cue.neckYaw, limit: MagicModelAdjust.autoCombinedNeckYawLimit)
+            cue.neckPitch = MagicModelAdjust.clampAutoCombined(cue.neckPitch, limit: MagicModelAdjust.autoCombinedNeckPitchLimit)
+        }
         cue.blinkDip = state.blinkDip
         cue.blink = state.blink
         cue.wingKick = state.wingKick

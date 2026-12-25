@@ -125,3 +125,7 @@ python3 tests/no041_hand_control_contract.py
 # No.043: mouth tip (口先) anchor + natural AR fire palette.
 echo "== No.043 mouth tip + AR fire palette"
 python3 tests/no043_mouth_tip_contract.py
+
+# No.044: 自動モード (AutoShowCore) + bold モデル調整 header + 魔法の大きさ for all six spells.
+echo "== No.044 auto mode / bold モデル調整 / all-spell size"
+python3 tests/no044_auto_mode_contract.py

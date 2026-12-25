@@ -921,6 +921,15 @@ internal object MagicLanguage {
     fun load(c:android.content.Context){index=codes.indexOf(MagicPreferences.store(c).getString("language","ja")).coerceAtLeast(0)}
     fun save(c:android.content.Context,i:Int){index=i.coerceIn(0,codes.lastIndex);MagicPreferences.store(c).edit().putString("language",codes[index]).apply()}
     val catalog=mapOf(
+        "魔法の大きさ" to listOf("魔法の大きさ","Spell size","魔法大小","魔法大小","마법 크기","Tamaño de la magia","Taille du sort","Zaubergröße","Tamanho da magia","Dimensione magia","ขนาดเวทมนตร์","Cỡ phép"),
+        "自動モード" to listOf("自動モード","Auto mode","自动模式","自動模式","자동 모드","Modo automático","Mode auto","Auto-Modus","Modo automático","Modalità automatica","โหมดอัตโนมัติ","Chế độ tự động"),
+        "手動モード" to listOf("手動モード","Manual mode","手动模式","手動模式","수동 모드","Modo manual","Mode manuel","Manueller Modus","Modo manual","Modalità manuale","โหมดแมนนวล","Chế độ thủ công"),
+        "手動" to listOf("手動","Manual","手动","手動","수동","Manual","Manuel","Manuell","Manual","Manuale","แมนนวล","Thủ công"),
+        "3秒ごと" to listOf("3秒ごと","Every 3 s","每3秒","每3秒","3초마다","Cada 3 s","Toutes les 3 s","Alle 3 s","A cada 3 s","Ogni 3 s","ทุก 3 วิ","Mỗi 3 giây"),
+        "5秒ごと" to listOf("5秒ごと","Every 5 s","每5秒","每5秒","5초마다","Cada 5 s","Toutes les 5 s","Alle 5 s","A cada 5 s","Ogni 5 s","ทุก 5 วิ","Mỗi 5 giây"),
+        "魔法のタイミング" to listOf("魔法のタイミング","Cast timing","施法时机","施法時機","마법 타이밍","Momento del lanzamiento","Moment du lancer","Zauber-Timing","Momento do lançamento","Momento del lancio","จังหวะปล่อยเวท","Thời điểm tung phép"),
+        "自動で首を動かし、選んだ間隔で魔法を放ちます" to listOf("自動で首を動かし、選んだ間隔で魔法を放ちます","The creature moves on its own and casts at the interval you choose.","自动摆动头部，按所选间隔施放魔法。","自動擺動頭部，按所選間隔施放魔法。","자동으로 고개를 움직이며 선택한 간격마다 마법을 발사합니다.","La criatura mueve la cabeza sola y lanza magia al intervalo elegido.","La créature bouge la tête toute seule et lance un sort à l’intervalle choisi.","Die Kreatur bewegt den Kopf von selbst und zaubert im gewählten Intervall.","A criatura move a cabeça sozinha e lança magia no intervalo escolhido.","La creatura muove la testa da sola e lancia magie all’intervallo scelto.","ตัวละครขยับหัวเองและปล่อยเวทตามช่วงเวลาที่เลือก","Nhân vật tự động lắc đầu và tung phép theo khoảng thời gian đã chọn."),
+        "タップで開く" to listOf("タップで開く","Tap to open","点击打开","點擊開啟","탭하여 펼치기","Toca para abrir","Touchez pour ouvrir","Tippen zum Öffnen","Toque para abrir","Tocca per aprire","แตะเพื่อเปิด","Chạm để mở"),
         "体" to listOf("体","Body","身体","身體","몸","Cuerpo","Corps","Körper","Corpo","Corpo","ลำตัว","Thân"),
         "顔" to listOf("顔","Face","脸","臉","얼굴","Cara","Visage","Gesicht","Rosto","Viso","ใบหน้า","Mặt"),
         "体の向き" to listOf("体の向き","Body direction","身体朝向","身體朝向","몸 방향","Dirección del cuerpo","Orientation du corps","Körperrichtung","Direção do corpo","Direzione del corpo","ทิศทางลำตัว","Hướng thân"),

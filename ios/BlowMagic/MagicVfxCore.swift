@@ -409,4 +409,210 @@ enum MagicModelAdjust {
         let nx = x / len, ny = min(1, max(-1, y / len)), nz = z / len
         return (atan2(-nz, nx), asin(ny) * 180 / .pi)
     }
+
+    // ------------------------------------------------------------------ No.044 自動モード
+    //
+    // The automatic director (`AutoShowCore`) adds its own natural head / neck motion on top of
+    // the user's 顔の左右 / 顔の上下 slider and the face-tracking cue. The offset itself is clamped
+    // to a natural look-around range so the creature never wrings its neck; the combined cue is
+    // clamped to a wider natural limit only when auto is active. 手動モード (auto cue = 0) leaves
+    // every value identical to Build 27.
+    static let autoHeadYawLimit: Double = 24
+    static let autoHeadPitchLimit: Double = 12
+    static let autoCombinedYawLimit: Double = 72
+    static let autoCombinedPitchLimit: Double = 33
+    static let autoCombinedNeckYawLimit: Double = 38
+    static let autoCombinedNeckPitchLimit: Double = 18
+
+    /// Splits an automatic offset (user-facing degrees: +yaw = screen right, +pitch = 上向き) into
+    /// the `CreatureLabPose.StageCue` degrees. Same sign rule and 38% neck share as `headCue`.
+    static func autoHeadCue(yawDeg: Double, pitchDeg: Double) -> (headYaw: Double, headPitch: Double, neckYaw: Double, neckPitch: Double) {
+        guard yawDeg.isFinite, pitchDeg.isFinite else { return (0, 0, 0, 0) }
+        let y = min(autoHeadYawLimit, max(-autoHeadYawLimit, yawDeg))
+        let p = -min(autoHeadPitchLimit, max(-autoHeadPitchLimit, pitchDeg))
+        return (y, p, y * headNeckShare, p * headNeckShare)
+    }
+    /// Clamp a combined (tracking + manual + automatic) cue to a natural turn range.
+    static func clampAutoCombined(_ value: Double, limit: Double) -> Double {
+        guard value.isFinite else { return 0 }
+        return min(limit, max(-limit, value))
+    }
+}
+
+/// No.044: 自動モード (automatic show mode) — the creature moves its head / neck like a living
+/// animal and, with 3秒ごと / 5秒ごと, casts by itself so the user only has to record.
+///
+/// Request: 「顔の左右、上下調節機能は維持しつつ、先祖返りもしないまま、自動モード(恐竜が自然な感じで
+/// 首を動かす)も選択出来るようにしてください(魔法が出るタイミングも自動選択出来たら)ユーザーが撮影するだけの
+/// 作業にも出来ますので。」 「３秒ごと、５秒ごと選べるようにお願いします。」
+///
+/// One pure cue drives every target:
+///   * ボーン付き3D (T-Rex / dragon, LIVE + AR): `headYaw` / `headPitch` go on top of the existing
+///     face-tracking + 顔の向き offsets (head + neck bones, No.041).
+///   * ボーン無し3D (imported GLB): `bodyYaw` / `bodyPitch` (whole-model sway) + `breath` (scale).
+///   * 静止画 (imported image): `breath` (scale) + `tilt` (degrees).
+///   * All six spells use it through the same `power` value the hold-button / mouth cast uses, so
+///     the No.042/043 mouth tip, direction and fire palette stay in force automatically.
+///
+/// The cycle repeats every `timing` seconds (3 or 5). Just before a burst the creature pulls its
+/// head aside and up (windup), then swings through the aim direction while the exhale pulse fires
+/// (`power`), then settles back into the slow look-around. `fireTime` is the clock for that
+/// cycle: callers restart it at `+fireLead` when auto mode turns on or a recording starts, so
+/// the first cast lands about half a second after the record button — inside a 15 s clip.
+/// `timing == 0` (手動) keeps the natural motion but never auto-fires.
+/// Plain Foundation so `tests/vfx/main.swift` can drive it (wired into run-no007.sh).
+enum AutoShowCore {
+    static let storageMode = "magic.autoMode"       // Bool — 手動モード (false) / 自動モード (true)
+    static let storageTiming = "magic.autoTiming"   // Int — 手動 0 / 3秒ごと 3 / 5秒ごと 5
+    static let manualTiming = 0
+    static let timingOptions: [Int] = [0, 3, 5]
+    /// Default when 自動モード is first switched on: 3秒ごと.
+    static let defaultTiming = 3
+
+    /// Seconds from auto start / recording start to the first burst (the windup runs during it).
+    static let fireLead: Double = 0.55
+    /// Gather: pull the head aside and up before the burst.
+    static let windupSeconds: Double = 0.55
+    /// Exhale pulse: power > 0 for this long each cycle.
+    static let burstSeconds: Double = 0.95
+    static let attackSeconds: Double = 0.12
+    /// Windup pose → strike pose snap at the start of the burst.
+    static let strikeSeconds: Double = 0.16
+    static let holdSeconds: Double = 0.35
+    /// Peak power of the automatic cast (the LIVE hold button is 0.75, AR uses 0.75).
+    static let castLevel: Double = 0.82
+
+    // Natural look-around (user-facing degrees; positive yaw = screen right, positive pitch =上向き)
+    static let idleYaw: Double = 15
+    static let idleYawSecond: Double = 4
+    static let idlePitch: Double = 3.5
+    static let idlePitchSecond: Double = 1.5
+    static let windupTurn: Double = -13
+    static let windupLift: Double = 5
+    static let strikeTurn: Double = 7
+    static let strikeDrop: Double = 3
+
+    // Boneless 3D (whole model) and still image
+    static let bodyYaw: Double = 7
+    static let bodyPitch: Double = 2.4
+    static let bodyYawFollow: Double = 0.35
+    static let breathSeconds: Double = 3.6
+    static let meshBreathAmount: Double = 0.02  // ±2% breathing swell for a boneless model
+    static let imageBreathAmount: Double = 0.025 // ±2.5% breathing scale for a still image
+    static let imageTilt: Double = 2.5           // degrees
+
+    struct Cue: Equatable {
+        /// Automatic cast strength 0…1 (0 in 手動 timing).
+        var power: Double = 0
+        /// Head / neck bone offsets in user-facing degrees (add to the tracked + manual cue).
+        var headYaw: Double = 0
+        var headPitch: Double = 0
+        /// Whole-model sway for a boneless 3D model (degrees) and signed breathing wave −1…1.
+        var bodyYaw: Double = 0
+        var bodyPitch: Double = 0
+        var breath: Double = 0
+        /// Gentle tilt sway for a still image (degrees).
+        var tilt: Double = 0
+        static let zero = Cue()
+    }
+
+    /// Only 0 / 3 / 5 are valid timings; anything else is 手動.
+    static func timing(_ raw: Int) -> Int { timingOptions.contains(raw) ? raw : manualTiming }
+
+    static func positiveMod(_ x: Double, _ period: Double) -> Double {
+        guard period.isFinite, period > 0, x.isFinite else { return 0 }
+        let r = x.truncatingRemainder(dividingBy: period)
+        return r < 0 ? r + period : r
+    }
+
+    static func smoothstep(_ a: Double, _ b: Double, _ x: Double) -> Double {
+        let denom = b - a
+        guard denom.isFinite, abs(denom) > 1e-9 else { return x >= b ? 1 : 0 }
+        let t = min(1, max(0, (x - a) / denom))
+        return t * t * (3 - 2 * t)
+    }
+
+    static func lerp(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * t }
+
+    static func idleYaw(at t: Double) -> Double {
+        idleYaw * sin(2 * .pi * t / 6.4) + idleYawSecond * sin(2 * .pi * t / 2.9 + 0.7)
+    }
+    static func idlePitch(at t: Double) -> Double {
+        idlePitch * sin(2 * .pi * t / 4.7 + 0.4) + idlePitchSecond * sin(2 * .pi * t / 2.3)
+    }
+
+    static func cue(time: Double, fireTime: Double, timing rawTiming: Int) -> Cue {
+        let t = time.isFinite ? time : 0
+        let iy = idleYaw(at: t)
+        let ip = idlePitch(at: t)
+        let bodyIdleYawValue = bodyYaw * sin(2 * .pi * t / 5.8 + 0.8)
+        let bodyIdlePitchValue = bodyPitch * sin(2 * .pi * t / 4.1 + 0.5)
+        var cue = Cue()
+        cue.breath = sin(2 * .pi * t / breathSeconds)
+        cue.tilt = imageTilt * sin(2 * .pi * t / 4.9 + 0.3)
+        let period = Double(timing(rawTiming))
+        if period > 0 {
+            let ft = fireTime.isFinite ? fireTime : 0
+            let u = positiveMod(ft, period)
+            if u < burstSeconds {
+                // Burst: windup pose → strike pose snap → hold → settle back to idle.
+                let toStrike = smoothstep(0, strikeSeconds, u)
+                let settle = smoothstep(strikeSeconds + holdSeconds, burstSeconds, u)
+                let yaw = lerp(lerp(windupTurn, strikeTurn, toStrike), iy, settle)
+                let pitch = lerp(lerp(windupLift, -strikeDrop, toStrike), ip, settle)
+                cue.headYaw = yaw
+                cue.headPitch = pitch
+                cue.power = castLevel * smoothstep(0, attackSeconds, u)
+                    * (1 - smoothstep(burstSeconds - 0.30, burstSeconds, u))
+                cue.bodyYaw = bodyIdleYawValue * 0.4 + (yaw - iy) * bodyYawFollow
+                cue.bodyPitch = bodyIdlePitchValue + (pitch - ip) * bodyYawFollow
+                return cue
+            }
+            let windStart = period - windupSeconds
+            if u >= windStart {
+                // Windup: pull the head aside and slightly up, gathering for the cast.
+                let w = smoothstep(windStart, period, u)
+                let yaw = lerp(iy, windupTurn, w)
+                let pitch = lerp(ip, windupLift, w)
+                cue.headYaw = yaw
+                cue.headPitch = pitch
+                cue.bodyYaw = bodyIdleYawValue * 0.4 + (yaw - iy) * bodyYawFollow
+                cue.bodyPitch = bodyIdlePitchValue + (pitch - ip) * bodyYawFollow
+                return cue
+            }
+        }
+        // Idle / 手動 timing: only the natural look-around, never an automatic pulse.
+        cue.headYaw = iy
+        cue.headPitch = ip
+        cue.bodyYaw = bodyIdleYawValue
+        cue.bodyPitch = bodyIdlePitchValue
+        return cue
+    }
+}
+
+/// No.044: 魔法の大きさ（太さ） — the 小/標準/大 control that used to be the flame-only
+/// 「炎の大きさ」 now sizes all six spells on both LIVE and AR.
+///
+/// Request: 「ARマジック、🔥だけ太さ調整出来るようになってるので、他の魔法も全部調節出来るようにしてください」
+///
+///   * fire keeps `FlameStyle.scale(level:creature:)` (小/標準/大 steps 0.80/1.00/1.30 × the measured
+///     per-creature base: T-Rex 1.80, dragon 1.00) — Build 27's flame is identical at every level.
+///   * the other five spells take the step alone (0.80 / 1.00 / 1.30), so 標準 is 1.0 and their
+///     default look is unchanged; 小/大 thin or thicken them.
+/// The No.040 fire coverage guard still caps fire only; every other spell's existing 迫力
+/// multiplier and size curves stay as they were, multiplied by this step.
+enum SpellStyle {
+    /// Stored value for "no explicit choice" (same as `FlameStyle.auto`).
+    static let auto = -1
+    static let steps: [Double] = [0.80, 1.00, 1.30]
+    static func shown(_ level: Int) -> Int { level == auto ? 1 : (level == 0 || level == 2 ? level : 1) }
+    static func stepScale(level: Int) -> Double { steps[shown(level)] }
+    /// Fire carries its own 炎の大きさ in `flame`; returns 1 for fire so it is never doubled.
+    static func nonFireScale(level: Int, effect: Int) -> Double {
+        effect == 2 ? 1.0 : stepScale(level: level)
+    }
+    /// Full size multiplier for one spell: `flame` (FlameStyle.scale) for fire, the step otherwise.
+    static func scale(level: Int, effect: Int, flame: Double) -> Double {
+        effect == 2 ? flame : stepScale(level: level)
+    }
 }
