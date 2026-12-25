@@ -216,7 +216,11 @@ final class CreatureStageUIView: UIView {
         customScene=custom
         customRenderer=nil
         customLamp.removeFromParentNode()
-        custom.background.contents=UIColor.clear
+        // No.047: the built-in stage clears its background with nil (buildScene) so the live camera
+        // shows through the SCNView. UIColor.clear left the importer's preview backdrop (opaque
+        // dark navy) covering the whole camera preview on device — the screen went dark the moment
+        // an imported GLB was adopted.
+        custom.background.contents=nil
         sceneView.backgroundColor = .clear
         customLightIntensity=0;customLightTime=0
         handle.customView=self
@@ -290,6 +294,10 @@ final class CreatureStageUIView: UIView {
             camera.zNear=0.02
             camera.zFar=200
             camera.wantsHDR=true
+            // No.047: like the built-in stage camera (addCamera), do not let SceneKit's automatic
+            // exposure adapt: on device the imported scene kept brightening for ~30 s and the
+            // character washed out to flat white.
+            camera.wantsExposureAdaptation=false
         }
         camera.position=SCNVector3(0,0,Float(placed.cameraDistance))
         camera.look(at:SCNVector3(0,0,0),up:SCNVector3(0,1,0),localFront:SCNVector3(0,0,-1))

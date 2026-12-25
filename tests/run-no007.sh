@@ -137,3 +137,7 @@ python3 tests/no045_build29_contract.py
 # No.046 (Build 30): モデル調整 subtitle (指で直接可能・首のみ推奨) + 長押し移動 + 口先ノズル.
 echo "== No.046 Build 30 model-adjust subtitle / long-press move / mouth-tip nozzle"
 python3 tests/no046_build30_contract.py
+
+# No.047 (Build 31): MY MAGIC CREATURE ファイル読み込み修正 (透明背景 / 露出自動調整OFF / 取り込み時 モデル調整リセット).
+echo "== No.047 Build 31 custom GLB import fix (transparent background / exposure adaptation off / adjust reset)"
+python3 tests/no047_build31_contract.py

@@ -213,9 +213,9 @@ checks = {
         and 'langLabel=tr("言語")' in kotlin,
 
     # ---------------------------------------------------------------- 5. build + wiring
-    'Build 30 version bump (1.0.3 / CURRENT_PROJECT_VERSION 30 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '30'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 30') == 2
+    'Build 31 version bump (1.0.3 / CURRENT_PROJECT_VERSION 31 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '31'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 31') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
     'No.046 contract is wired into run-no007.sh':
         'python3 tests/no046_build30_contract.py' in run_no007,

@@ -459,7 +459,15 @@ struct MagicScreen: View {
             case .success(let value):
                 let (scene,image,bytes,anchor,scale,yaw)=value
                 self.touch=false;self.creature=0
-                if let scene { self.customImage=nil;self.customScene=scene;self.customXYZ=anchor;self.customYaw=yaw;self.customMessage=tr("3Dを読み込みました。口の位置を表面タップで指定できます") }
+                if let scene {
+                    self.customImage=nil;self.customScene=scene;self.customXYZ=anchor;self.customYaw=yaw
+                    // No.047: a newly loaded GLB starts square-on at standard size. The shared
+                    // モデル調整 values (左右の向き / 上下の向き / 大きさ) are kept from the built-in
+                    // creature or AR, so a stored yaw/pitch/scale made the imported model arrive
+                    // turned and off-size instead of facing the camera as imported.
+                    self.modelScale=MagicModelAdjust.scaleDefault;self.modelPitch=MagicModelAdjust.pitchDefault;self.modelYaw=0
+                    self.customMessage=tr("3Dを読み込みました。口の位置を表面タップで指定できます")
+                }
                 else if let image { self.customScene=nil;self.customImage=image;self.customAnchor=CGPoint(x:anchor[0],y:anchor[1]);self.customMessage=tr("画像を読み込みました。口の位置をタップしてください") }
                 self.customIssue=nil;self.customBytes=bytes;self.customScale=scale;self.customRevision=UUID()
             }

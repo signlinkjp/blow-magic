@@ -259,9 +259,9 @@ checks = {
         and (root / 'tools/lab/ar_build28_auto_preview.py').exists()
         and (root / 'tools/lab/auto_show_dump.swift').exists()
         and (root / 'tools/lab/add_no044_strings.py').exists(),
-    'Build 30 version bump (1.0.3 / CURRENT_PROJECT_VERSION 30 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '30'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 30') == 2
+    'Build 31 version bump (1.0.3 / CURRENT_PROJECT_VERSION 31 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '31'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 31') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
 }
 
