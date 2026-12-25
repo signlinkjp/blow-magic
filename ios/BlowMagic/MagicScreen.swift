@@ -117,6 +117,10 @@ struct MagicScreen: View {
     @State private var customLoadShownAt:Double=0
     @State private var customLoadHideWork:DispatchWorkItem?
     @State private var customIssue:CustomCreatureIssue?
+    /// No.053: the import finished but its 3D stage never came up on screen (the watchdog in
+    /// `onMain` checks `stage.placeCustomNow()` shortly after a 3D import). Shown at the top of
+    /// the LIVE screen instead of a silent camera view.
+    @State private var customStageFailed=false
     @State private var customScene:SCNScene?
     @State private var customBytes:Data?
     @State private var customXYZ=[0.5,0.65,0.5]
@@ -426,6 +430,29 @@ struct MagicScreen: View {
                 .accessibilityElement(children:.combine)
                 .accessibilityLabel(tr("読み込み中…"))
             }
+            // No.053: a failed import (or a 3D stage that could not be placed) must never be
+            // silent. The panel note lives below the 40%-capped scroll fold, so on the 20:43
+            // Build 36 recording a whole import read as "nothing happened". This banner sits at
+            // the top of the LIVE screen, above every other layer, and is not tappable.
+            if !customLoading, let banner = customErrorText {
+                VStack {
+                    HStack(alignment:.top,spacing:8) {
+                        Image(systemName:"exclamationmark.triangle.fill").font(.subheadline.weight(.bold)).accessibilityHidden(true)
+                        Text(banner).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
+                        Spacer(minLength:0)
+                    }
+                    .foregroundStyle(.black)
+                    .padding(.horizontal,12).padding(.vertical,10)
+                    .background(Color.orange.opacity(0.95),in:RoundedRectangle(cornerRadius:14,style:.continuous))
+                    .padding(.horizontal,20)
+                    Spacer(minLength:0)
+                }
+                .padding(.top,84)
+                .zIndex(110)
+                .allowsHitTesting(false)
+                .accessibilityElement(children:.combine)
+                .accessibilityLabel(banner)
+            }
         }.preferredColorScheme(.dark)
         .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.resumeAfterAR() } }) { ARPlacementScreen(capture:capture) }
         .sheet(isPresented:$proSheet){ ProScreen() }
@@ -535,11 +562,12 @@ struct MagicScreen: View {
     private func invalidateImport() {
         importGeneration=UUID()
         finishLoading()
+        customStageFailed=false
         if customMessage == tr("読み込み中…") { customMessage="" }
     }
     private func beginImport()->UUID {
         let token=UUID();importGeneration=token
-        customIssue=nil;customMessage=tr("読み込み中…")
+        customIssue=nil;customStageFailed=false;customMessage=tr("読み込み中…")
         customLoading=true;customLoadProgress=0.06
         customLoadShownAt=ProcessInfo.processInfo.systemUptime
         customLoadHideWork?.cancel();customLoadHideWork=nil
@@ -595,7 +623,7 @@ struct MagicScreen: View {
     private func onMain(_ result:Result<(SCNScene?,UIImage?,Data,[Double],Double,Double),CustomCreatureIssue>,token:UUID) {
         DispatchQueue.main.async {
             guard token == self.importGeneration else{return}
-            guard !self.capture.media.busy else{self.customMessage="";self.finishLoading();return}
+            guard !self.capture.media.busy else{self.customMessage="";self.finishLoading();self.customStageFailed=true;return}
             self.finishLoading()
             switch result {
             case .failure(let issue): self.customIssue=issue;self.customMessage=""
@@ -613,11 +641,28 @@ struct MagicScreen: View {
                     // turned and off-size instead of facing the camera as imported.
                     self.modelScale=MagicModelAdjust.scaleDefault;self.modelPitch=MagicModelAdjust.pitchDefault;self.modelYaw=0
                     self.customMessage=tr("3Dを読み込みました。口の位置を表面タップで指定できます")
+                    self.customStageFailed=false
+                    // No.053: watchdog — confirm that the imported stage really is placed on
+                    // screen. SwiftUI can rebuild the stage view around the import, so this
+                    // places (or re-adopts) the scene once more and, if the model still cannot be
+                    // shown, puts 「3Dを表示できませんでした」 on screen instead of going silent.
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
+                        guard self.customScene === scene else{return}
+                        if self.stage.placeCustomNow() { self.customStageFailed=false;return }
+                        self.stage.adoptCustomNow(scene)
+                        if !self.stage.placeCustomNow() { self.customStageFailed=true }
+                    }
                 }
-                else if let image { self.customScene=nil;self.customImage=image;self.customAnchor=CGPoint(x:anchor[0],y:anchor[1]);self.customMessage=tr("画像を読み込みました。口の位置をタップしてください") }
+                else if let image { self.customScene=nil;self.customImage=image;self.customAnchor=CGPoint(x:anchor[0],y:anchor[1]);self.customMessage=tr("画像を読み込みました。口の位置をタップしてください");self.customStageFailed=false }
                 self.customIssue=nil;self.customBytes=bytes;self.customScale=scale;self.customRevision=UUID()
             }
         }
+    }
+    /// No.053: what the top banner shows — the importer's reason, or the stage watchdog's verdict.
+    private var customErrorText:String? {
+        if let issue=customIssue { return tr(issue.message) }
+        if customStageFailed { return tr("3Dを表示できませんでした") }
+        return nil
     }
     /// No.025-B: every `-stage` launch (the CI render) also pushes the bundled import fixture
     /// through the shipped importer and logs the result, so the simulator log proves the release
@@ -634,7 +679,7 @@ struct MagicScreen: View {
         let scene=CustomImportRender.scene(mesh)
         NSLog("CUSTOM_IMPORT ok bytes=%d vertices=%d triangles=%d scene=%d",bytes.count,mesh.positions.count/3,mesh.indices.count/3,scene != nil ? 1:0)
     }
-    private func removeCustom(){invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customYaw=0;customRevision=UUID();customIssue=nil;customMessage=tr("取り除きました");liveOffset = .zero}
+    private func removeCustom(){invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customYaw=0;customRevision=UUID();customIssue=nil;customStageFailed=false;customMessage=tr("取り除きました");liveOffset = .zero}
     private func saveCustom(){
         guard let bytes=customBytes else{return}
         do{let is3D=customScene != nil

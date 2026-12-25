@@ -169,3 +169,11 @@ python3 tests/no051_build35_contract.py
 # (通常・👀・撮影中のすべて)。口位置タップ・自動口アンカー・発射は不変。
 echo "== No.052 Build 36 mouth marker ring removed (all views) / tap anchor kept"
 python3 tests/no052_build36_contract.py
+
+# No.053 (Build 37): 取り込み3Dが画面に出ない回帰の根治 — メッシュを clone して adopt (別ビューが奪わない)、
+# layout / didMoveToWindow での再配置、取り込み後のウォッチドッグ (placeCustomNow / adoptCustomNow)、
+# 失敗・取りこぼしを画面上部のオレンジ帯で必ず通知。配置の数値検証 (Ashwing / CC0 黒ドラゴン)。
+echo "== No.053 Build 37 imported 3D adoption clone / layout re-placement / watchdog / visible error"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/CustomStagePlacement.swift tests/no053/main.swift -o "$D/no053"
+"$D/no053" | tail -2
+python3 tests/no053_build37_contract.py

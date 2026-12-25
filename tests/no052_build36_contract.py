@@ -148,9 +148,9 @@ checks = {
         and 'No.052' in no049 and 'the mouth marker reads at a glance' not in no049
         and "'let halo:CGFloat=18+pulse*3' not in magic" in no049
     ),
-    'Build 36 version bump (1.0.3 / CURRENT_PROJECT_VERSION 36 in project.yml and pbxproj)': (
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '36'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 36') == 2
+    'Build 37 version bump (1.0.3 / CURRENT_PROJECT_VERSION 37 in project.yml and pbxproj)': (
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '37'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 37') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2
     ),
     'NO052-STATUS.md records the 20:06 recording measurement and the ring removal': (

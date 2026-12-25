@@ -79,6 +79,10 @@ final class CreatureStageHandle: ObservableObject {
         customView?.setStageOffset(x: stageOffsetX, y: stageOffsetY)
     }
 
+    /// No.053: importer watchdog hooks for the imported stage (see CreatureStageUIView).
+    @discardableResult func placeCustomNow()->Bool { customView?.placeCustomNow() ?? false }
+    func adoptCustomNow(_ scene:SCNScene) { customView?.adoptCustomNow(scene) }
+
     func mouthRay() -> (point: CGPoint, direction: CGPoint)? { customView?.customMouthRay() ?? controller?.mouthRay() }
     func mouthPoint() -> CGPoint? { customView?.customMouth() ?? controller?.mouthPoint() }
     func feetPoint() -> CGPoint? { controller?.feetPoint() }
@@ -202,6 +206,10 @@ final class CreatureStageUIView: UIView {
     func configure(kind:Int,custom:SCNScene?,anchor:[Double],yaw:Double=0,modelScale:Double=MagicModelAdjust.scaleDefault,modelPitch:Double=MagicModelAdjust.pitchDefault,modelYaw:Double=0,panelOpen:Bool=false){
         self.anchor=anchor
         customPanelOpen=panelOpen
+        // No.053: this is the live stage view — remember it on the handle as soon as SwiftUI
+        // configures it (not only after an adoption), so the importer's watchdog can reach the
+        // stage even when an import finished while SwiftUI was rebuilding the representable.
+        handle.customView=self
         // No.048: only re-project the cached mouth anchor when the anchor itself changed.
         let anchorKey=anchor.map{"\($0)"}.joined(separator:",")
         if anchorKey != customAnchorKey { customAnchorKey=anchorKey; applyAnchorWorld() }
@@ -225,6 +233,24 @@ final class CreatureStageUIView: UIView {
             setKind(kind)
             if adjustChanged { controller?.setModelAdjust(scale: nextScale, pitch: nextPitch, yaw: nextYaw) }
         }
+    }
+    /// No.053: the importer's watchdog. Re-solve the imported stage right now and report whether
+    /// the character really is placed on screen. A representable that SwiftUI creates while an
+    /// import is finishing is configured before it has a size, so the first placement could be
+    /// skipped; the layout pass re-runs it, and this lets the importer check a moment later that
+    /// the model is on screen instead of silently showing an empty stage.
+    @discardableResult func placeCustomNow()->Bool {
+        guard customScene != nil, customStage != nil, bounds.width>1, bounds.height>1 else { return false }
+        customStageKey=""
+        applyCustomStage()
+        return customHasBounds && sceneView.scene != nil
+    }
+    /// No.053: hand the stage the imported scene explicitly (idempotent) — a re-created
+    /// representable can miss the update that set the scene.
+    func adoptCustomNow(_ scene:SCNScene) {
+        if customScene !== scene || customStage == nil { adoptCustom(scene) }
+        customStageKey=""
+        applyCustomStage()
     }
     /// No.049: 長押しドラッグ offset of the imported model (view points from the framing position).
     func setStageOffset(x:Double,y:Double) {
@@ -292,6 +318,13 @@ final class CreatureStageUIView: UIView {
     private func adoptCustom(_ custom:SCNScene) {
         // No.050: resolve the mesh FIRST and never tear down a working stage when it is missing.
         guard let mesh=Self.customMeshNode(for:custom) else { return }
+        // No.053: adopt a private copy of the cached node and leave the cached node where it is.
+        // Until Build 36 the stage took the cached node itself (`removeFromParentNode()`), so two
+        // stage views (or a view SwiftUI re-created while the import finished) fought over one
+        // node: whichever adopted last emptied the other stage, and a failed lookup could leave a
+        // re-created view with no character at all. A clone shares the geometry and materials, so
+        // the copy costs nothing while every adoption is now independent and repeatable.
+        guard let adopted=mesh.clone() as? SCNNode else { return }
         controller?.stop();controller=nil;handle.controller=nil;handle.ready=false
         sceneView.delegate=nil;self.kind=0
         customRig?.removeFromParentNode();customMesh=nil;customRig=nil
@@ -304,10 +337,9 @@ final class CreatureStageUIView: UIView {
         customHasBounds=false;customAnchorValid=false;customStageKey="";customAnchorKey=""
         customLightIntensity=0;customLightTime=0;customStageStart=ProcessInfo.processInfo.systemUptime
         handle.customView=self
-        mesh.removeFromParentNode()
-        mesh.eulerAngles=SCNVector3Zero
-        mesh.scale=SCNVector3(1,1,1)
-        mesh.position=SCNVector3Zero
+        adopted.eulerAngles=SCNVector3Zero
+        adopted.scale=SCNVector3(1,1,1)
+        adopted.position=SCNVector3Zero
 
         // No.048: clean stage scene — exactly the built-in scene recipe.
         let stage=SCNScene()
@@ -361,8 +393,8 @@ final class CreatureStageUIView: UIView {
         // Rig + imported mesh.
         let rig=SCNNode();rig.name="custom-rig"
         stage.rootNode.addChildNode(rig)
-        rig.addChildNode(mesh)
-        customRig=rig;customMesh=mesh
+        rig.addChildNode(adopted)
+        customRig=rig;customMesh=adopted
         // Camera: same parameters as the built-in addCamera().
         let camera=SCNNode();camera.name="custom-stage-camera"
         let cam=SCNCamera()
@@ -592,6 +624,14 @@ final class CreatureStageUIView: UIView {
         sceneView.frame = bounds
         controller?.stageSize = bounds.size
         if customScene != nil { applyCustomStage() }
+    }
+
+    /// No.053: a stage view that is attached to a window after its scene was adopted (SwiftUI
+    /// creates the representable before it has a size) places the character as soon as it is
+    /// really in a window; before this, only a later size change would ever run the solver.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, customScene != nil { applyCustomStage() }
     }
 
 }

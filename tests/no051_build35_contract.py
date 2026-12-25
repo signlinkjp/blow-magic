@@ -139,9 +139,9 @@ checks = {
         'tests/no051/main.swift' in run_no007
         and 'python3 tests/no051_build35_contract.py' in run_no007
         and 'ios/BlowMagic/MagicVfxCore.swift tests/no051/main.swift' in run_no007,
-    'Build 36 version bump (1.0.3 / CURRENT_PROJECT_VERSION 36 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '36'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 36') == 2
+    'Build 37 version bump (1.0.3 / CURRENT_PROJECT_VERSION 37 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '37'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 37') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
     'NO051-STATUS.md records the recording measurement, fixes and the mouth-closed answer':
         (root / 'NO051-STATUS.md').exists()

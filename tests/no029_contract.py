@@ -177,10 +177,10 @@ check('the back camera keeps its flight-to-target behaviour',
       'if let flight = flight {' in screen and 'MagicMath.flightVelocity(from:Double(start.x),to:Double(aim.x+jitter),seconds:flight)' in screen)
 
 # ---------------------------------------------------------------- 4. the imported character lands properly
-check('the imported mesh is taken out of the preview scene it arrived in',
+check('the imported mesh is taken out of the preview scene it arrived in (No.053: as a private copy)',
       'private func adoptCustom(_ custom:SCNScene)' in stage
-      and 'mesh.removeFromParentNode()' in stage
-      and 'rig.addChildNode(mesh)' in stage
+      and 'guard let adopted=mesh.clone() as? SCNNode else { return }' in stage
+      and 'rig.addChildNode(adopted)' in stage
       and 'custom-stage-camera' in stage)
 check('it is placed by the shared solver, not by the preview framing',
       'CustomStagePlacement.solve(lo:' in stage

@@ -182,9 +182,9 @@ checks = {
         'private var languageSettingLabel: String' in app and '🌐 \\(base) (Language)' in app,
 
     # ------------------------------------------------ 6. build + wiring
-    'Build 36 version bump (1.0.3 / CURRENT_PROJECT_VERSION 36 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '36'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 36') == 2
+    'Build 37 version bump (1.0.3 / CURRENT_PROJECT_VERSION 37 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '37'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 37') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
     'No.048 contract is wired into run-no007.sh':
         'python3 tests/no048_build32_contract.py' in run_no007,

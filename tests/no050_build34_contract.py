@@ -112,9 +112,9 @@ checks = {
     'configure: re-adopts when the scene changed or the view has no stage yet':
         'if customScene !== custom || customStage == nil { adoptCustom(custom) }' in configure
         and 'if customScene !== custom { adoptCustom(custom) }' not in configure,
-    'the cached mesh is moved onto the new rig (removeFromParentNode before addChildNode)':
-        'mesh.removeFromParentNode()' in adopt and 'rig.addChildNode(mesh)' in adopt
-        and 'customRig=rig;customMesh=mesh' in adopt,
+    'the cached mesh is copied onto the new rig so no stage view can empty another (No.053)':
+        'guard let adopted=mesh.clone() as? SCNNode else { return }' in adopt and 'rig.addChildNode(adopted)' in adopt
+        and 'customRig=rig;customMesh=adopted' in adopt,
 
     # ---------------------------------------------------------------- 3. パネル展開時の配置
     'placement: panel frame constants (feet ≤ 0.50 over the 52% panel edge, centre 0.33)':
@@ -208,9 +208,9 @@ checks = {
         and 'D.solve(lo: tallLo, hi: tallHi, viewWidth: 390, viewHeight: 844, frame: D.abovePanel)' in harness
         and 'D.rigCenterY(feetY: -0.65, modelScale: 2.0)' in harness
         and 'D.screenFractions(aboveAsh, viewHeight: 1280)' in harness,
-    'Build 36 version bump (1.0.3 / CURRENT_PROJECT_VERSION 36 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '36'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 36') == 2
+    'Build 37 version bump (1.0.3 / CURRENT_PROJECT_VERSION 37 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '37'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 37') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
 }
 

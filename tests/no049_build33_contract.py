@@ -93,12 +93,12 @@ checks = {
         and 'loadProgress(token,0.32)' in magic and 'loadProgress(token,0.45)' in magic
         and 'loadProgress(token,0.72)' in magic and 'loadProgress(token,0.90)' in magic
         and 'loadProgress(token,0.62)' in magic,
-    'beginImport shows the meter and invalidate / onMain clear it (success, failure, busy, stale)':
+    'beginImport shows the meter and invalidate / onMain clear it (success, failure, busy, stale; No.053: busy also flags the visible error)':
         'customLoading=true;customLoadProgress=0.06' in magic
         and 'importGeneration=UUID()\n        finishLoading()' in magic
         and 'self.finishLoading()' in magic
         and magic.count('self.finishLoading()') >= 2
-        and 'self.customMessage="";self.finishLoading();return' in magic,
+        and 'self.customMessage="";self.finishLoading();self.customStageFailed=true;return' in magic,
     'the meter renders a progress bar, percent, phase caption and the local-only safety line':
         'if customLoading {' in magic
         and 'ProgressView(value: min(1,max(0,customLoadProgress))).tint(.orange)' in magic
@@ -248,9 +248,9 @@ checks = {
         'private var languageSettingLabel: String' in app and '🌐 \\(base) (Language)' in app,
 
     # ---------------------------------------------------------------- 5. build + wiring
-    'Build 36 version bump (1.0.3 / CURRENT_PROJECT_VERSION 36 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '36'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 36') == 2
+    'Build 37 version bump (1.0.3 / CURRENT_PROJECT_VERSION 37 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '37'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 37') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
     'No.049 contract + anchor harness are wired into run-no007.sh':
         'python3 tests/no049_build33_contract.py' in run_no007
