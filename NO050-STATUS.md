@@ -89,9 +89,9 @@ No.040–049（クリーンなライブステージ：新規 SCNScene・背景 n
 
 ## 発火記録
 
-- Run: （発火後に記入）
+- Run: https://github.com/signlinkjp/blow-magic/actions/runs/51764514221 (`fix/magic-mouth-042` head `8d98a61`, conclusion **success** — Archive / Export IPA / Upload to TestFlight すべて success)
 - ディスパッチ: `signing=manual`, `upload=yes`, `internal_beta=no`, `marketing_version=1.0.3`, `build_number=34`, ref `fix/magic-mouth-042`
-- ASC: （発火後に記入）
+- ASC（App ID `6844052754`）: **1.0.3 (Build 34) VALID**（build id `8c3aa019-be20-4271-8985-89dbbdad574f`, uploaded 2026-12-25T01:44:36-08:00 = 18:44 JST）。バージョン紐付け・審査提出は未実施。
 
 ## 実機で確認してほしいこと（Build 34 到着後）
 
