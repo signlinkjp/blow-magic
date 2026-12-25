@@ -120,12 +120,31 @@ final class CreatureStageUIView: UIView {
     private let customLamp=SCNNode()
     private var customLightIntensity:Double=0
     private var customLightTime:Double=0
+    /// No.048: the mouth light reads the same bounded glow table as the built-in stage.
+    private var customEffectIndex=1
+    private var customStageStart=ProcessInfo.processInfo.systemUptime
     /// No.029: the imported character gets its own rig, camera and contact shadow, so it is not
     /// drawn with the preview framing that came inside the GLB's scene.
+    /// No.048: and it now lives in its OWN clean live-stage SCNScene built exactly like the
+    /// built-in CreatureStageController.buildScene (fresh SCNScene, nil background, the built-in
+    /// lighting environment + key/rim/bounce/ambient lights, the built-in camera parameters and
+    /// the same contact shadow). The importer's preview scene — dark navy backdrop, its preview
+    /// camera and its two preview lights — is never handed to the SCNView again.
     private var customRig:SCNNode?
     private var customMesh:SCNNode?
     private var customCamera:SCNNode?
     private var customShadow:SCNNode?
+    private var customStage:SCNScene?
+    /// No.048: geometry bounds, the local mouth anchor and its world position are computed once
+    /// per placement / pose change instead of on every 60 fps magic tick (bounds(of:) walked the
+    /// node tree with 8 convertPosition calls per part, and it ran 2-3× per tick while casting).
+    private var customBoundsLo=SCNVector3Zero
+    private var customBoundsHi=SCNVector3Zero
+    private var customHasBounds=false
+    private var customAnchorWorld=SCNVector3Zero
+    private var customAnchorValid=false
+    private var customStageKey=""
+    private var customAnchorKey=""
     private var customYawValue:Double=0
     /// No.038: model size / pitch / yaw chosen in the モデル調整 panel (shared with AR mode).
     private var modelScaleValue:Double=MagicModelAdjust.scaleDefault
@@ -140,7 +159,6 @@ final class CreatureStageUIView: UIView {
     private var customRenderer:SCNRenderer?
     /// No.028: bumps on every 3D selection so a slower worker result cannot replace a newer one.
     private var stageGeneration = 0
-    private let customColors:[UIColor]=[.systemCyan,.systemTeal,.systemOrange,.systemCyan,.systemBlue,.systemPink]
 
     init(handle: CreatureStageHandle) {
         self.handle = handle
@@ -163,6 +181,9 @@ final class CreatureStageUIView: UIView {
 
     func configure(kind:Int,custom:SCNScene?,anchor:[Double],yaw:Double=0,modelScale:Double=MagicModelAdjust.scaleDefault,modelPitch:Double=MagicModelAdjust.pitchDefault,modelYaw:Double=0){
         self.anchor=anchor
+        // No.048: only re-project the cached mouth anchor when the anchor itself changed.
+        let anchorKey=anchor.map{"\($0)"}.joined(separator:",")
+        if anchorKey != customAnchorKey { customAnchorKey=anchorKey; applyAnchorWorld() }
         let nextScale=MagicModelAdjust.liveScale(modelScale)
         let nextPitch=MagicModelAdjust.pitch(modelPitch)
         let nextYaw=MagicModelAdjust.yaw(modelYaw)
@@ -191,6 +212,7 @@ final class CreatureStageUIView: UIView {
         rig.simdOrientation=simd_quatf(angle:yaw,axis:simd_float3(0,1,0)) * simd_quatf(angle:pitch,axis:simd_float3(1,0,0))
         let swell=Float(1+AutoShowCore.meshBreathAmount*autoBreath)
         rig.scale=SCNVector3(Float(customBaseScale)*swell,Float(customBaseScale)*swell,Float(customBaseScale)*swell)
+        applyAnchorWorld()
     }
     /// No.044: 自動モード pose for the imported (boneless) model, called per frame from the LIVE
     /// magic step. The mouth anchor is projected from `mesh`, so it follows the sway and swell.
@@ -201,28 +223,24 @@ final class CreatureStageUIView: UIView {
         if customScene != nil { applyCustomAdjust() }
     }
 
-    /// No.029: the imported scene arrives with the importer's own preview framing — a camera four
-    /// units in front, a parent node tilted back and yawed, the model centred on the origin and
-    /// scaled by its widest axis. On the live camera that is the 「画面内不具合」: a character
-    /// floating mid-screen, leaning away, half behind the panel, with no contact shadow and a
-    /// mouth anchor that misses the surface the user taps. The mesh is therefore taken out of
-    /// that scene and put under this view's own rig, camera and shadow.
+    /// No.029/No.048: the importer's preview scene (its own camera four units in front, a tilted
+    /// parent node, dark navy backdrop and two preview lights) is only a carrier for the mesh.
+    /// The mesh is taken out of it and put into a BRAND-NEW live-stage SCNScene that is built the
+    /// same way as the built-in CreatureStageController.buildScene() + addLighting() + addCamera()
+    /// + addContactShadow() — the exact combination that already draws the T-Rex and dragon over
+    /// the live camera on device. The preview scene itself is never handed to the SCNView.
     private func adoptCustom(_ custom:SCNScene) {
         controller?.stop();controller=nil;handle.controller=nil;handle.ready=false
         sceneView.delegate=nil;self.kind=0
         customRig?.removeFromParentNode();customMesh=nil;customRig=nil
         customCamera?.removeFromParentNode();customCamera=nil
         customShadow?.removeFromParentNode();customShadow=nil
-        customScene=custom
-        customRenderer=nil
         customLamp.removeFromParentNode()
-        // No.047: the built-in stage clears its background with nil (buildScene) so the live camera
-        // shows through the SCNView. UIColor.clear left the importer's preview backdrop (opaque
-        // dark navy) covering the whole camera preview on device — the screen went dark the moment
-        // an imported GLB was adopted.
-        custom.background.contents=nil
-        sceneView.backgroundColor = .clear
-        customLightIntensity=0;customLightTime=0
+        customScene=custom
+        customStage=nil
+        customRenderer=nil
+        customHasBounds=false;customAnchorValid=false;customStageKey="";customAnchorKey=""
+        customLightIntensity=0;customLightTime=0;customStageStart=ProcessInfo.processInfo.systemUptime
         handle.customView=self
         guard let mesh=custom.rootNode.childNode(withName:"custom-mesh",recursively:true) else {
             sceneView.scene=nil;sceneView.isPlaying=false;customScene=nil
@@ -232,17 +250,41 @@ final class CreatureStageUIView: UIView {
         mesh.eulerAngles=SCNVector3Zero
         mesh.scale=SCNVector3(1,1,1)
         mesh.position=SCNVector3Zero
-        let rig=SCNNode();rig.name="custom-rig"
-        custom.rootNode.addChildNode(rig)
-        rig.addChildNode(mesh)
-        customRig=rig;customMesh=mesh
-        let camera=SCNNode();camera.name="custom-stage-camera";camera.camera=SCNCamera()
-        camera.camera?.projectionDirection = .vertical
-        custom.rootNode.addChildNode(camera)
-        customCamera=camera
+
+        // No.048: clean stage scene — exactly the built-in scene recipe.
+        let stage=SCNScene()
+        stage.background.contents=nil
+        stage.lightingEnvironment.contents=CreatureStageLighting.environmentImage()
+        stage.lightingEnvironment.intensity=1.45
+        let key=SCNNode();let keyLight=SCNLight()
+        keyLight.type = .directional
+        keyLight.color=UIColor(red:1.0,green:0.955,blue:0.90,alpha:1)
+        keyLight.intensity=1950;keyLight.castsShadow=false
+        key.light=keyLight;key.eulerAngles=SCNVector3(-0.75,-0.55,0)
+        stage.rootNode.addChildNode(key)
+        let rim=SCNNode();let rimLight=SCNLight()
+        rimLight.type = .directional
+        rimLight.color=UIColor(red:0.55,green:0.70,blue:1.0,alpha:1)
+        rimLight.intensity=820
+        rim.light=rimLight;rim.eulerAngles=SCNVector3(-0.25,2.4,0)
+        stage.rootNode.addChildNode(rim)
+        let bounce=SCNNode();let bounceLight=SCNLight()
+        bounceLight.type = .directional
+        bounceLight.color=UIColor(red:0.92,green:0.74,blue:0.58,alpha:1)
+        bounceLight.intensity=320;bounceLight.castsShadow=false
+        bounce.light=bounceLight;bounce.eulerAngles=SCNVector3(0.85,0.15,0)
+        stage.rootNode.addChildNode(bounce)
+        let ambient=SCNNode();let ambientLight=SCNLight()
+        ambientLight.type = .ambient
+        ambientLight.color=UIColor(red:0.35,green:0.42,blue:0.55,alpha:1)
+        ambientLight.intensity=175
+        ambient.light=ambientLight
+        stage.rootNode.addChildNode(ambient)
+        // Mouth light: the same short-range omni the built-in stage uses (bounded by mouthGlow).
         let lamp=SCNLight();lamp.type = .omni;lamp.intensity=0;lamp.castsShadow=false
-        lamp.attenuationStartDistance=0.05;lamp.attenuationEndDistance=1.4
-        customLamp.light=lamp;custom.rootNode.addChildNode(customLamp)
+        lamp.attenuationStartDistance=0.02;lamp.attenuationEndDistance=0.60
+        customLamp.light=lamp;stage.rootNode.addChildNode(customLamp)
+        // Contact shadow: same texture / blend / depth settings as addContactShadow().
         let plane=SCNPlane(width:1,height:0.72)
         let material=SCNMaterial()
         material.lightingModel = .constant
@@ -256,9 +298,30 @@ final class CreatureStageUIView: UIView {
         shadow.name="custom-shadow"
         shadow.eulerAngles=SCNVector3(-Float.pi/2,0,0)
         shadow.renderingOrder = -1
-        custom.rootNode.addChildNode(shadow)
+        stage.rootNode.addChildNode(shadow)
         customShadow=shadow
-        sceneView.scene=custom
+        // Rig + imported mesh.
+        let rig=SCNNode();rig.name="custom-rig"
+        stage.rootNode.addChildNode(rig)
+        rig.addChildNode(mesh)
+        customRig=rig;customMesh=mesh
+        // Camera: same parameters as the built-in addCamera().
+        let camera=SCNNode();camera.name="custom-stage-camera"
+        let cam=SCNCamera()
+        cam.fieldOfView=42
+        cam.projectionDirection = .vertical
+        cam.wantsHDR=true
+        cam.bloomIntensity=0.38;cam.bloomThreshold=0.82;cam.bloomBlurRadius=10
+        cam.wantsExposureAdaptation=false
+        cam.screenSpaceAmbientOcclusionIntensity=0.72
+        cam.zNear=0.05;cam.zFar=40
+        camera.camera=cam
+        stage.rootNode.addChildNode(camera)
+        customCamera=camera
+        customStage=stage
+        sceneView.backgroundColor = .clear
+        sceneView.isOpaque = false
+        sceneView.scene=stage
         sceneView.pointOfView=camera
         sceneView.isPlaying=true
     }
@@ -269,35 +332,39 @@ final class CreatureStageUIView: UIView {
         customRig?.removeFromParentNode();customRig=nil;customMesh=nil
         customCamera?.removeFromParentNode();customCamera=nil
         customShadow?.removeFromParentNode();customShadow=nil
+        customStage=nil
         customScene=nil;handle.customView=nil
+        customHasBounds=false;customAnchorValid=false;customStageKey="";customAnchorKey=""
         sceneView.scene=nil;sceneView.isPlaying=false
     }
 
-    /// No.029: place the imported character through the shared solver: one world unit tall, feet
-    /// on the ground line above the panel, pulled back until the widest silhouette and a quarter
-    /// turn fit, camera square on to it, soft shadow under its feet.
+    /// No.048: 1) the placement is solved only when an input really changed (view size, モデル調整
+    /// size/pitch/yaw or the imported model's own 向き) — SwiftUI re-runs updateUIView for every face
+    /// pass and the old code re-solved bounds + re-set 8 SceneKit properties at 6-10 Hz.
     private func applyCustomStage() {
-        guard let scene=customScene,let mesh=customMesh,let rig=customRig,let camera=customCamera,
-              bounds.width>1,bounds.height>1,
-              let (lo,hi)=CustomStaticScene.bounds(of:mesh),
+        guard customScene != nil,let mesh=customMesh,let rig=customRig,let camera=customCamera,
+              bounds.width>1,bounds.height>1 else{return}
+        let key="\(Int(bounds.width.rounded()))x\(Int(bounds.height.rounded()))|\(modelScaleValue)|\(modelPitchValue)|\(modelYawValue)|\(customYawValue)"
+        if key == customStageKey, customHasBounds { return }
+        guard let (lo,hi)=CustomStaticScene.bounds(of:mesh),
               let placed=CustomStagePlacement.solve(lo:(Double(lo.x),Double(lo.y),Double(lo.z)),
                                                    hi:(Double(hi.x),Double(hi.y),Double(hi.z)),
                                                    viewWidth:Double(bounds.width),viewHeight:Double(bounds.height)) else{return}
+        customStageKey=key
+        customBoundsLo=lo;customBoundsHi=hi;customHasBounds=true
         mesh.position=SCNVector3(-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-(lo.z+hi.z)/2)
-        rig.scale=SCNVector3(Float(placed.scale*modelScaleValue),Float(placed.scale*modelScaleValue),Float(placed.scale*modelScaleValue))
         customBaseScale=placed.scale*modelScaleValue
+        rig.scale=SCNVector3(Float(customBaseScale),Float(customBaseScale),Float(customBaseScale))
         rig.position=SCNVector3(0,Float(placed.rigY),0)
-        applyCustomAdjust()
-        if let camera=camera.camera {
-            camera.fieldOfView=CGFloat(placed.fovDegrees)
-            camera.projectionDirection = .vertical
-            camera.zNear=0.02
-            camera.zFar=200
-            camera.wantsHDR=true
-            // No.047: like the built-in stage camera (addCamera), do not let SceneKit's automatic
-            // exposure adapt: on device the imported scene kept brightening for ~30 s and the
-            // character washed out to flat white.
-            camera.wantsExposureAdaptation=false
+        if let cam=camera.camera {
+            cam.fieldOfView=CGFloat(placed.fovDegrees)
+            cam.projectionDirection = .vertical
+            cam.zNear=0.05
+            cam.zFar=40
+            cam.wantsHDR=true
+            cam.bloomIntensity=0.38;cam.bloomThreshold=0.82;cam.bloomBlurRadius=10
+            cam.screenSpaceAmbientOcclusionIntensity=0.72
+            cam.wantsExposureAdaptation=false
         }
         camera.position=SCNVector3(0,0,Float(placed.cameraDistance))
         camera.look(at:SCNVector3(0,0,0),up:SCNVector3(0,1,0),localFront:SCNVector3(0,0,-1))
@@ -306,42 +373,54 @@ final class CreatureStageUIView: UIView {
             plane.height=CGFloat(placed.shadowWidth*0.72)
             shadow.position=SCNVector3(0,Float(placed.feetY),0)
         }
-        _ = scene
+        applyCustomAdjust()
+    }
+    /// No.048: world position of the mouth anchor (bounds-relative `anchor`) for the cached
+    /// geometry bounds. One convertPosition per placement / pose change instead of per tick.
+    private func applyAnchorWorld() {
+        guard customHasBounds,let mesh=customMesh,anchor.count==3,
+              anchor.allSatisfy({$0.isFinite && (0...1).contains($0)}) else { customAnchorValid=false; return }
+        let lo=customBoundsLo,hi=customBoundsHi
+        let local=SCNVector3(lo.x+(hi.x-lo.x)*Float(anchor[0]),lo.y+(hi.y-lo.y)*Float(anchor[1]),lo.z+(hi.z-lo.z)*Float(anchor[2]))
+        let p=mesh.convertPosition(local,to:nil)
+        guard p.x.isFinite,p.y.isFinite,p.z.isFinite else { customAnchorValid=false; return }
+        customAnchorWorld=SCNVector3(p.x,p.y,p.z)
+        customAnchorValid=true
     }
     // No.026-B: static imported meshes also receive the selected magic's local light.
-    func setCustomEffect(_ index:Int) { customLamp.light?.color=customColors[min(5,max(0,index))] }
+    // No.048: bounded through the same MagicVfxCore.mouthGlow table the built-in stage uses.
+    func setCustomEffect(_ index:Int) { customEffectIndex=min(5,max(0,index)) }
     func setCustomPower(_ value:Float) {
-        guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),
-              let (lo,hi)=CustomStaticScene.bounds(of:mesh),anchor.count==3,anchor.allSatisfy({$0.isFinite && (0...1).contains($0)}) else{return}
+        guard customScene != nil,customAnchorValid else{return}
         let power=value.isFinite ? Double(min(1,max(0,value))) : 0
         let now=ProcessInfo.processInfo.systemUptime
         let dt=customLightTime == 0 ? 1.0/30.0 : min(0.1,max(0,now-customLightTime))
         customLightTime=now
-        customLightIntensity += (650*power*power-customLightIntensity)*(1-exp(-dt*10))
+        let glow=MagicVfxCore.mouthGlow(effect:customEffectIndex,power:power,time:now-customStageStart)
+        customLightIntensity += (glow.intensity-customLightIntensity)*(1-exp(-dt*10))
         if customLightIntensity < 0.5 {customLightIntensity=0}
-        let local=SCNVector3(lo.x+(hi.x-lo.x)*Float(anchor[0]),lo.y+(hi.y-lo.y)*Float(anchor[1]),lo.z+(hi.z-lo.z)*Float(anchor[2]))
-        let p=mesh.convertPosition(local,to:scene.rootNode)
+        let p=customAnchorWorld
         customLamp.position=SCNVector3(p.x,p.y+0.06,p.z+0.12)
         customLamp.light?.intensity=CGFloat(customLightIntensity)
+        if let light=customLamp.light, customLightIntensity > 0 {
+            light.color=UIColor(red: CGFloat(glow.r), green: CGFloat(glow.g), blue: CGFloat(glow.b), alpha: 1)
+        }
     }
     func customMouth()->CGPoint? {
-        guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),
-              let (lo,hi)=CustomStaticScene.bounds(of:mesh),
-              anchor.count==3,anchor.allSatisfy({$0.isFinite && (0...1).contains($0)}),bounds.width>0,bounds.height>0 else{return nil}
-        let local=SCNVector3(lo.x+(hi.x-lo.x)*Float(anchor[0]),lo.y+(hi.y-lo.y)*Float(anchor[1]),lo.z+(hi.z-lo.z)*Float(anchor[2]))
-        let p=sceneView.projectPoint(mesh.convertPosition(local,to:nil))
+        guard customScene != nil,customAnchorValid,bounds.width>0,bounds.height>0 else{return nil}
+        let p=sceneView.projectPoint(customAnchorWorld)
         guard p.x.isFinite,p.y.isFinite,p.z.isFinite,p.z>=0,p.z<=1,p.x>=0,p.y>=0,p.x<=Float(bounds.width),p.y<=Float(bounds.height) else{return nil}
         return CGPoint(x:CGFloat(p.x),y:CGFloat(p.y))
     }
     func customAnchor(at point:CGPoint)->[Double]? {
-        guard let scene=customScene,let mesh=scene.rootNode.childNode(withName:"custom-mesh",recursively:true),
-              let (lo,hi)=CustomStaticScene.bounds(of:mesh),
+        guard let scene=customScene,let mesh=customMesh,customHasBounds,
               let hit=sceneView.hitTest(point,options:[.firstFoundOnly:true]).first(where:{result in
                   var current:SCNNode?=result.node
                   while let item=current {if item === mesh{return true};current=item.parent}
                   return false
               }) else{return nil}
         let p=mesh.convertPosition(hit.localCoordinates,from:hit.node)
+        let lo=customBoundsLo,hi=customBoundsHi
         func coord(_ v:Float,_ a:Float,_ b:Float)->Double{b-a>0.000001 ? Double(min(1,max(0,(v-a)/(b-a)))):0.5}
         return [coord(p.x,lo.x,hi.x),coord(p.y,lo.y,hi.y),coord(p.z,lo.z,hi.z)]
     }
@@ -351,9 +430,10 @@ final class CreatureStageUIView: UIView {
     /// No.034: it is rendered by its own offscreen SCNRenderer at the output size. Touching the
     /// on-screen SCNView's contentScaleFactor for a snapshot resized the live drawable several
     /// times a second, which is what made the preview wobble while recording.
+    /// No.048: the offscreen renderer renders the clean live-stage scene (not the preview scene).
     func customSnapshot(size:CGSize)->UIImage? {
-        guard customScene != nil,bounds.width>0,bounds.height>0,size.width>1,size.height>1 else{return nil}
-        if customRenderer == nil, let scene=customScene, let camera=customCamera, let device=MTLCreateSystemDefaultDevice() {
+        guard customScene != nil,customStage != nil,bounds.width>0,bounds.height>0,size.width>1,size.height>1 else{return nil}
+        if customRenderer == nil, let scene=customStage, let camera=customCamera, let device=MTLCreateSystemDefaultDevice() {
             let renderer=SCNRenderer(device:device,options:nil)
             renderer.scene=scene; renderer.pointOfView=camera; customRenderer=renderer
         }
@@ -416,6 +496,7 @@ final class CreatureStageUIView: UIView {
         controller?.stageSize = bounds.size
         if customScene != nil { applyCustomStage() }
     }
+
 }
 
 // --------------------------------------------------------------------------- assets

@@ -184,7 +184,7 @@ check('the imported mesh is taken out of the preview scene it arrived in',
       and 'custom-stage-camera' in stage)
 check('it is placed by the shared solver, not by the preview framing',
       'CustomStagePlacement.solve(lo:' in stage
-      and 'rig.scale=SCNVector3(Float(placed.scale*modelScaleValue)' in stage
+      and 'customBaseScale=placed.scale*modelScaleValue' in stage and 'rig.scale=SCNVector3(Float(customBaseScale)' in stage
       and 'rig.position=SCNVector3(0,Float(placed.rigY),0)' in stage
       and 'camera.position=SCNVector3(0,0,Float(placed.cameraDistance))' in stage)
 check('the character is normalised to one world unit and stands on a ground line',

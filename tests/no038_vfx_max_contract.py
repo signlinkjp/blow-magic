@@ -120,7 +120,8 @@ checks = {
     'LIVE mouthPoint follows the transformed creatureRoot (same existing projection)':
         'let matrix = creatureRoot.simdWorldTransform' in stage and 'let placed = matrix * SIMD4<Float>(Float(world.x), Float(world.y), Float(world.z), 1)' in stage,
     'imported LIVE model takes the same scale / pitch / yaw':
-        'rig.scale=SCNVector3(Float(placed.scale*modelScaleValue)' in stage
+        'customBaseScale=placed.scale*modelScaleValue' in stage
+        and 'rig.scale=SCNVector3(Float(customBaseScale)' in stage
         and 'private func applyCustomAdjust()' in stage
         and 'MagicModelAdjust.liveYaw(custom: customYawValue, shared: modelYawValue)' in stage
         and 'simd_quatf(angle:yaw,axis:simd_float3(0,1,0)) * simd_quatf(angle:pitch,axis:simd_float3(1,0,0))' in stage,

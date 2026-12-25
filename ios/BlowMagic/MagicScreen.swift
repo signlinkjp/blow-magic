@@ -1137,6 +1137,8 @@ struct MagicParticles: View {
     /// No.024: where the current cast is emitted, so the flame can be anchored to its source.
     @State private var castOrigin: CGPoint?
     @State private var castAxis: CGPoint?
+    /// No.048: imported-model mouth anchor for this tick (projected once in step, reused by draw).
+    @State private var customMouthPoint: CGPoint?
     struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var vy: CGFloat; var radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0; var nozzle: Bool = false }
     func step(_ now: Date, size: CGSize) {
         guard phase == .active else { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow = 0; castOrigin=nil; stage.setAutoPose(yaw:0,pitch:0,bodyYaw:0,bodyPitch:0,breath:0); if autoCue != .zero { autoCue = .zero }; return }
@@ -1163,7 +1165,10 @@ struct MagicParticles: View {
         }
         if power > 0.025 { lastShot = nowT }
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
-        let sourceReady = !custom3D || stage.mouthPoint() != nil
+        // No.048: one mouth projection per tick (it used to run twice in step() and once more in draw()).
+        let customSource: CGPoint? = custom3D ? stage.mouthPoint() : nil
+        if custom3D { customMouthPoint = customSource }
+        let sourceReady = !custom3D || customSource != nil
         capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:sourceReady ? power : 0,ready:sourceReady && size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
         // No.028-C: the same moment that makes the sound makes the buzz (T-set「バイブ」).
         capture.haptics.update(power:Double(sourceReady ? power : 0),touch:touch && sourceReady,ready:sourceReady && size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
@@ -1212,7 +1217,7 @@ struct MagicParticles: View {
                 start=CGPoint(x:layout.x+CGFloat(pitched.x)*layout.scale,y:layout.y+CGFloat(pitched.y)*layout.scale)
             }
         }
-        if custom3D {guard let mouth=stage.mouthPoint() else{emissionCarry=0;return};start=mouth}
+        if custom3D {guard let mouth=customSource else{emissionCarry=0;return};start=mouth}
         if let r=customRect(size) {
             let anchorPoint=CGPoint(x:r.minX+r.width*customAnchor.x,y:r.minY+r.height*customAnchor.y)
             // No.044: 自動モード still-image sway — the mouth anchor follows the breathing / tilt pose.
@@ -1312,7 +1317,7 @@ struct MagicParticles: View {
                         } else { ctx.draw(Image(uiImage:image),in:rect) }
                     }
                     if showAnchor && power<=0.025 {
-                        let p:CGPoint? = custom3D ? stage.mouthPoint() : customRect(size).map{CGPoint(x:$0.minX+$0.width*customAnchor.x,y:$0.minY+$0.height*customAnchor.y)}
+                        let p:CGPoint? = custom3D ? customMouthPoint : customRect(size).map{CGPoint(x:$0.minX+$0.width*customAnchor.x,y:$0.minY+$0.height*customAnchor.y)}
                         if let p {ctx.stroke(Path(ellipseIn:CGRect(x:p.x-8,y:p.y-8,width:16,height:16)),with:.color(.white),lineWidth:1.5)}
                     }
                     if let batch {ctx.draw(Image(uiImage:batch),in:CGRect(origin:.zero,size:size));return}

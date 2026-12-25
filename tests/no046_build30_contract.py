@@ -176,7 +176,7 @@ checks = {
         and 'let directional = castAxis != nil' in magic,
     'other five spells emit from the same mouthRay point (no shift, no nozzle flag)':
         'nozzle: effect == .fire && castAxis != nil' in magic
-        and 'if custom3D {guard let mouth=stage.mouthPoint() else{emissionCarry=0;return};start=mouth}' in magic
+        and 'if custom3D {guard let mouth=customSource else{emissionCarry=0;return};start=mouth}' in magic
         and 'let spellMul=CGFloat(SpellStyle.nonFireScale(level: flameSize, effect: Magic.allCases.firstIndex(of: effect) ?? 0))' in magic,
 
     # ---------------------------------------------------------------- 4. regressions
@@ -213,9 +213,9 @@ checks = {
         and 'langLabel=tr("言語")' in kotlin,
 
     # ---------------------------------------------------------------- 5. build + wiring
-    'Build 31 version bump (1.0.3 / CURRENT_PROJECT_VERSION 31 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '31'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 31') == 2
+    'Build 32 version bump (1.0.3 / CURRENT_PROJECT_VERSION 32 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '32'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 32') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
     'No.046 contract is wired into run-no007.sh':
         'python3 tests/no046_build30_contract.py' in run_no007,

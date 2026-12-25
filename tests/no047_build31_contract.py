@@ -43,9 +43,10 @@ pbx = (root / 'ios/BlowMagic.xcodeproj/project.pbxproj').read_text()
 
 checks = {
     # ---------------------------------------------------------------- 1. transparent over the camera
-    'adopted custom scene clears its background with nil like the built-in stage (not UIColor.clear)':
-        'custom.background.contents=nil' in stage
-        and 'custom.background.contents=UIColor.clear' not in stage
+    'the custom live stage clears its background with nil like the built-in stage (fresh SCNScene, never the preview backdrop)':
+        'let stage=SCNScene()' in stage
+        and 'stage.background.contents=nil' in stage
+        and 'custom.background.contents' not in stage
         and 'scene.background.contents = nil' in stage,
     'the stage SCNView stays transparent (clear background, not opaque)':
         'sceneView.backgroundColor = .clear' in stage
@@ -54,8 +55,8 @@ checks = {
 
     # ---------------------------------------------------------------- 2. no runaway exposure adaptation
     'the custom stage camera turns off SceneKit exposure adaptation (like the built-in addCamera)':
-        'camera.wantsHDR=true\n            // No.047' in stage
-        and 'camera.wantsExposureAdaptation=false' in stage
+        'cam.wantsHDR=true' in stage
+        and 'cam.wantsExposureAdaptation=false' in stage
         and stage.count('wantsExposureAdaptation = false') >= 1,
     'the built-in stage camera still disables exposure adaptation (No.024/No.026 regression guard)':
         'camera.wantsExposureAdaptation = false' in stage,
@@ -70,7 +71,7 @@ checks = {
     'the shared モデル調整 sliders still drive the imported rig after import (No.038/No.044 intact)':
         'let totalYaw=MagicModelAdjust.liveYaw(custom: customYawValue, shared: modelYawValue)+autoBodyYaw' in stage
         and 'MagicModelAdjust.livePitchXDegrees(modelPitchValue+autoBodyPitch)' in stage
-        and 'rig.scale=SCNVector3(Float(placed.scale*modelScaleValue)' in stage
+        and 'customBaseScale=placed.scale*modelScaleValue' in stage and 'rig.scale=SCNVector3(Float(customBaseScale)' in stage
         and '@AppStorage("magic.modelYaw") private var modelYaw = 0.0' in magic
         and '@AppStorage("magic.modelYaw") private var yaw = 0.0' in (ios / 'ARPlacement.swift').read_text(),
 
@@ -124,9 +125,9 @@ checks = {
         'private var languageSettingLabel: String' in app and '🌐 \\(base) (Language)' in app,
 
     # ---------------------------------------------------------------- 6. build + wiring
-    'Build 31 version bump (1.0.3 / CURRENT_PROJECT_VERSION 31 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '31'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 31') == 2
+    'Build 32 version bump (1.0.3 / CURRENT_PROJECT_VERSION 32 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '32'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 32') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
     'No.047 contract is wired into run-no007.sh':
         'python3 tests/no047_build31_contract.py' in run_no007,

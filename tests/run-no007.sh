@@ -141,3 +141,7 @@ python3 tests/no046_build30_contract.py
 # No.047 (Build 31): MY MAGIC CREATURE ファイル読み込み修正 (透明背景 / 露出自動調整OFF / 取り込み時 モデル調整リセット).
 echo "== No.047 Build 31 custom GLB import fix (transparent background / exposure adaptation off / adjust reset)"
 python3 tests/no047_build31_contract.py
+
+# No.048 (Build 32): MY MAGIC CREATURE 真因修正 (clean built-in-style live stage / cached bounds+anchor / bounded mouth light) + カクカク対策.
+echo "== No.048 Build 32 custom GLB clean stage + per-tick cost"
+python3 tests/no048_build32_contract.py
