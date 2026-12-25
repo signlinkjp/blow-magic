@@ -58,9 +58,9 @@ No.040–051（透明背景・内蔵同一ライト・白飛び防止・キャ�
 
 ## 発火記録
 
-- Run: （発火後に記入）
-- ディスパッチ: `signing=manual`, `upload=yes`, `internal_beta=no`, `marketing_version=1.0.3`, `build_number=36`, ref `fix/magic-mouth-042`（1回のみ）
-- ASC（App ID `6844052754`）: （確認後に記入）
+- Run: https://github.com/signlinkjp/blow-magic/actions/runs/51777330522 (`fix/magic-mouth-042` head `6f83b63`, conclusion **success** — Archive / Export IPA / Upload to TestFlight すべて success、20:28:13 JST 完了)
+- ディスパッチ: `signing=manual`, `upload=yes`, `internal_beta=no`, `marketing_version=1.0.3`, `build_number=36`, ref `fix/magic-mouth-042`（1回のみ・event workflow_dispatch）
+- ASC（App ID `6844052754`）: **1.0.3 (Build 36) VALID**（build id `86f3284c-8c0d-4fb5-b270-7151a2daef5e`, uploaded 2026-12-25T03:28:50-08:00 = 20:28:50 JST）。バージョン紐付け・審査提出は未実施。
 
 ## 実機で確認してほしいこと（Build 36 到着後）
 
