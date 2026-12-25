@@ -104,6 +104,12 @@ struct MagicScreen: View {
     @State private var importGeneration=UUID()
     @State private var customPicker=false
     @State private var customMessage=""
+    /// No.049: 読み込み中 meter for the MY MAGIC CREATURE import — read → decode → scene build.
+    /// `customLoadProgress` drives the bar (0…1) and the phase caption; `customLoadIs3D` picks the
+    /// "3Dモデルを解析中…" caption for a GLB (an image skips straight to シーンを準備中…).
+    @State private var customLoading=false
+    @State private var customLoadProgress=0.0
+    @State private var customLoadIs3D=true
     @State private var customIssue:CustomCreatureIssue?
     @State private var customScene:SCNScene?
     @State private var customBytes:Data?
@@ -155,7 +161,27 @@ struct MagicScreen: View {
                     .allowsHitTesting(false)
                 Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged { value in
                     if customScene != nil {
-                        if !capture.media.busy,let anchor=stage.customAnchor(at:value.location){customXYZ=anchor}
+                        // No.049: the imported model gets the same 0.40 s 長押しドラッグ move as the
+                        // built-in creature: a still hold grabs it (liveMoving) and the drag moves it
+                        // through LiveStageMove.offset; moving without the hold scrubs the mouth
+                        // anchor over the surface (the No.029 behaviour); a plain tap sets the mouth
+                        // anchor on release.
+                        liveTranslation = value.translation
+                        if liveMoving {
+                            let moved = LiveStageMove.offset(startX: Double(moveStartOffset.x), startY: Double(moveStartOffset.y),
+                                                             translationX: Double(value.translation.width), translationY: Double(value.translation.height),
+                                                             anchorX: Double(moveAnchor.width), anchorY: Double(moveAnchor.height),
+                                                             viewWidth: Double(geo.size.width), viewHeight: Double(geo.size.height))
+                            liveOffset = CGPoint(x: moved.x, y: moved.y)
+                            return
+                        }
+                        let tx=Double(value.translation.width), ty=Double(value.translation.height)
+                        if hypot(tx,ty) > LiveStageMove.dragThresholdPoints {
+                            cancelLongPress()
+                            if !capture.media.busy,let anchor=stage.customAnchor(at:value.location){customXYZ=anchor}
+                        } else if !capture.media.busy {
+                            armLongPress()
+                        }
                         return
                     }
                     if let image=customImage {
@@ -202,6 +228,17 @@ struct MagicScreen: View {
                     let manipulated=liveDragging || pinchActive || suppressTap
                     let didManipulate = manipulated || liveMoving
                     liveDragging=false;liveMoving=false;suppressTap=false
+                    if customScene != nil {
+                        // No.049: a tap on the imported model (no hold-move, no scrub drag) sets the
+                        // mouth anchor to exactly the surface point under the finger.
+                        let travel=hypot(Double(value.translation.width),Double(value.translation.height))
+                        if !didManipulate,travel <= LiveStageMove.dragThresholdPoints,!capture.media.busy,
+                           let anchor=stage.customAnchor(at:value.location){
+                            customXYZ=anchor
+                            capture.haptics.play(.panelToggle)
+                        }
+                        return
+                    }
                     guard customScene == nil,customImage == nil,!didManipulate else{ return }
                     if autoTrack && capture.selectFace(at:value.location,in:geo.size) { return }
                     autoTrack = false
@@ -230,6 +267,14 @@ struct MagicScreen: View {
                     Button { guard !capture.media.busy else{return}; touch=false;autoTrack = true; origin = capture.front ? CGPoint(x:0.5,y:0.32) : CGPoint(x:0.5,y:0.42); capture.sfx.ui("ui_switch_camera");capture.haptics.play(.cameraSwitch);capture.switchCamera() } label: { Image(systemName:"camera.rotate").font(.title2).frame(width:48,height:48) }.accessibilityLabel(tr("カメラ切替"))
                 }.padding(12).glassPanel(18) }
                 if displayMode == 0 && !capture.cameraStatus.isEmpty && !StoreShotFixture.on { Text(capture.cameraStatus).font(.caption).padding(8).background(.black.opacity(0.8),in:Capsule()) }
+                // No.049: the built-in 3D model is parsed on a worker on first switch (the 2D fallback
+                // draws meanwhile). A small pill says it is loading and leaves the fallback visible.
+                if creature != 0 && customScene == nil && !stage.ready && !customLoading {
+                    HStack(spacing:6) {
+                        ProgressView().controlSize(.small).tint(.white)
+                        Text(tr("3Dモデルを準備中…")).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    }.padding(.horizontal,12).padding(.vertical,6).background(.black.opacity(0.72),in:Capsule())
+                }
                 Spacer()
                 HStack(spacing:8) {
                     Spacer()
@@ -238,7 +283,7 @@ struct MagicScreen: View {
                     // No.046: once the creature has been moved by 長押しドラッグ, a compact round
                     // 位置を戻す button (viewfinder icon, accessibility label — no text to overflow in
                     // any of the 12 languages at AX1) appears beside the 体 / 顔 pill.
-                    if displayMode != 2 && creature != 0 && customScene == nil && liveOffset != .zero {
+                    if displayMode != 2 && (creature != 0 || customScene != nil) && liveOffset != .zero {
                         Button { liveOffset = .zero; capture.haptics.play(.panelToggle) } label: {
                             Image(systemName: "viewfinder").frame(width: 44, height: 44).background(.black.opacity(0.72), in: Circle())
                         }.accessibilityLabel(tr("位置を戻す"))
@@ -330,6 +375,30 @@ struct MagicScreen: View {
                 }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*CGFloat(SettingsPanelLayout.maxHeightFactor)).fixedSize(horizontal:false,vertical:true).settingsGlassPanel(CGFloat(SettingsPanelLayout.cornerRadius))
                 }
             }.padding(12).foregroundStyle(.white)
+            // No.049: 読み込み中 meter — visible at a glance while a GLB / image is read, decoded and
+            // built into the live stage. Non-interactive (`allowsHitTesting(false)`) so it never
+            // blocks a gesture, and it disappears the moment the import succeeds or fails.
+            if customLoading {
+                VStack(spacing:10) {
+                    HStack(spacing:8) {
+                        ProgressView().controlSize(.small).tint(.white)
+                        Text(tr("読み込み中…")).font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                        Spacer(minLength:4)
+                        Text("\(Int((min(1,max(0,customLoadProgress))*100).rounded()))%").font(.subheadline.monospacedDigit()).lineLimit(1)
+                    }
+                    ProgressView(value: min(1,max(0,customLoadProgress))).tint(.orange)
+                        .accessibilityLabel(tr("読み込み中…"))
+                    Text(tr(customLoadStepKey)).font(.caption.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.75).fixedSize(horizontal:false,vertical:true)
+                    Text(tr("端末内で処理中・外部には送信しません")).font(.caption2).foregroundStyle(.white.opacity(0.80)).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                }
+                .padding(16)
+                .frame(maxWidth:300)
+                .background(.black.opacity(0.82),in:RoundedRectangle(cornerRadius:18,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:18,style:.continuous).stroke(Color.white.opacity(0.24),lineWidth:1))
+                .allowsHitTesting(false)
+                .accessibilityElement(children:.combine)
+                .accessibilityLabel(tr("読み込み中…"))
+            }
         }.preferredColorScheme(.dark)
         .fullScreenCover(isPresented:$showAR,onDismiss:{ if phase == .active { capture.resumeAfterAR() } }) { ARPlacementScreen(capture:capture) }
         .sheet(isPresented:$proSheet){ ProScreen() }
@@ -340,7 +409,7 @@ struct MagicScreen: View {
                 importURL(url,glb:url.pathExtension.lowercased()=="glb")
             }catch {customIssue = .corruptContainer;customMessage=""}
         }
-        .onChange(of:creature){value in if value != 0 {invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID()}
+        .onChange(of:creature){value in liveOffset = .zero; if value != 0 {invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customRevision=UUID()}
             // No.028: a 3D creature already costs a SceneKit pass per frame; the face pass drops
             // to 6 Hz so the camera keeps its headroom on older phones.
             capture.setAnalysisRate(value != 0 ? 6 : 10)
@@ -387,9 +456,10 @@ struct MagicScreen: View {
     // not become a rotate drag (10 pt) or a pinch, the creature is grabbed with a light haptic and
     // every following movement moves its screen position (liveOffset → CreatureStage setStageOffset).
     private func armLongPress() {
-        guard longPressWork == nil, !liveDragging, !pinchActive, !suppressTap, creature != 0, customScene == nil else { return }
+        // No.046: built-in T-Rex / dragon. No.049: the imported MY MAGIC CREATURE model too.
+        guard longPressWork == nil, !liveDragging, !pinchActive, !suppressTap, creature != 0 || customScene != nil else { return }
         let work = DispatchWorkItem {
-            guard !liveDragging, !pinchActive, !suppressTap, !liveMoving, creature != 0, customScene == nil else { return }
+            guard !liveDragging, !pinchActive, !suppressTap, !liveMoving, creature != 0 || customScene != nil else { return }
             liveMoving = true
             moveStartOffset = liveOffset
             moveAnchor = liveTranslation
@@ -402,58 +472,91 @@ struct MagicScreen: View {
         longPressWork?.cancel()
         longPressWork = nil
     }
+    // No.049: phase caption under the loading bar (the catalog holds all three in 12 languages).
+    private var customLoadStepKey:String {
+        if customLoadProgress < 0.30 { return "ファイルを読み込み中…" }
+        if customLoadIs3D && customLoadProgress < 0.75 { return "3Dモデルを解析中…" }
+        return "シーンを準備中…"
+    }
+    // No.049: progress from the import workers (main thread, only while this token is current).
+    private func loadProgress(_ token:UUID,_ value:Double) {
+        DispatchQueue.main.async {
+            guard token == self.importGeneration else { return }
+            self.customLoading = true
+            self.customLoadProgress = value
+        }
+    }
+    private func finishLoading() {
+        customLoading = false
+        customLoadProgress = 0
+    }
     // No.025-B: the importer is part of the shipping screen. Reading, validating and building the
     // SceneKit scene all happen off the main thread (a 30 MB file would otherwise stall the live
     // camera), and the answer lands as either a reason from CustomCreatureIssue or a ready scene.
     // No.026-A: discard superseded worker results instead of replacing a newer selection.
     private func invalidateImport() {
         importGeneration=UUID()
+        finishLoading()
         if customMessage == tr("読み込み中…") { customMessage="" }
     }
     private func beginImport()->UUID {
         let token=UUID();importGeneration=token
         customIssue=nil;customMessage=tr("読み込み中…")
+        customLoading=true;customLoadProgress=0.06
         return token
     }
     private func importURL(_ url:URL, glb:Bool) {
         guard !capture.media.busy else{return}
+        customLoadIs3D=glb
         let token=beginImport()
         DispatchQueue.global(qos:.userInitiated).async {
             let bytes:Data
             do { bytes=try CustomImportFile.read(url,limit:(glb ? 30:15)*1024*1024) }
             catch CustomImportFile.Failure.tooLarge { self.onMain(.failure(.tooLarge),token:token);return }
             catch { self.onMain(.failure(.corruptContainer),token:token);return }
+            self.loadProgress(token,0.32)
             self.importBytes(bytes,glb:glb,anchor:glb ? [0.5,0.65,0.5]:[0.5,0.35,0],scale:0.65,token:token)
         }
     }
     private func applyCustom(_ saved:CustomSavedAsset) {
         guard saved.valid,!capture.media.busy else{return}
+        customLoadIs3D=saved.glb
         let token=beginImport()
         DispatchQueue.global(qos:.userInitiated).async {
             self.importBytes(saved.bytes,glb:saved.glb,anchor:saved.anchor,scale:saved.scale,yaw:saved.yaw ?? 0,token:token)
         }
     }
     private func importBytes(_ bytes:Data, glb:Bool, anchor:[Double], scale:Double, yaw:Double=0, token:UUID) {
+        loadProgress(token,0.45)
         if glb {
             // No.026-E: one decode answers both "is it supported?" and "what geometry?"; the
             // scene is built from the validated numbers instead of decoding the file twice.
             do {
                 let mesh=try CustomStaticMesh.decode(bytes)
+                loadProgress(token,0.72)
                 guard let scene=CustomImportRender.scene(mesh) else{onMain(.failure(.malformed),token:token);return}
-                onMain(.success((scene,nil,bytes,anchor,scale,yaw)),token:token)
+                loadProgress(token,0.90)
+                // No.049: start with the model's own mouth when its geometry names one (a rigged
+                // breath / mouth socket, or the front-most point of the central band for a static
+                // mesh) instead of the bounding-box centre that put the fire on the chest.
+                let mouth=mesh.mouthAnchor ?? anchor
+                onMain(.success((scene,nil,bytes,mouth,scale,yaw)),token:token)
             } catch let error as CustomStaticMesh.Failure {
                 if case .issue(let issue)=error { onMain(.failure(issue),token:token) }
                 else { onMain(.failure(.malformed),token:token) }
             } catch { onMain(.failure(.malformed),token:token) }
         }else{
+            loadProgress(token,0.62)
             guard let image=CustomImportRender.image(bytes) else{onMain(.failure(.imageUnsupported),token:token);return}
+            loadProgress(token,0.90)
             onMain(.success((nil,image,bytes,anchor,scale,0)),token:token)
         }
     }
     private func onMain(_ result:Result<(SCNScene?,UIImage?,Data,[Double],Double,Double),CustomCreatureIssue>,token:UUID) {
         DispatchQueue.main.async {
             guard token == self.importGeneration else{return}
-            guard !self.capture.media.busy else{self.customMessage="";return}
+            guard !self.capture.media.busy else{self.customMessage="";self.finishLoading();return}
+            self.finishLoading()
             switch result {
             case .failure(let issue): self.customIssue=issue;self.customMessage=""
             case .success(let value):
@@ -461,6 +564,9 @@ struct MagicScreen: View {
                 self.touch=false;self.creature=0
                 if let scene {
                     self.customImage=nil;self.customScene=scene;self.customXYZ=anchor;self.customYaw=yaw
+                    // No.049: a newly placed model starts where it is framed, not where the previous
+                    // one was dragged to.
+                    self.liveOffset = .zero
                     // No.047: a newly loaded GLB starts square-on at standard size. The shared
                     // モデル調整 values (左右の向き / 上下の向き / 大きさ) are kept from the built-in
                     // creature or AR, so a stored yaw/pitch/scale made the imported model arrive
@@ -488,7 +594,7 @@ struct MagicScreen: View {
         let scene=CustomImportRender.scene(mesh)
         NSLog("CUSTOM_IMPORT ok bytes=%d vertices=%d triangles=%d scene=%d",bytes.count,mesh.positions.count/3,mesh.indices.count/3,scene != nil ? 1:0)
     }
-    private func removeCustom(){invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customYaw=0;customRevision=UUID();customIssue=nil;customMessage=tr("取り除きました")}
+    private func removeCustom(){invalidateImport();customImage=nil;customScene=nil;customBytes=nil;customYaw=0;customRevision=UUID();customIssue=nil;customMessage=tr("取り除きました");liveOffset = .zero}
     private func saveCustom(){
         guard let bytes=customBytes else{return}
         do{let is3D=customScene != nil
@@ -1318,7 +1424,21 @@ struct MagicParticles: View {
                     }
                     if showAnchor && power<=0.025 {
                         let p:CGPoint? = custom3D ? customMouthPoint : customRect(size).map{CGPoint(x:$0.minX+$0.width*customAnchor.x,y:$0.minY+$0.height*customAnchor.y)}
-                        if let p {ctx.stroke(Path(ellipseIn:CGRect(x:p.x-8,y:p.y-8,width:16,height:16)),with:.color(.white),lineWidth:1.5)}
+                        if let p {
+                            // No.049: the mouth marker reads at a glance — a 24 pt white ring (the
+                            // Build 32 ring was a 16 pt hairline) and, for an imported 3D model, a
+                            // faint pulsing halo plus a warm centre dot so it is clear that a tap on
+                            // the snout puts the mouth (and the fire) right there.
+                            if custom3D {
+                                let pulse=CGFloat(0.5+0.5*sin(now.timeIntervalSinceReferenceDate*4.2))
+                                let halo:CGFloat=18+pulse*3
+                                ctx.stroke(Path(ellipseIn:CGRect(x:p.x-halo,y:p.y-halo,width:halo*2,height:halo*2)),with:.color(.white.opacity(0.34-0.20*pulse)),lineWidth:1.5)
+                                ctx.stroke(Path(ellipseIn:CGRect(x:p.x-12,y:p.y-12,width:24,height:24)),with:.color(.white),lineWidth:2.5)
+                                ctx.fill(Path(ellipseIn:CGRect(x:p.x-2.5,y:p.y-2.5,width:5,height:5)),with:.color(Color(red:1,green:0.82,blue:0.35)))
+                            } else {
+                                ctx.stroke(Path(ellipseIn:CGRect(x:p.x-8,y:p.y-8,width:16,height:16)),with:.color(.white),lineWidth:1.5)
+                            }
+                        }
                     }
                     if let batch {ctx.draw(Image(uiImage:batch),in:CGRect(origin:.zero,size:size));return}
                     // No.024: light spill. Every particle lays down an additive glow before the

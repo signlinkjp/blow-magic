@@ -75,6 +75,8 @@ final class CreatureStageHandle: ObservableObject {
         stageOffsetX = x.isFinite ? x : 0
         stageOffsetY = y.isFinite ? y : 0
         controller?.setStageOffset(x: stageOffsetX, y: stageOffsetY)
+        // No.049: the imported (MY MAGIC CREATURE) stage takes the same 長押しドラッグ offset.
+        customView?.setStageOffset(x: stageOffsetX, y: stageOffsetY)
     }
 
     func mouthRay() -> (point: CGPoint, direction: CGPoint)? { controller?.mouthRay() }
@@ -155,6 +157,16 @@ final class CreatureStageUIView: UIView {
     private var autoBodyPitch:Double=0
     private var autoBreath:Double=0
     private var customBaseScale:Double=1
+    /// No.049: 長押しドラッグで位置を移動 for the imported model — the same view-point offset the
+    /// built-in CreatureStageController receives (LiveStageMove), applied to the rig, the contact
+    /// shadow and (through mesh.convertPosition) the cached mouth anchor.
+    private var stageOffsetX:Double=0
+    private var stageOffsetY:Double=0
+    /// No.049: solver placement values kept for the offset maths (refreshed in applyCustomStage).
+    private var customRigY:Double=0
+    private var customFeetY:Double=0
+    private var customCameraDistance:Double=0
+    private var customFovDegrees:Double=42
     /// No.034: renders the imported scene offscreen at the output size (see customSnapshot).
     private var customRenderer:SCNRenderer?
     /// No.028: bumps on every 3D selection so a slower worker result cannot replace a newer one.
@@ -201,6 +213,13 @@ final class CreatureStageUIView: UIView {
             if adjustChanged { controller?.setModelAdjust(scale: nextScale, pitch: nextPitch, yaw: nextYaw) }
         }
     }
+    /// No.049: 長押しドラッグ offset of the imported model (view points from the framing position).
+    func setStageOffset(x:Double,y:Double) {
+        let nx=x.isFinite ? x:0, ny=y.isFinite ? y:0
+        if abs(nx-stageOffsetX)<0.0001 && abs(ny-stageOffsetY)<0.0001 { return }
+        stageOffsetX=nx;stageOffsetY=ny
+        if customScene != nil { applyCustomAdjust() }
+    }
     /// No.038: imported-model path of the モデル調整 controls.
     private func applyCustomAdjust() {
         guard let rig=customRig else{return}
@@ -212,6 +231,19 @@ final class CreatureStageUIView: UIView {
         rig.simdOrientation=simd_quatf(angle:yaw,axis:simd_float3(0,1,0)) * simd_quatf(angle:pitch,axis:simd_float3(1,0,0))
         let swell=Float(1+AutoShowCore.meshBreathAmount*autoBreath)
         rig.scale=SCNVector3(Float(customBaseScale)*swell,Float(customBaseScale)*swell,Float(customBaseScale)*swell)
+        // No.049: the built-in stage pre-multiplies a camera-plane offset onto its root; the imported
+        // model gets the same screen-point move through LiveStageMove on the rig position (its
+        // camera looks straight ahead from +Z, so yaw and pitch are 0), the contact shadow moves
+        // with it and the cached mouth anchor is re-converted below so every cast still starts at
+        // the mouth point the marker shows.
+        let world=LiveStageMove.worldOffset(offsetX: stageOffsetX, offsetY: stageOffsetY,
+                                           cameraYawDegrees: 0, cameraPitchDegrees: 0,
+                                           cameraDistance: customCameraDistance, fovDegrees: customFovDegrees,
+                                           viewHeight: Double(bounds.height))
+        rig.position=SCNVector3(Float(world.x),Float(customRigY)+Float(world.y),Float(world.z))
+        if let shadow=customShadow {
+            shadow.position=SCNVector3(Float(world.x),Float(customFeetY)+Float(world.y),Float(world.z))
+        }
         applyAnchorWorld()
     }
     /// No.044: 自動モード pose for the imported (boneless) model, called per frame from the LIVE
@@ -352,6 +384,8 @@ final class CreatureStageUIView: UIView {
                                                    viewWidth:Double(bounds.width),viewHeight:Double(bounds.height)) else{return}
         customStageKey=key
         customBoundsLo=lo;customBoundsHi=hi;customHasBounds=true
+        // No.049: keep the solver values for the 長押しドラッグ offset (applyCustomAdjust).
+        customRigY=placed.rigY;customFeetY=placed.feetY;customCameraDistance=placed.cameraDistance;customFovDegrees=placed.fovDegrees
         mesh.position=SCNVector3(-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-(lo.z+hi.z)/2)
         customBaseScale=placed.scale*modelScaleValue
         rig.scale=SCNVector3(Float(customBaseScale),Float(customBaseScale),Float(customBaseScale))
@@ -409,17 +443,29 @@ final class CreatureStageUIView: UIView {
     func customMouth()->CGPoint? {
         guard customScene != nil,customAnchorValid,bounds.width>0,bounds.height>0 else{return nil}
         let p=sceneView.projectPoint(customAnchorWorld)
-        guard p.x.isFinite,p.y.isFinite,p.z.isFinite,p.z>=0,p.z<=1,p.x>=0,p.y>=0,p.x<=Float(bounds.width),p.y<=Float(bounds.height) else{return nil}
-        return CGPoint(x:CGFloat(p.x),y:CGFloat(p.y))
+        guard p.x.isFinite,p.y.isFinite,p.z.isFinite,p.z>=0,p.z<=1 else{return nil}
+        // No.049: an anchor projected just past a screen edge (large 大きさ, a turned model or a
+        // 長押しドラッグを移動した model) still casts from the nearest on-screen point instead of
+        // silently blocking every cast (`customMouth()` used to return nil → power forced to 0).
+        return CGPoint(x:min(bounds.width,max(0,CGFloat(p.x))),y:min(bounds.height,max(0,CGFloat(p.y))))
     }
     func customAnchor(at point:CGPoint)->[Double]? {
-        guard let scene=customScene,let mesh=customMesh,customHasBounds,
-              let hit=sceneView.hitTest(point,options:[.firstFoundOnly:true]).first(where:{result in
-                  var current:SCNNode?=result.node
-                  while let item=current {if item === mesh{return true};current=item.parent}
-                  return false
-              }) else{return nil}
-        let p=mesh.convertPosition(hit.localCoordinates,from:hit.node)
+        guard customScene != nil,let mesh=customMesh,customHasBounds else{return nil}
+        // No.049: every hit is searched (the old single-nearest-hit request returned only the
+        // nearest object of the whole stage, so a hit on the contact-shadow plane — or any other
+        // stage node in front of the model — made the surface tap do nothing). The nearest surface
+        // that belongs to the imported model wins and its world point is converted back to the
+        // mesh's own space, the same space the cached bounds were taken in, so the marker lands
+        // exactly under the finger.
+        let hits=sceneView.hitTest(point,options:[SCNHitTestOption.searchMode:SCNHitTestSearchMode.all.rawValue])
+        var chosen:SCNHitTestResult?=nil
+        for result in hits {
+            var current:SCNNode?=result.node
+            while let item=current {if item === mesh {chosen=result;break};current=item.parent}
+            if chosen != nil {break}
+        }
+        guard let hit=chosen else{return nil}
+        let p=mesh.convertPosition(hit.worldCoordinates,from:nil)
         let lo=customBoundsLo,hi=customBoundsHi
         func coord(_ v:Float,_ a:Float,_ b:Float)->Double{b-a>0.000001 ? Double(min(1,max(0,(v-a)/(b-a)))):0.5}
         return [coord(p.x,lo.x,hi.x),coord(p.y,lo.y,hi.y),coord(p.z,lo.z,hi.z)]

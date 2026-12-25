@@ -170,6 +170,11 @@ enum MagicLanguage {
     static var index:Int { codes.firstIndex(of:UserDefaults.standard.string(forKey:"magic.language") ?? "ja") ?? 0 }
     static var currentName:String {names[index]}
     static let catalog:[String:[String]] = [
+        "ファイルを読み込み中…": ["ファイルを読み込み中…","Reading file…","正在读取文件…","正在讀取檔案…","파일을 불러오는 중…","Leyendo archivo…","Lecture du fichier…","Datei wird gelesen…","Lendo arquivo…","Lettura del file…","กำลังอ่านไฟล์…","Đang đọc tệp…"],
+        "3Dモデルを解析中…": ["3Dモデルを解析中…","Analysing 3D model…","正在解析3D模型…","正在解析3D模型…","3D 모델 분석 중…","Analizando modelo 3D…","Analyse du modèle 3D…","3D-Modell wird analysiert…","Analisando modelo 3D…","Analisi del modello 3D…","กำลังวิเคราะห์โมเดล 3D…","Đang phân tích mô hình 3D…"],
+        "シーンを準備中…": ["シーンを準備中…","Preparing the scene…","正在准备场景…","正在準備場景…","장면 준비 중…","Preparando la escena…","Préparation de la scène…","Szene wird vorbereitet…","Preparando a cena…","Preparazione della scena…","กำลังเตรียมฉาก…","Đang chuẩn bị cảnh…"],
+        "3Dモデルを準備中…": ["3Dモデルを準備中…","Preparing 3D model…","正在准备3D模型…","正在準備3D模型…","3D 모델 준비 중…","Preparando modelo 3D…","Préparation du modèle 3D…","3D-Modell wird vorbereitet…","Preparando modelo 3D…","Preparazione del modello 3D…","กำลังเตรียมโมเดล 3D…","Đang chuẩn bị mô hình 3D…"],
+        "端末内で処理中・外部には送信しません": ["端末内で処理中・外部には送信しません","Processed on this device — nothing is sent out","在本机处理，不会向外部发送","在本機處理，不會傳送到外部","기기 안에서 처리 · 외부로 전송하지 않습니다","Se procesa en el dispositivo: no se envía nada","Traitement sur l’appareil — rien n’est envoyé","Wird auf dem Gerät verarbeitet – nichts wird gesendet","Processado no aparelho — nada é enviado","Elaborato sul dispositivo: niente viene inviato","ประมวลผลในเครื่อง ไม่มีการส่งออกไปภายนอก","Xử lý trên thiết bị — không gửi ra ngoài"],
         "魔法の大きさ": ["魔法の大きさ","Spell size","魔法大小","魔法大小","마법 크기","Tamaño de la magia","Taille du sort","Zaubergröße","Tamanho da magia","Dimensione magia","ขนาดเวทมนตร์","Cỡ phép"],
         "自動モード": ["自動モード","Auto mode","自动模式","自動模式","자동 모드","Modo automático","Mode auto","Auto-Modus","Modo automático","Modalità automatica","โหมดอัตโนมัติ","Chế độ tự động"],
         "手動モード": ["手動モード","Manual mode","手动模式","手動模式","수동 모드","Modo manual","Mode manuel","Manueller Modus","Modo manual","Modalità manuale","โหมดแมนนวล","Chế độ thủ công"],

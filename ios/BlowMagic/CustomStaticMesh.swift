@@ -40,6 +40,12 @@ struct CustomMeshPart {
 
 struct CustomStaticMesh {
     let parts: [CustomMeshPart]
+    /// No.049: a suggested mouth anchor, normalised 0…1 against the decoded bounds exactly like the
+    /// X / Y / Z anchor sliders. Filled from the model's own rig when it names a breath / mouth
+    /// socket (posed with the same first-animation-frame matrices that skin the mesh), otherwise
+    /// from the front-most point of the central band (the muzzle of a static mesh). Nil when the
+    /// model gives no usable hint — the caller keeps the old bounding-box default.
+    var mouthAnchor: [Double]? = nil
     enum Failure: Error { case issue(CustomCreatureIssue) }
 
     var positions: [Float] { parts.flatMap { $0.positions } }
@@ -333,6 +339,10 @@ struct CustomStaticMesh {
         var parts = [CustomMeshPart]()
         var totalVertices = 0
         var totalIndices = 0
+        // No.049: the first node that carries a mesh (its world matrix maps the rig sockets back
+        // into the same space the decoded vertices live in) and whether that mesh was skinned.
+        var meshNodeIndex = -1
+        var meshNodeSkinned = false
 
         func embeddedPNG(_ imageIndex: Int) throws -> Data {
             if let cached = imageCache[imageIndex] { return cached }
@@ -363,6 +373,7 @@ struct CustomStaticMesh {
         for nodeIndex in 0..<nodes.count {
             let node = try dict(nodes[nodeIndex])
             guard let meshValue = node["mesh"] else { continue }
+            if meshNodeIndex < 0 { meshNodeIndex = nodeIndex; meshNodeSkinned = (node["skin"] != nil) }
             let meshIndex = try int(meshValue)
             guard meshIndex < meshes.count else { throw fail(.malformed) }
             let mesh = try dict(meshes[meshIndex])
@@ -582,6 +593,65 @@ struct CustomStaticMesh {
             }
         }
         guard !parts.isEmpty else { throw fail(.malformed) }
-        return CustomStaticMesh(parts: parts)
+        // No.049: a named breath / mouth socket in the model's own rig (Ashwing's `breath_socket`),
+        // posed with the same animation frame-0 world matrices that skin the mesh and brought into
+        // the mesh space the decoded vertices were baked in (inverse(meshWorld) when skinned, world
+        // space for a static node). The first match wins; no socket → the static-mesh heuristic.
+        var suggested: [Float]? = nil
+        let socketNames = ["breath_socket", "breathsocket", "mouth_socket", "mouthsocket", "mouth", "muzzle"]
+        socketLoop: for name in socketNames {
+            for (index, value) in nodes.enumerated() {
+                guard let node = value as? [String: Any], let raw = node["name"] as? String,
+                      raw.lowercased().contains(name), let socket = world[index], socket.count == 16 else { continue }
+                if meshNodeSkinned, let mesh = world[meshNodeIndex], let toMesh = inverse(mesh) {
+                    let local = multiply(toMesh, socket)
+                    suggested = [local[12], local[13], local[14]]
+                } else {
+                    suggested = [socket[12], socket[13], socket[14]]
+                }
+                break socketLoop
+            }
+        }
+        return CustomStaticMesh(parts: parts, mouthAnchor: suggestMouthAnchor(parts: parts, suggested: suggested))
+    }
+
+    /// No.049: suggested mouth anchor, normalised 0…1 to the decoded bounds (the same mapping the
+    /// X / Y / Z anchor sliders use, so `applyAnchorWorld()` puts the marker on that surface point).
+    /// With no `suggested` socket point, a static mesh uses the front-most (+Z) vertex of its
+    /// central band — the muzzle of a dragon facing +Z. Nil when neither exists.
+    static func suggestMouthAnchor(parts: [CustomMeshPart], suggested: [Float]?) -> [Double]? {
+        var lo = [Float](repeating: .infinity, count: 3)
+        var hi = [Float](repeating: -.infinity, count: 3)
+        for part in parts {
+            for i in stride(from: 0, to: part.positions.count, by: 3) {
+                for k in 0..<3 {
+                    lo[k] = min(lo[k], part.positions[i+k]); hi[k] = max(hi[k], part.positions[i+k])
+                }
+            }
+        }
+        func normalised(_ p: [Float]) -> [Double]? {
+            var out = [Double](repeating: 0.5, count: 3)
+            for k in 0..<3 {
+                let span = hi[k] - lo[k]
+                guard p[k].isFinite, span > 0.000001 else { return nil }
+                out[k] = Double(min(1, max(0, (p[k] - lo[k]) / span)))
+            }
+            return out
+        }
+        if let suggested, suggested.count == 3, let anchor = normalised(suggested) { return anchor }
+        let width = hi[0] - lo[0], height = hi[1] - lo[1]
+        guard width > 0.000001, height > 0.000001, hi[2] - lo[2] > 0.000001 else { return nil }
+        let centreX = (hi[0] + lo[0]) * 0.5
+        var best: [Float]? = nil
+        for part in parts {
+            for i in stride(from: 0, to: part.positions.count, by: 3) {
+                let x = part.positions[i], y = part.positions[i + 1], z = part.positions[i + 2]
+                guard abs(x - centreX) <= width * 0.20,
+                      y >= lo[1] + height * 0.35, y <= lo[1] + height * 0.70 else { continue }
+                if best == nil || z > best![2] { best = [x, y, z] }
+            }
+        }
+        guard let front = best else { return nil }
+        return normalised(front)
     }
 }

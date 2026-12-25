@@ -145,3 +145,9 @@ python3 tests/no047_build31_contract.py
 # No.048 (Build 32): MY MAGIC CREATURE 真因修正 (clean built-in-style live stage / cached bounds+anchor / bounded mouth light) + カクカク対策.
 echo "== No.048 Build 32 custom GLB clean stage + per-tick cost"
 python3 tests/no048_build32_contract.py
+
+# No.049 (Build 33): 読み込み中メーター + カスタムキャラの長押し移動 + 口の位置アンカー (自動ソケット/筒先推定).
+echo "== No.049 Build 33 loading meter / custom long-press move / mouth anchor"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/CustomStaticMesh.swift ios/BlowMagic/CustomCreaturePreflight.swift tests/custom_anchor/main.swift -o "$D/custom-anchor"
+"$D/custom-anchor"
+python3 tests/no049_build33_contract.py

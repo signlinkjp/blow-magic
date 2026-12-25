@@ -126,7 +126,7 @@ checks = {
     'reset 位置を戻す (model panel + pill row when moved) and the 長押しドラッグで位置を移動 hint':
         'Button(tr("位置を戻す")) { liveOffset = .zero; capture.haptics.play(.panelToggle) }' in magic
         and 'Text(tr("長押しドラッグで位置を移動"))' in magic
-        and 'if displayMode != 2 && creature != 0 && customScene == nil && liveOffset != .zero {' in magic
+        and 'if displayMode != 2 && (creature != 0 || customScene != nil) && liveOffset != .zero {' in magic
         and magic.count('accessibilityLabel(tr("位置を戻す"))') == 2
         and '位置を戻す' in catalog['strings'] and len(catalog['strings']['位置を戻す']) == 12
         and '長押しドラッグで位置を移動' in catalog['strings'] and len(catalog['strings']['長押しドラッグで位置を移動']) == 12
@@ -213,9 +213,9 @@ checks = {
         and 'langLabel=tr("言語")' in kotlin,
 
     # ---------------------------------------------------------------- 5. build + wiring
-    'Build 32 version bump (1.0.3 / CURRENT_PROJECT_VERSION 32 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '32'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 32') == 2
+    'Build 33 version bump (1.0.3 / CURRENT_PROJECT_VERSION 33 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '33'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 33') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
     'No.046 contract is wired into run-no007.sh':
         'python3 tests/no046_build30_contract.py' in run_no007,

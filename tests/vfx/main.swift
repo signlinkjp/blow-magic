@@ -554,4 +554,15 @@ check(fullRadiusOld * FireNozzle.rootRadius < fullRadiusOld * 0.25
       "No.046 root particle radius is ~20% at the lips and back to full size downstream")
 check(FireNozzle.glowScale == 0.5 && FireNozzle.glowScale > 0 && FireNozzle.glowScale < 1,
       "No.046 nozzle glow radius is half of Build 29 (halo stays on the flame, not over the face)")
+// No.049: the imported (MY MAGIC CREATURE) stage reuses LiveStageMove.worldOffset with its own
+// solver camera distance (e.g. the compact black dragon: 4.41) — same maths, yaw/pitch 0.
+let wCustom = LiveStageMove.worldOffset(offsetX: 100, offsetY: 0, cameraYawDegrees: 0, cameraPitchDegrees: 0,
+                                        cameraDistance: 4.41, fovDegrees: 42, viewHeight: 852)
+let wppCustom = 2 * 4.41 * tan(42.0 * .pi / 360) / 852
+check(close(wCustom.x, 100 * wppCustom) && close(wCustom.y, 0) && close(wCustom.z, 0),
+      "No.049 custom stage offset uses LiveStageMove at the imported model's camera distance")
+let wCustomY = LiveStageMove.worldOffset(offsetX: 0, offsetY: 60, cameraYawDegrees: 0, cameraPitchDegrees: 0,
+                                          cameraDistance: 4.41, fovDegrees: 42, viewHeight: 852)
+check(close(wCustomY.y, -60 * wppCustom) && close(wCustomY.x, 0) && close(wCustomY.z, 0),
+      "No.049 custom stage offset moves up/down along camera up (negative screen y)")
 print("VFX core Swift \(checks) PASS")
