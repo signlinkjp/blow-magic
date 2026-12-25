@@ -29,8 +29,17 @@ struct CustomStagePlacement {
 
     /// Share of the screen height the character occupies (built-ins: dragon body 33.5%, T-Rex 54%).
     static let heightFraction = 0.50
-    /// Where the feet sit, as a fraction from the top. The LIVE panel starts below this.
+    /// Where the feet sit, as a fraction from the top (👀 viewing mode / no settings panel).
     static let groundFraction = 0.66
+    /// No.050: the LIVE settings panel (displayMode 0 full / 1 compact) covers the bottom half of
+    /// the screen — on the 18:05 Build 33 device recording its top edge sits at 52% of the height.
+    /// With the panel open the imported character is framed ABOVE it instead: feet never lower than
+    /// `panelFeetMaxFraction` (just over the panel edge) and the whole character centred on
+    /// `panelCenterFraction` in the clear upper area. Build 33 kept feet at 66% (groundFraction),
+    /// so the re-imported dragon sat behind the glass (「画面の下側（半透明パネルの後ろ）に潜って見切れる」).
+    static let panelFeetMaxFraction = 0.50
+    static let panelCenterFraction = 0.33
+    static let panelHeightFraction = 0.34
     /// Widest silhouette allowed, as a share of the visible width.
     static let widthFraction = 0.92
     /// The same vertical field of view the built-in stage camera uses.
@@ -38,9 +47,35 @@ struct CustomStagePlacement {
     /// The model turns around its own centre, so a quarter turn cannot leave it clipped.
     static let yawMargin = 1.06
 
+    /// No.050: how the solver frames the character on screen.
+    struct Frame: Equatable {
+        var heightFraction: Double
+        var groundFraction: Double
+        /// When set, the character's centre is placed at this screen fraction (from the top) and
+        /// its feet fall `screenHeight / 2` below it — never lower than `groundFraction` (the
+        /// bottom of the clear area). nil keeps the classic feet-on-`groundFraction` framing.
+        var centerFraction: Double? = nil
+    }
+
+    /// Standard framing when only the 👀 viewing controls are on screen (the No.029 numbers).
+    static let standard = Frame(heightFraction: heightFraction, groundFraction: groundFraction)
+    /// No.050: framing while the settings panel is open — centred in the clear area above it.
+    static let abovePanel = Frame(heightFraction: panelHeightFraction,
+                                  groundFraction: panelFeetMaxFraction,
+                                  centerFraction: panelCenterFraction)
+
+    /// No.050: the rig centre for a character standing on `feetY` at `大きさ` (modelScale). The
+    /// model is normalised to one unit tall, so scaling from the feet lifts the centre by
+    /// `0.5 × modelScale` — pinching resizes the imported model from its feet and the contact
+    /// shadow stays under them, the same way the built-in dragon / T-Rex resize.
+    static func rigCenterY(feetY: Double, modelScale: Double) -> Double {
+        feetY + 0.5 * modelScale
+    }
+
     static func solve(lo: (x: Double, y: Double, z: Double),
                       hi: (x: Double, y: Double, z: Double),
-                      viewWidth: Double, viewHeight: Double) -> Result? {
+                      viewWidth: Double, viewHeight: Double,
+                      frame: Frame = CustomStagePlacement.standard) -> Result? {
         let width = hi.x - lo.x, height = hi.y - lo.y, depth = hi.z - lo.z
         guard width.isFinite, height.isFinite, depth.isFinite,
               viewWidth > 1, viewHeight > 1 else { return nil }
@@ -56,13 +91,21 @@ struct CustomStagePlacement {
         // same model turned a quarter, would leave the frame.
         let scale = 1 / vertical
         let widest = max(width, depth) * yawMargin * scale
-        var distance = 0.5 / (tanHalf * heightFraction)
+        var distance = 0.5 / (tanHalf * frame.heightFraction)
         let halfWidth = distance * tanHalf * aspect
         if widest / 2 > halfWidth * widthFraction {
             distance *= (widest / 2) / (halfWidth * widthFraction)
         }
         let halfHeight = distance * tanHalf
-        let feetY = -(groundFraction - 0.5) * 2 * halfHeight
+        // No.050: how tall the (normalised) character actually appears on screen at this distance.
+        let screenHeight = 1 / (2 * halfHeight)
+        let feet: Double
+        if let center = frame.centerFraction {
+            feet = min(frame.groundFraction, center + screenHeight / 2)
+        } else {
+            feet = frame.groundFraction
+        }
+        let feetY = -(feet - 0.5) * 2 * halfHeight
         return Result(scale: scale,
                       rigY: feetY + 0.5,
                       feetY: feetY,

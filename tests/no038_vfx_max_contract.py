@@ -100,7 +100,7 @@ checks = {
         and 'ModelAdjustControls(scale:$scale,pitch:$pitch,yaw:$yaw,showYaw:true,scaleRange:0.1...5,yawEnabled:!faceMode)' in ar
         and 'ModelAdjustControls(scale:$modelScale,pitch:$modelPitch,yaw:$modelYaw,showYaw:true,scaleRange:MagicModelAdjust.scaleMin...MagicModelAdjust.scaleMax)' in magic,
     'LIVE passes scale / pitch / yaw into the 3D stage and the 2D fallback':
-        'CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw)' in magic
+        'CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw,panelOpen:displayMode != 2)' in magic
         and 'var modelScale:Double=MagicModelAdjust.scaleDefault' in stage
         and 'var modelPitch:Double=MagicModelAdjust.pitchDefault' in stage
         and 'var modelYaw:Double=0' in stage

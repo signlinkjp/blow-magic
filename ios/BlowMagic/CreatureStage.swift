@@ -100,15 +100,18 @@ struct CreatureStageView: UIViewRepresentable {
     var modelScale:Double=MagicModelAdjust.scaleDefault
     var modelPitch:Double=MagicModelAdjust.pitchDefault
     var modelYaw:Double=0
+    /// No.050: true while the LIVE settings panel (full or compact) is on screen — the imported
+    /// model is then framed in the clear upper area above the panel instead of behind its glass.
+    var panelOpen:Bool=false
 
     func makeUIView(context: Context) -> CreatureStageUIView {
         let view = CreatureStageUIView(handle: handle)
-        view.configure(kind:kind,custom:customScene,anchor:customAnchor,yaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw)
+        view.configure(kind:kind,custom:customScene,anchor:customAnchor,yaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw,panelOpen:panelOpen)
         return view
     }
 
     func updateUIView(_ view: CreatureStageUIView, context: Context) {
-        view.configure(kind:kind,custom:customScene,anchor:customAnchor,yaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw)
+        view.configure(kind:kind,custom:customScene,anchor:customAnchor,yaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw,panelOpen:panelOpen)
     }
 }
 
@@ -167,6 +170,8 @@ final class CreatureStageUIView: UIView {
     private var customFeetY:Double=0
     private var customCameraDistance:Double=0
     private var customFovDegrees:Double=42
+    /// No.050: the LIVE settings panel is on screen → frame the imported model above it.
+    private var customPanelOpen=false
     /// No.034: renders the imported scene offscreen at the output size (see customSnapshot).
     private var customRenderer:SCNRenderer?
     /// No.028: bumps on every 3D selection so a slower worker result cannot replace a newer one.
@@ -191,8 +196,9 @@ final class CreatureStageUIView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func configure(kind:Int,custom:SCNScene?,anchor:[Double],yaw:Double=0,modelScale:Double=MagicModelAdjust.scaleDefault,modelPitch:Double=MagicModelAdjust.pitchDefault,modelYaw:Double=0){
+    func configure(kind:Int,custom:SCNScene?,anchor:[Double],yaw:Double=0,modelScale:Double=MagicModelAdjust.scaleDefault,modelPitch:Double=MagicModelAdjust.pitchDefault,modelYaw:Double=0,panelOpen:Bool=false){
         self.anchor=anchor
+        customPanelOpen=panelOpen
         // No.048: only re-project the cached mouth anchor when the anchor itself changed.
         let anchorKey=anchor.map{"\($0)"}.joined(separator:",")
         if anchorKey != customAnchorKey { customAnchorKey=anchorKey; applyAnchorWorld() }
@@ -204,7 +210,11 @@ final class CreatureStageUIView: UIView {
         modelPitchValue=nextPitch
         modelYawValue=nextYaw
         if let custom {
-            if customScene !== custom { adoptCustom(custom) }
+            // No.050: adopt whenever the scene changed OR this view has no working stage yet (a
+            // re-created representable / an adoption that could not find the mesh). adoptCustom
+            // resolves the mesh from the preview scene or the adopted-mesh cache, so calling it
+            // again with the same scene rebuilds the live stage instead of emptying the SCNView.
+            if customScene !== custom || customStage == nil { adoptCustom(custom) }
             customYawValue=(yaw.isFinite && yaw >= -180 && yaw <= 180) ? yaw : 0
             applyCustomStage()
         }else{
@@ -261,7 +271,24 @@ final class CreatureStageUIView: UIView {
     /// same way as the built-in CreatureStageController.buildScene() + addLighting() + addCamera()
     /// + addContactShadow() — the exact combination that already draws the T-Rex and dragon over
     /// the live camera on device. The preview scene itself is never handed to the SCNView.
+    /// No.050: the imported "custom-mesh" node, remembered for the scene it came in. Build 33
+    /// moved the node out of the importer's preview scene on the first adoption
+    /// (`removeFromParentNode()`), so any later adoption of the same SCNScene — SwiftUI
+    /// re-creating the representable, a second configure, a stage lost mid-session — searched the
+    /// preview scene, found no `custom-mesh`, set `sceneView.scene=nil` and the character vanished
+    /// for good while the mouth ring and contact shadow stayed on screen (device recording 18:05:
+    /// the dragon showed for exactly one frame after the file pick). One cached mesh is kept, so
+    /// an adoption can always resolve the character again — and a new import replaces the entry.
+    private static var adoptedMesh:(scene:SCNScene,mesh:SCNNode)?
+    private static func customMeshNode(for custom:SCNScene)->SCNNode? {
+        if let hit=adoptedMesh,hit.scene === custom { return hit.mesh }
+        guard let mesh=custom.rootNode.childNode(withName:"custom-mesh",recursively:true) else { return nil }
+        adoptedMesh=(scene:custom,mesh:mesh)
+        return mesh
+    }
     private func adoptCustom(_ custom:SCNScene) {
+        // No.050: resolve the mesh FIRST and never tear down a working stage when it is missing.
+        guard let mesh=Self.customMeshNode(for:custom) else { return }
         controller?.stop();controller=nil;handle.controller=nil;handle.ready=false
         sceneView.delegate=nil;self.kind=0
         customRig?.removeFromParentNode();customMesh=nil;customRig=nil
@@ -274,10 +301,6 @@ final class CreatureStageUIView: UIView {
         customHasBounds=false;customAnchorValid=false;customStageKey="";customAnchorKey=""
         customLightIntensity=0;customLightTime=0;customStageStart=ProcessInfo.processInfo.systemUptime
         handle.customView=self
-        guard let mesh=custom.rootNode.childNode(withName:"custom-mesh",recursively:true) else {
-            sceneView.scene=nil;sceneView.isPlaying=false;customScene=nil
-            return
-        }
         mesh.removeFromParentNode()
         mesh.eulerAngles=SCNVector3Zero
         mesh.scale=SCNVector3(1,1,1)
@@ -376,20 +399,24 @@ final class CreatureStageUIView: UIView {
     private func applyCustomStage() {
         guard customScene != nil,let mesh=customMesh,let rig=customRig,let camera=customCamera,
               bounds.width>1,bounds.height>1 else{return}
-        let key="\(Int(bounds.width.rounded()))x\(Int(bounds.height.rounded()))|\(modelScaleValue)|\(modelPitchValue)|\(modelYawValue)|\(customYawValue)"
+        let key="\(Int(bounds.width.rounded()))x\(Int(bounds.height.rounded()))|\(modelScaleValue)|\(modelPitchValue)|\(modelYawValue)|\(customYawValue)|\(customPanelOpen ? "panel" : "clear")"
         if key == customStageKey, customHasBounds { return }
         guard let (lo,hi)=CustomStaticScene.bounds(of:mesh),
               let placed=CustomStagePlacement.solve(lo:(Double(lo.x),Double(lo.y),Double(lo.z)),
                                                    hi:(Double(hi.x),Double(hi.y),Double(hi.z)),
-                                                   viewWidth:Double(bounds.width),viewHeight:Double(bounds.height)) else{return}
+                                                   viewWidth:Double(bounds.width),viewHeight:Double(bounds.height),
+                                                   frame:customPanelOpen ? CustomStagePlacement.abovePanel : CustomStagePlacement.standard) else{return}
         customStageKey=key
         customBoundsLo=lo;customBoundsHi=hi;customHasBounds=true
         // No.049: keep the solver values for the 長押しドラッグ offset (applyCustomAdjust).
-        customRigY=placed.rigY;customFeetY=placed.feetY;customCameraDistance=placed.cameraDistance;customFovDegrees=placed.fovDegrees
+        // No.050: the rig centre follows the feet (feetY + 0.5 × 大きさ) so pinching resizes the
+        // imported model from its feet — ground line, contact shadow and mouth anchor stay put,
+        // the same way the built-in dragon / T-Rex resize.
+        customRigY=CustomStagePlacement.rigCenterY(feetY:placed.feetY,modelScale:modelScaleValue);customFeetY=placed.feetY;customCameraDistance=placed.cameraDistance;customFovDegrees=placed.fovDegrees
         mesh.position=SCNVector3(-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-(lo.z+hi.z)/2)
         customBaseScale=placed.scale*modelScaleValue
         rig.scale=SCNVector3(Float(customBaseScale),Float(customBaseScale),Float(customBaseScale))
-        rig.position=SCNVector3(0,Float(placed.rigY),0)
+        rig.position=SCNVector3(0,Float(customRigY),0)
         if let cam=camera.camera {
             cam.fieldOfView=CGFloat(placed.fovDegrees)
             cam.projectionDirection = .vertical

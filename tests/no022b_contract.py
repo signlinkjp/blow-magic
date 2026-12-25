@@ -56,7 +56,7 @@ checks = {
     # --- iOS
     # No.023-H/I pass the imported static scene through the same shipping stage view.
     'iOS stage is in the shipping screen':
-        'CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw)' in live,
+        'CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw,panelOpen:displayMode != 2)' in live,
     # No.023-B guards the shot with the camera state and the lab fixture, so the exact
     # call changed; the intent (real mic power reaches the 3D stage) is unchanged.
     'iOS real mic power drives the stage':

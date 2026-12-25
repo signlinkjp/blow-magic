@@ -151,3 +151,10 @@ echo "== No.049 Build 33 loading meter / custom long-press move / mouth anchor"
 "$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/CustomStaticMesh.swift ios/BlowMagic/CustomCreaturePreflight.swift tests/custom_anchor/main.swift -o "$D/custom-anchor"
 "$D/custom-anchor"
 python3 tests/no049_build33_contract.py
+
+# No.050 (Build 34): 読み込み中メーターの最小表示 + 2回目以降の取り込みで本体が消える真因修正 +
+# パネル展開時の配置フレーム (clear upper area) + カスタムキャラのピンチサイズ変更.
+echo "== No.050 Build 34 loading meter dwell / re-adoption / panel framing / custom pinch"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/CustomStagePlacement.swift tests/no050/main.swift -o "$D/no050"
+"$D/no050"
+python3 tests/no050_build34_contract.py

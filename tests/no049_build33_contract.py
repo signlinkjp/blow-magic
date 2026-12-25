@@ -142,7 +142,7 @@ checks = {
     'custom stage applies the offset to rig + contact shadow via LiveStageMove.worldOffset, then re-anchors':
         'func setStageOffset(x:Double,y:Double)' in stage
         and 'private var stageOffsetX:Double=0' in stage and 'private var stageOffsetY:Double=0' in stage
-        and 'customRigY=placed.rigY;customFeetY=placed.feetY;customCameraDistance=placed.cameraDistance;customFovDegrees=placed.fovDegrees' in apply_stage
+        and 'customRigY=CustomStagePlacement.rigCenterY(feetY:placed.feetY,modelScale:modelScaleValue);customFeetY=placed.feetY;customCameraDistance=placed.cameraDistance;customFovDegrees=placed.fovDegrees' in apply_stage
         and 'let world=LiveStageMove.worldOffset(offsetX: stageOffsetX, offsetY: stageOffsetY,' in custom_adjust
         and 'cameraYawDegrees: 0, cameraPitchDegrees: 0,' in custom_adjust
         and 'cameraDistance: customCameraDistance, fovDegrees: customFovDegrees,' in custom_adjust
@@ -211,7 +211,7 @@ checks = {
     'placement solver values still drive the imported rig (No.048 literals kept)':
         'customBaseScale=placed.scale*modelScaleValue' in apply_stage
         and 'rig.scale=SCNVector3(Float(customBaseScale)' in apply_stage
-        and 'rig.position=SCNVector3(0,Float(placed.rigY),0)' in apply_stage
+        and 'rig.position=SCNVector3(0,Float(customRigY),0)' in apply_stage
         and 'mesh.position=SCNVector3(-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-(lo.z+hi.z)/2)' in apply_stage
         and 'camera.position=SCNVector3(0,0,Float(placed.cameraDistance))' in apply_stage
         and 'shadow.position=SCNVector3(0,Float(placed.feetY),0)' in apply_stage,
@@ -243,9 +243,9 @@ checks = {
         'private var languageSettingLabel: String' in app and '🌐 \\(base) (Language)' in app,
 
     # ---------------------------------------------------------------- 5. build + wiring
-    'Build 33 version bump (1.0.3 / CURRENT_PROJECT_VERSION 33 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '33'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 33') == 2
+    'Build 34 version bump (1.0.3 / CURRENT_PROJECT_VERSION 34 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '34'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 34') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
     'No.049 contract + anchor harness are wired into run-no007.sh':
         'python3 tests/no049_build33_contract.py' in run_no007

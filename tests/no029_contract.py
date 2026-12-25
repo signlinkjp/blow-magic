@@ -185,7 +185,7 @@ check('the imported mesh is taken out of the preview scene it arrived in',
 check('it is placed by the shared solver, not by the preview framing',
       'CustomStagePlacement.solve(lo:' in stage
       and 'customBaseScale=placed.scale*modelScaleValue' in stage and 'rig.scale=SCNVector3(Float(customBaseScale)' in stage
-      and 'rig.position=SCNVector3(0,Float(placed.rigY),0)' in stage
+      and 'rig.position=SCNVector3(0,Float(customRigY),0)' in stage
       and 'camera.position=SCNVector3(0,0,Float(placed.cameraDistance))' in stage)
 check('the character is normalised to one world unit and stands on a ground line',
       'let scale = 1 / vertical' in placement
@@ -214,8 +214,10 @@ check('a recording does not snapshot the imported scene at screen scale',
       and 'customView?.customSnapshot(size: size)' in stage)
 check('the placement is re-solved on layout',
       'if customScene != nil { applyCustomStage() }' in stage)
-check('a scene without a mesh is released rather than left on screen',
-      'sceneView.scene=nil;sceneView.isPlaying=false;customScene=nil' in stage)
+check('a scene without a mesh leaves the stage alone; releaseCustom still clears the view (No.050)',
+      'guard let mesh=Self.customMeshNode(for:custom) else { return }' in stage
+      and 'sceneView.scene=nil;sceneView.isPlaying=false' in stage
+      and 'sceneView.scene=nil;sceneView.isPlaying=false' not in stage.split('private func adoptCustom(_ custom:SCNScene)', 1)[1].split('private func releaseCustom()', 1)[0])
 
 # ---------------------------------------------------------------- the four checks are exercised
 desktop = read('tests/no029/main.swift')

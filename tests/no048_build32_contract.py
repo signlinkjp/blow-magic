@@ -112,7 +112,7 @@ checks = {
     'the solver values and the shared モデル調整 still drive the rig':
         'customBaseScale=placed.scale*modelScaleValue' in apply_stage
         and 'rig.scale=SCNVector3(Float(customBaseScale)' in apply_stage
-        and 'rig.position=SCNVector3(0,Float(placed.rigY),0)' in apply_stage
+        and 'rig.position=SCNVector3(0,Float(customRigY),0)' in apply_stage
         and 'mesh.position=SCNVector3(-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-(lo.z+hi.z)/2)' in apply_stage
         and 'camera.position=SCNVector3(0,0,Float(placed.cameraDistance))' in apply_stage
         and 'let totalYaw=MagicModelAdjust.liveYaw(custom: customYawValue, shared: modelYawValue)+autoBodyYaw' in custom_adjust
@@ -180,9 +180,9 @@ checks = {
         'private var languageSettingLabel: String' in app and '🌐 \\(base) (Language)' in app,
 
     # ------------------------------------------------ 6. build + wiring
-    'Build 33 version bump (1.0.3 / CURRENT_PROJECT_VERSION 33 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '33'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 33') == 2
+    'Build 34 version bump (1.0.3 / CURRENT_PROJECT_VERSION 34 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '34'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 34') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
     'No.048 contract is wired into run-no007.sh':
         'python3 tests/no048_build32_contract.py' in run_no007,

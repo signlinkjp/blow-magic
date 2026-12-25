@@ -110,6 +110,12 @@ struct MagicScreen: View {
     @State private var customLoading=false
     @State private var customLoadProgress=0.0
     @State private var customLoadIs3D=true
+    /// No.050: the meter stays up at least `loadingMinimumVisible` seconds so a fast import is
+    /// actually readable — on the 18:05 Build 33 recording the Ashwing GLB finished in ~0.15 s and
+    /// the card showed for 2 frames (67 ms) only, so it read as "no meter at all".
+    static let loadingMinimumVisible:Double = 0.55
+    @State private var customLoadShownAt:Double=0
+    @State private var customLoadHideWork:DispatchWorkItem?
     @State private var customIssue:CustomCreatureIssue?
     @State private var customScene:SCNScene?
     @State private var customBytes:Data?
@@ -155,12 +161,16 @@ struct MagicScreen: View {
         ZStack {
             // No.028-C: the mirror follows the camera the preview really shows, not the tap.
             CameraPreview(session:capture.previewSession,front:capture.previewFront).ignoresSafeArea()
-            CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw).ignoresSafeArea().allowsHitTesting(false)
+            CreatureStageView(handle:stage,kind:creature,customScene:customScene,customAnchor:customXYZ,customYaw:customYaw,modelScale:modelScale,modelPitch:modelPitch,modelYaw:modelYaw,panelOpen:displayMode != 2).ignoresSafeArea().allowsHitTesting(false)
             GeometryReader { geo in
                 MagicParticles(capture:capture, stage:stage, effect:labEffect ?? effect, power:labEffect != nil ? 0.8 : max(touch ? 0.75 : 0,capture.power), origin:origin, mouth: autoTrack ? capture.mouth : nil, front:labEffect != nil ? true : capture.front, creature:creature,touch:touch,labFixture:labEffect != nil,customImage:customImage,customAnchor:customAnchor,customScale:customScale,custom3D:customScene != nil,flameSize:flameLevel,vfxScale:vfxPower,modelScale:modelScale,modelPitch:modelPitch,autoMode:autoMode,autoTiming:autoTiming,autoStart:autoStart,autoFireStart:autoFireStart).id("\(capture.front)-\(customRevision)")
                     .allowsHitTesting(false)
                 Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged { value in
                     if customScene != nil {
+                        // No.050: a pinch resizes the imported model as well (same direct-hand gesture
+                        // as the built-in dragon / T-Rex) — while two fingers pinch, the one-finger
+                        // drag must not scrub the mouth anchor and must not arm the 長押し.
+                        if pinchActive || suppressTap { suppressTap=true; return }
                         // No.049: the imported model gets the same 0.40 s 長押しドラッグ move as the
                         // built-in creature: a still hold grabs it (liveMoving) and the drag moves it
                         // through LiveStageMove.offset; moving without the hold scrubs the mouth
@@ -245,7 +255,10 @@ struct MagicScreen: View {
                     origin = CGPoint(x:max(0,min(1,value.location.x/max(1,geo.size.width))),y:max(0,min(1,value.location.y/max(1,geo.size.height))))
                 }).simultaneousGesture(MagnificationGesture().onChanged { value in
                     // No.041: pinch resizes the 3D creature (same shared 大きさ value as the slider).
-                    guard customScene == nil,customImage == nil,creature != 0,!capture.media.busy else{ return }
+                    // No.050: the imported MY MAGIC CREATURE model takes the same pinch: `modelScale`
+                    // feeds `applyCustomStage`, which re-scales the rig from its feet (shadow and
+                    // mouth anchor follow). The custom image keeps its own 大きさ slider.
+                    guard customImage == nil,(creature != 0 || customScene != nil),!capture.media.busy else{ return }
                     // No.046: a second finger while the creature is being moved (liveMoving) does not
                     // pinch; a pinch that starts first cancels the pending 長押し so the two never mix.
                     guard !liveMoving else { return }
@@ -396,6 +409,9 @@ struct MagicScreen: View {
                 .background(.black.opacity(0.82),in:RoundedRectangle(cornerRadius:18,style:.continuous))
                 .overlay(RoundedRectangle(cornerRadius:18,style:.continuous).stroke(Color.white.opacity(0.24),lineWidth:1))
                 .allowsHitTesting(false)
+                // No.050: the meter is the topmost layer of the LIVE screen — above the header, the
+                // panel and the 👀 button row, at the centre of the screen (already the ZStack centre).
+                .zIndex(100)
                 .accessibilityElement(children:.combine)
                 .accessibilityLabel(tr("読み込み中…"))
             }
@@ -487,6 +503,17 @@ struct MagicScreen: View {
         }
     }
     private func finishLoading() {
+        // No.050: keep the card up for a readable minimum even when the decode is instant; a new
+        // import cancels the pending hide (beginImport).
+        customLoadHideWork?.cancel();customLoadHideWork=nil
+        let elapsed=ProcessInfo.processInfo.systemUptime-customLoadShownAt
+        let hold=max(0,MagicScreen.loadingMinimumVisible-elapsed)
+        if customLoading,hold>0.001 {
+            let work=DispatchWorkItem { customLoading=false;customLoadProgress=0 }
+            customLoadHideWork=work
+            DispatchQueue.main.asyncAfter(deadline:.now()+hold,execute:work)
+            return
+        }
         customLoading = false
         customLoadProgress = 0
     }
@@ -503,6 +530,8 @@ struct MagicScreen: View {
         let token=UUID();importGeneration=token
         customIssue=nil;customMessage=tr("読み込み中…")
         customLoading=true;customLoadProgress=0.06
+        customLoadShownAt=ProcessInfo.processInfo.systemUptime
+        customLoadHideWork?.cancel();customLoadHideWork=nil
         return token
     }
     private func importURL(_ url:URL, glb:Bool) {
