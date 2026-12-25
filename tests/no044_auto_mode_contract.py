@@ -75,7 +75,7 @@ checks = {
     'AutoShowCore: fire lead / windup / burst / strike timing constants':
         'static let fireLead: Double = 0.55' in core
         and 'static let windupSeconds: Double = 0.55' in core
-        and 'static let burstSeconds: Double = 0.95' in core
+        and 'static let burstSeconds: Double = 1.75' in core
         and 'static let attackSeconds: Double = 0.12' in core
         and 'static let strikeSeconds: Double = 0.16' in core
         and 'static let castLevel: Double = 0.82' in core,
@@ -259,9 +259,9 @@ checks = {
         and (root / 'tools/lab/ar_build28_auto_preview.py').exists()
         and (root / 'tools/lab/auto_show_dump.swift').exists()
         and (root / 'tools/lab/add_no044_strings.py').exists(),
-    'Build 28 version bump (1.0.3 / CURRENT_PROJECT_VERSION 28 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '28'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 28') == 2
+    'Build 29 version bump (1.0.3 / CURRENT_PROJECT_VERSION 29 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '29'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 29') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
 }
 

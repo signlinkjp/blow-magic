@@ -127,6 +127,17 @@ struct ARPlacementScreen: View {
                         .accessibilityLabel(tr("配置を戻す"))
                         .disabled(arMedia.busy)
                     }
+                    // No.045: 👀 viewing mode (displayMode == 2) — small 魔法 / 写真 / 動画 buttons in one
+                    // compact row beside the eye button (ARSCNView.snapshot() never includes this overlay).
+                    if displayMode == 2 {
+                        ViewingModeControls(held:$touch,
+                            castEnabled:placed && (!faceMode || targetReady) && phase == .active,
+                            cameraReady:placed && phase == .active,
+                            recording:arMedia.recording,
+                            busy:arMedia.busy,
+                            onPhoto:{ arMedia.requestPhoto() },
+                            onVideo:{ if arMedia.recording { arMedia.stop() } else { arMedia.start() } })
+                    }
                     Button {
                         guard !arMedia.busy else { return }
                         touch = false
@@ -145,7 +156,7 @@ struct ARPlacementScreen: View {
                         AutoModeControls(autoMode:$autoMode,timing:$autoTiming,compact:true)
                         HoldCastButton(label:!placed ? tr("タップで配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
                         MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("タップで配置"))
-                    }.padding(10).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
+                    }.padding(10).settingsGlassPanel(16)
                 }
                 if displayMode == 2 && arMedia.recording {
                     Button(tr("録画停止")) { arMedia.stop() }.buttonStyle(.borderedProminent)
@@ -177,7 +188,7 @@ struct ARPlacementScreen: View {
                     HoldCastButton(label:!placed ? tr("タップで配置"):faceMode && !targetReady ? tr("顔をタップして選択"):tr("魔法を放つ（長押し）"),enabled:placed && (!faceMode || targetReady) && phase == .active,held:$touch)
                     MediaControls(media:arMedia,cameraReady:placed && phase == .active,cameraNote:placed ? capture.cameraStatus : tr("タップで配置"))
                     HStack { Button(tr("配置を戻す")) { touch=false;faceMode=false;reset += 1 }.disabled(arMedia.busy); Spacer(); Text(tr("最大15秒・音声つき")).font(.caption2) }
-                }.padding(12) }.frame(maxHeight:UIScreen.main.bounds.height*0.62).fixedSize(horizontal:false,vertical:true).background(.black.opacity(0.78),in:RoundedRectangle(cornerRadius:16))
+                }.padding(12) }.frame(maxHeight:UIScreen.main.bounds.height*CGFloat(SettingsPanelLayout.maxHeightFactor)).fixedSize(horizontal:false,vertical:true).settingsGlassPanel(16)
                 }
             }.padding(12).buttonStyle(.bordered)
         }.foregroundStyle(.white).preferredColorScheme(.dark)

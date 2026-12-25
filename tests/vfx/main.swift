@@ -320,9 +320,11 @@ check(AutoShowCore.timing(0) == 0 && AutoShowCore.timing(3) == 3 && AutoShowCore
 check(AutoShowCore.timingOptions == [0, 3, 5] && AutoShowCore.defaultTiming == 3
       && AutoShowCore.storageMode == "magic.autoMode" && AutoShowCore.storageTiming == "magic.autoTiming",
       "No.044 storage keys / options / default timing")
-check(AutoShowCore.fireLead == 0.55 && AutoShowCore.windupSeconds == 0.55 && AutoShowCore.burstSeconds == 0.95
+check(AutoShowCore.fireLead == 0.55 && AutoShowCore.windupSeconds == 0.55 && AutoShowCore.burstSeconds == 1.75
+      && AutoShowCore.burstSecondsLong == 2.45
+      && AutoShowCore.burstDuration(timing: 3) == 1.75 && AutoShowCore.burstDuration(timing: 5) == 2.45
       && AutoShowCore.castLevel > 0.75 && AutoShowCore.castLevel <= 1,
-      "No.044 fire lead / windup / burst / cast level")
+      "No.044/045 fire lead / windup / burst (3 s 1.75 s, 5 s 2.45 s) / cast level")
 // 手動 timing: the head still moves naturally but never fires by itself.
 var manualMaxPower = 0.0
 var manualMinYaw = 0.0, manualMaxYaw = 0.0
@@ -355,6 +357,37 @@ for k in 1..<b3.start.count { check(abs((b3.start[k] - b3.start[k - 1]) - 3.0) <
 let b5 = burstStats(timing: 5, seconds: 15.0)
 check(b5.count == 3, "5秒ごと fires once every 5 s (15 s → 3 bursts)")
 for k in 1..<b5.start.count { check(abs((b5.start[k] - b5.start[k - 1]) - 5.0) < 0.03, "5秒ごと interval #\(k) = 5 s") }
+// No.045: exhale (power > 0.025) is longer — 3秒ごと ≈1.75 s, 5秒ごと ≈2.45 s — and the natural
+// look-around gap before the next windup is kept.
+func exhaleStats(timing: Int) -> (burst: Double, gap: Double) {
+    let dt = 0.01
+    let period = Double(timing)
+    var first = -1.0, last = -1.0
+    for i in 0..<Int(period / dt) {
+        let t = Double(i) * dt
+        let p = AutoShowCore.cue(time: t, fireTime: t, timing: timing).power
+        if p > 0.025 { if first < 0 { first = t }; last = t }
+    }
+    let on = last - first + dt
+    return (on, period - on - AutoShowCore.windupSeconds)
+}
+let e3 = exhaleStats(timing: 3), e5 = exhaleStats(timing: 5)
+check(e3.burst >= 1.70 && e3.burst <= 1.85, "3秒ごと exhale is ~1.75 s (measured \(e3.burst))") 
+check(e5.burst >= 2.35 && e5.burst <= 2.60, "5秒ごと exhale is ~2.45 s (measured \(e5.burst))")
+check(e3.gap >= 0.5 && e5.gap >= 1.5, "look-around gap kept before windup (3 s gap \(e3.gap), 5 s gap \(e5.gap))")
+let midExhale = AutoShowCore.cue(time: 2.0, fireTime: 1.0, timing: 3)
+check(midExhale.power > AutoShowCore.castLevel * 0.95 && midExhale.headYaw > 3,
+      "head keeps aiming through the whole long exhale")
+var worstJump5 = 0.0
+var prevCue5 = AutoShowCore.cue(time: 0, fireTime: 0, timing: 5)
+for i in 1...500 {
+    let u = Double(i) * 0.01
+    let c = AutoShowCore.cue(time: 0, fireTime: u, timing: 5)
+    worstJump5 = max(worstJump5, abs(c.headYaw - prevCue5.headYaw))
+    worstJump5 = max(worstJump5, abs(c.headPitch - prevCue5.headPitch) * 3)
+    prevCue5 = c
+}
+check(worstJump5 < 3.0, "5秒ごと cycle is continuous (wrap included), worst jump \(worstJump5)")
 // Windup: pull aside / up with no power; strike: swing toward the fire direction while exhaling.
 let windupCue = AutoShowCore.cue(time: 2.0, fireTime: 3.0 - 0.05, timing: 3)
 check(windupCue.power == 0 && windupCue.headYaw < -8 && windupCue.headPitch > 2,
@@ -417,6 +450,22 @@ check(SpellStyle.nonFireScale(level: 2, effect: 2) == 1.0 && SpellStyle.nonFireS
       "fire is never doubled (its FlameStyle table carries 炎の大きさ)")
 check(SpellStyle.scale(level: 2, effect: 2, flame: 1.8) == 1.8 && SpellStyle.scale(level: 2, effect: 1, flame: 1.8) == 1.30,
       "SpellStyle.scale: fire = flame, others = step")
+// No.045: compact lighter settings panel + 👀 viewing-mode mini controls.
+check(SettingsPanelLayout.maxHeightFactor == 0.40
+      && SettingsPanelLayout.maxHeightFactor < SettingsPanelLayout.previousLiveHeightFactor
+      && SettingsPanelLayout.maxHeightFactor < SettingsPanelLayout.previousARHeightFactor,
+      "No.045 settings panel is capped below the Build 28 LIVE 0.58 / AR 0.62 heights")
+check(abs(SettingsPanelLayout.maxHeight(screenHeight: 852) - 340.8) < 0.001
+      && SettingsPanelLayout.clearShare >= 0.6
+      && SettingsPanelLayout.maxHeight(screenHeight: 0) == 0
+      && SettingsPanelLayout.maxHeight(screenHeight: .nan) == 0,
+      "852 pt screen keeps 60% clear above the capped settings panel")
+check(SettingsPanelLayout.glassOpacity >= 0.6 && SettingsPanelLayout.glassOpacity <= 0.8
+      && SettingsPanelLayout.glassOpacity < 1.0,
+      "settings glass is lighter than the opaque material and still readable")
+check(EyeModeControls.buttonSize == 40 && EyeModeControls.buttonSize >= 38 && EyeModeControls.buttonSize <= 42
+      && EyeModeControls.spacing == 8 && EyeModeControls.tapCastSeconds == 0.8,
+      "No.045 eye-mode buttons are 40 pt with a 0.8 s tap cast")
 for e in 0...5 {
     let a = SpellStyle.scale(level: 0, effect: e, flame: 0.8)
     let b = SpellStyle.scale(level: 1, effect: e, flame: 1.0)

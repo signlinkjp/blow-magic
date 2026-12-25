@@ -208,6 +208,18 @@ struct MagicScreen: View {
                     // No.041: 体の向き / 顔の向き switch for the one-finger drag (hidden in viewing mode
                     // and while no 3D creature or an imported custom model is on stage).
                     if displayMode != 2 && creature != 0 && customScene == nil { AdjustModePill(mode:$adjustMode) }
+                    // No.045: in 👀 viewing mode (displayMode == 2) small 魔法 / 写真 / 動画 buttons sit in
+                    // one compact row beside the eye button, so casting and capturing stay one thumb away
+                    // without bringing the settings panel back over the cast.
+                    if displayMode == 2 {
+                        ViewingModeControls(held:$touch,
+                            castEnabled:cameraOK && phase == .active && !showAR,
+                            cameraReady:cameraOK,
+                            recording:capture.media.recording,
+                            busy:capture.media.busy,
+                            onPhoto:{ capture.media.requestPhoto() },
+                            onVideo:{ if capture.media.recording { capture.media.stop() } else { capture.media.start() } })
+                    }
                     Button {
                         guard !capture.media.busy else { return }
                         touch = false
@@ -227,7 +239,7 @@ struct MagicScreen: View {
                         AutoModeControls(autoMode:$autoMode,timing:$autoTiming,compact:true)
                         HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR,held:$touch)
                         MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
-                    }.padding(10).glassPanel(16)
+                    }.padding(10).settingsGlassPanel(16)
                 }
                 if displayMode == 2 && capture.media.recording {
                     Button(tr("録画停止")) { capture.media.stop() }.buttonStyle(.borderedProminent)
@@ -266,7 +278,7 @@ struct MagicScreen: View {
                     HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR && !arOpening,held:$touch)
                     MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
                     if advanced {Text(tr("画面タッチで手動指定・顔追跡は再ON可能")).font(.caption2)}
-                }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*0.58).fixedSize(horizontal:false,vertical:true).glassPanel(22)
+                }.padding(12) }.frame(maxHeight: UIScreen.main.bounds.height*CGFloat(SettingsPanelLayout.maxHeightFactor)).fixedSize(horizontal:false,vertical:true).settingsGlassPanel(CGFloat(SettingsPanelLayout.cornerRadius))
                 }
             }.padding(12).foregroundStyle(.white)
         }.preferredColorScheme(.dark)
@@ -1515,6 +1527,136 @@ struct GlassPanel: ViewModifier {
 
 extension View {
     func glassPanel(_ radius: CGFloat = 20) -> some View { modifier(GlassPanel(radius: radius)) }
+}
+
+// No.045: lighter glass for the settings panels (full + essential) on LIVE MAGIC and AR MAGIC.
+// The same blurred material and hairline rim as `GlassPanel`, but drawn at
+// `SettingsPanelLayout.glassOpacity` with a softer shadow, so the creature and the cast behind
+// the panel stay visible while 魔法の迫力 / 魔法の大きさ / モデル調整 are dragged
+// (「設定画面のせいで、魔法の設定具合がわからない」).
+struct SettingsGlassPanel: ViewModifier {
+    var radius: CGFloat = CGFloat(SettingsPanelLayout.cornerRadius)
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .opacity(SettingsPanelLayout.glassOpacity))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .stroke(LinearGradient(colors: [Color.white.opacity(0.30), Color.white.opacity(0.06)],
+                                      startPoint: .top, endPoint: .bottom), lineWidth: 1))
+            .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
+    }
+}
+
+extension View {
+    func settingsGlassPanel(_ radius: CGFloat = CGFloat(SettingsPanelLayout.cornerRadius)) -> some View {
+        modifier(SettingsGlassPanel(radius: radius))
+    }
+}
+
+/// No.045: 👀 viewing-mode (displayMode == 2) mini controls beside the eye button.
+/// 「👀だけの待機にした時に、近くに魔法ボタンと、写真、動画撮影のボタンが小さくあった方が良いです。」
+/// One compact row of round 40 pt buttons directly beside the 44 pt eye button:
+///   ① 魔法 — long press casts while held, a short tap keeps the cast on for
+///     `EyeModeControls.tapCastSeconds`;  ② 写真 — saves a still;  ③ 動画 — starts / stops a recording,
+///     filled red with a white stop square and glow while recording.
+/// These SwiftUI buttons are not part of any capture: LIVE composites the camera buffer, the 3D
+/// snapshot and the magic canvas only, and AR captures `ARSCNView.snapshot()` — never the overlay.
+struct ViewingModeControls: View {
+    @Binding var held: Bool
+    let castEnabled: Bool
+    let cameraReady: Bool
+    let recording: Bool
+    let busy: Bool
+    let onPhoto: () -> Void
+    let onVideo: () -> Void
+    @GestureState private var pressing = false
+    @State private var isDown = false
+    @State private var pressStart: Double = 0
+    @State private var releaseWork: DispatchWorkItem?
+    private let side = CGFloat(EyeModeControls.buttonSize)
+    private var castLit: Bool { isDown || pressing }
+
+    var body: some View {
+        HStack(spacing: CGFloat(EyeModeControls.spacing)) {
+            castButton
+            photoButton
+            videoButton
+        }
+    }
+
+    /// ① 魔法: 長押しで発射、タップでも `tapCastSeconds` だけ発射が続く。
+    private var castButton: some View {
+        Image(systemName: "sparkles")
+            .font(.system(size: 17, weight: .semibold))
+            .frame(width: side, height: side)
+            .background(.black.opacity(0.72), in: Circle())
+            .overlay(Circle().stroke(castLit ? Color.orange : Color.white.opacity(0.16), lineWidth: castLit ? 2 : 1))
+            .shadow(color: Color.orange.opacity(castLit ? 0.55 : 0), radius: 8)
+            .opacity(castEnabled ? 1 : 0.45)
+            .contentShape(Circle())
+            .gesture(DragGesture(minimumDistance: 0).updating($pressing) { _, state, _ in state = true }, including: castEnabled ? .all : .none)
+            .onChange(of: pressing) { down in handlePress(down) }
+            .onDisappear { releaseWork?.cancel(); releaseWork = nil; if isDown { isDown = false; held = false } }
+            .accessibilityLabel(tr("魔法を放つ"))
+            .accessibilityAddTraits(.isButton)
+    }
+
+    /// ② 写真: 小さな丸ボタンで静止画を保存。
+    private var photoButton: some View {
+        Button { onPhoto() } label: {
+            Image(systemName: "camera.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .frame(width: side, height: side)
+                .background(.black.opacity(0.72), in: Circle())
+                .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(busy || !cameraReady)
+        .opacity(cameraReady && !busy ? 1 : 0.45)
+        .accessibilityLabel(tr("写真"))
+    }
+
+    /// ③ 動画: 開始 / 停止。録画中は赤く点灯する。
+    private var videoButton: some View {
+        Button { onVideo() } label: {
+            Image(systemName: recording ? "stop.fill" : "record.circle")
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: side, height: side)
+                .foregroundStyle(.white)
+                .background(recording ? Color.red : Color.black.opacity(0.72), in: Circle())
+                .overlay(Circle().stroke(recording ? Color.white.opacity(0.95) : Color.white.opacity(0.16), lineWidth: recording ? 2 : 1))
+                .shadow(color: Color.red.opacity(recording ? 0.8 : 0), radius: CGFloat(EyeModeControls.recordGlowRadius))
+                .scaleEffect(recording ? 1.06 : 1)
+                .animation(.easeOut(duration: 0.15), value: recording)
+        }
+        .buttonStyle(.plain)
+        .disabled(!recording && (busy || !cameraReady || !MagicEditionAccess.video))
+        .opacity(recording || (cameraReady && !busy) ? 1 : 0.45)
+        .accessibilityLabel(recording ? tr("録画停止") : tr("動画"))
+    }
+
+    private func handlePress(_ down: Bool) {
+        guard down != isDown else { return }
+        isDown = down
+        let now = ProcessInfo.processInfo.systemUptime
+        releaseWork?.cancel(); releaseWork = nil
+        if down {
+            pressStart = now
+            if castEnabled { held = true }
+        } else if castEnabled {
+            let remain = EyeModeControls.tapCastSeconds - (now - pressStart)
+            if remain > 0 {
+                let work = DispatchWorkItem { held = false }
+                releaseWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + remain, execute: work)
+            } else {
+                held = false
+            }
+        } else {
+            held = false
+        }
+    }
 }
 
 extension Magic {

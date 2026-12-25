@@ -474,7 +474,15 @@ enum AutoShowCore {
     /// Gather: pull the head aside and up before the burst.
     static let windupSeconds: Double = 0.55
     /// Exhale pulse: power > 0 for this long each cycle.
-    static let burstSeconds: Double = 0.95
+    /// No.045 (Build 29): the Build 28 device recording showed the 0.95 s exhale read as a flash
+    /// (「自動モードにした時の魔法出してる秒数をもう少しだけ長くしてください、短過ぎ」).
+    /// 3秒ごと exhales 1.75 s and 5秒ごと 2.45 s — a full, recordable plume that still leaves
+    /// the natural look-around before the next windup (3 s: 0.70 s idle; 5 s: 2.00 s idle).
+    static let burstSeconds: Double = 1.75            // 3秒ごと
+    static let burstSecondsLong: Double = 2.45        // 5秒ごと
+    /// The head settles from the strike pose back to the idle look-around over this much of the
+    /// end of the exhale, so the creature keeps aiming through the plume instead of drifting off.
+    static let settleSeconds: Double = 0.55
     static let attackSeconds: Double = 0.12
     /// Windup pose → strike pose snap at the start of the burst.
     static let strikeSeconds: Double = 0.16
@@ -519,6 +527,11 @@ enum AutoShowCore {
     /// Only 0 / 3 / 5 are valid timings; anything else is 手動.
     static func timing(_ raw: Int) -> Int { timingOptions.contains(raw) ? raw : manualTiming }
 
+    /// No.045: exhale pulse length for one interval — 3秒ごと 1.75 s, 5秒ごと 2.45 s.
+    static func burstDuration(timing raw: Int) -> Double {
+        timing(raw) == 5 ? burstSecondsLong : burstSeconds
+    }
+
     static func positiveMod(_ x: Double, _ period: Double) -> Double {
         guard period.isFinite, period > 0, x.isFinite else { return 0 }
         let r = x.truncatingRemainder(dividingBy: period)
@@ -554,16 +567,19 @@ enum AutoShowCore {
         if period > 0 {
             let ft = fireTime.isFinite ? fireTime : 0
             let u = positiveMod(ft, period)
-            if u < burstSeconds {
+            // No.045: exhale length follows the interval (3秒ごと 1.75 s / 5秒ごと 2.45 s).
+            let burst = burstDuration(timing: rawTiming)
+            if u < burst {
                 // Burst: windup pose → strike pose snap → hold → settle back to idle.
                 let toStrike = smoothstep(0, strikeSeconds, u)
-                let settle = smoothstep(strikeSeconds + holdSeconds, burstSeconds, u)
+                let settleStart = max(strikeSeconds + holdSeconds, burst - settleSeconds)
+                let settle = smoothstep(settleStart, burst, u)
                 let yaw = lerp(lerp(windupTurn, strikeTurn, toStrike), iy, settle)
                 let pitch = lerp(lerp(windupLift, -strikeDrop, toStrike), ip, settle)
                 cue.headYaw = yaw
                 cue.headPitch = pitch
                 cue.power = castLevel * smoothstep(0, attackSeconds, u)
-                    * (1 - smoothstep(burstSeconds - 0.30, burstSeconds, u))
+                    * (1 - smoothstep(burst - 0.30, burst, u))
                 cue.bodyYaw = bodyIdleYawValue * 0.4 + (yaw - iy) * bodyYawFollow
                 cue.bodyPitch = bodyIdlePitchValue + (pitch - ip) * bodyYawFollow
                 return cue
@@ -615,4 +631,46 @@ enum SpellStyle {
     static func scale(level: Int, effect: Int, flame: Double) -> Double {
         effect == 2 ? flame : stepScale(level: level)
     }
+}
+
+/// No.045: Build 29 device feedback — the full settings panel hid the cast
+/// (「設定画面のせいで、魔法の設定具合がわからない」).
+///
+/// The full panel on both LIVE MAGIC and AR MAGIC is capped to a compact height so the creature,
+/// mouth tip and spell stay visible in the upper ~60% while 魔法の迫力 / 魔法の大きさ / モデル調整 are
+/// dragged (the panel scrolls), and its glass is lighter than the opaque material so the cast
+/// shows through while the labels stay readable.
+/// Shared numbers: unit-tested in tests/vfx/main.swift and asserted by the Build 29 contract.
+enum SettingsPanelLayout {
+    /// Max height of the full settings panel as a fraction of the screen height.
+    /// Build 28 used 0.58 (LIVE) / 0.62 (AR); Build 29 caps both at 0.40 (top 60% stays clear).
+    static let maxHeightFactor: Double = 0.40
+    /// Build 28's full-panel height factors that this replaces (kept for the before/after check).
+    static let previousLiveHeightFactor: Double = 0.58
+    static let previousARHeightFactor: Double = 0.62
+    /// Opacity of the blurred glass behind the settings panels (1.0 = the old opaque material).
+    static let glassOpacity: Double = 0.70
+    /// Corner radius shared by the LIVE glass panel and the AR panel.
+    static let cornerRadius: Double = 18
+    /// Height in points of a panel for a screen of this height (e.g. 852 pt → 340.8 pt, 60% free).
+    static func maxHeight(screenHeight: Double) -> Double {
+        guard screenHeight.isFinite, screenHeight > 0 else { return 0 }
+        return screenHeight * maxHeightFactor
+    }
+    /// Share of the screen height that stays free above the capped panel.
+    static var clearShare: Double { 1 - maxHeightFactor }
+}
+
+/// No.045: 👀 viewing-mode (displayMode == 2) mini controls beside the eye button — 魔法 / 写真 / 動画.
+/// Round 40 pt buttons (the 38–42 pt guidance) that sit in one compact row next to the 44 pt eye
+/// button, so the viewer can cast, take a still or record without bringing the whole panel back.
+/// The SwiftUI buttons are siblings of the camera / AR view, so they never appear in a photo or
+/// video (the LIVE path composites camera + 3D + canvas layers only; AR captures `ARSCNView`).
+enum EyeModeControls {
+    static let buttonSize: Double = 40
+    static let spacing: Double = 8
+    /// A short tap on 魔法 keeps the cast held for this long; a long press casts while pressed.
+    static let tapCastSeconds: Double = 0.8
+    /// Red glow radius (pt) around the video button while a recording is running.
+    static let recordGlowRadius: Double = 8
 }

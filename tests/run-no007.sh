@@ -129,3 +129,7 @@ python3 tests/no043_mouth_tip_contract.py
 # No.044: 自動モード (AutoShowCore) + bold モデル調整 header + 魔法の大きさ for all six spells.
 echo "== No.044 auto mode / bold モデル調整 / all-spell size"
 python3 tests/no044_auto_mode_contract.py
+
+# No.045: longer auto exhale (1.75 s / 2.45 s) + compact translucent settings panel + 👀 mini buttons.
+echo "== No.045 longer exhale / compact translucent panel / eye-mode mini buttons"
+python3 tests/no045_build29_contract.py
