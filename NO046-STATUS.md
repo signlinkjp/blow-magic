@@ -121,4 +121,9 @@
 ## TestFlight
 
 - `ios-testflight.yml`（`signing=manual`, `upload=yes`, `internal_beta=no`, `marketing_version=1.0.3`, `build_number=30`）を
-  `fix/magic-mouth-042` へ push 後に **1回だけ**ディスパッチ（Run URL / 初期ステップは report に記載）。
+  `fix/magic-mouth-042`（`31e4a3a`）へ push 後に **1回だけ**ディスパッチ:
+  - Run: https://github.com/signlinkjp/blow-magic/actions/runs/51721910682 （run id `51721910682`）
+  - 結果: **completed / success**（Set up job 〜 Install provisioning profile の初期ステップ通過 →
+    Archive → Verify archive → Export options → Export IPA → **Upload to TestFlight (internal only)** すべて success）
+  - ASC 実測: **Build 30 = VALID**（2026-12-24T20:12:40-08:00 アップロード）
+- 審査提出・ASC のバージョン紐付けは未実施（実機確認待ち）。
