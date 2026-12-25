@@ -66,6 +66,17 @@ final class CreatureStageHandle: ObservableObject {
         customView?.setAutoPose(bodyYaw: autoBodyYaw, bodyPitch: autoBodyPitch, breath: autoBreath)
     }
 
+    /// No.046: 長押しドラッグで移動した画面上の位置 (view points from the framing position). Stored
+    /// on the handle so a controller built asynchronously (dragon ↔ T-Rex) adopts the current
+    /// offset and the mouth ray, light, shadow and snapshots follow the creature.
+    private(set) var stageOffsetX: Double = 0
+    private(set) var stageOffsetY: Double = 0
+    func setStageOffset(x: Double, y: Double) {
+        stageOffsetX = x.isFinite ? x : 0
+        stageOffsetY = y.isFinite ? y : 0
+        controller?.setStageOffset(x: stageOffsetX, y: stageOffsetY)
+    }
+
     func mouthRay() -> (point: CGPoint, direction: CGPoint)? { controller?.mouthRay() }
     func mouthPoint() -> CGPoint? { customView?.customMouth() ?? controller?.mouthPoint() }
     func feetPoint() -> CGPoint? { controller?.feetPoint() }
@@ -378,6 +389,7 @@ final class CreatureStageUIView: UIView {
                 built.setModelAdjust(scale: self.modelScaleValue, pitch: self.modelPitchValue, yaw: self.modelYawValue)
                 built.setHeadAdjust(yaw: self.handle.headYaw, pitch: self.handle.headPitch)
                 built.setAutoPose(yaw: self.handle.autoYaw, pitch: self.handle.autoPitch)
+                built.setStageOffset(x: self.handle.stageOffsetX, y: self.handle.stageOffsetY)
                 built.stageSize = self.bounds.size
                 self.sceneView.scene = built.scene
                 self.sceneView.delegate = built
@@ -484,6 +496,11 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     private var autoHeadYaw: Double = 0
     private var autoHeadPitch: Double = 0
     private var userMatrix = Mat4()
+    /// No.046: 長押しドラッグで移動 — screen-point offset from the framed position and the world
+    /// translation it resolves to for the current framing (pre-multiplied onto the creature root).
+    private var stageOffsetX: Double = 0
+    private var stageOffsetY: Double = 0
+    private var offsetMatrix = Mat4()
     private let lock = NSLock()
     /// No.041 (world/AR mode): the yaw that turned the rest head aim onto content +X, and the
     /// current head aim direction in the content node's space (so the VFX plume follows the face).
@@ -545,6 +562,15 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         // No.038: only the model transform changes while a slider is dragged — the camera
         // framing is already solved, so skip the re-solve and just re-apply the user matrix.
         if framing != nil { applyUserTransform() } else { applyFraming() }
+    }
+
+    /// No.046: move the creature in the screen plane (view points from the framed position). The
+    /// camera is untouched; the offset is pre-multiplied onto the creature root, so every
+    /// projection (mouth ray → magic origin and aim, feet, light, shadow) follows.
+    func setStageOffset(x: Double, y: Double) {
+        let nx = x.isFinite ? x : 0, ny = y.isFinite ? y : 0
+        lock.lock(); stageOffsetX = nx; stageOffsetY = ny; lock.unlock()
+        if framing != nil { applyUserTransform() }
     }
 
     func setAim(_ point: CGPoint?, in size: CGSize) {
@@ -752,7 +778,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     /// camera or re-solving the framing.
     private func applyUserTransform() {
         guard let resolved = framing else { return }
-        lock.lock(); let us = userScale, up = userPitch, uy = userYaw; lock.unlock()
+        lock.lock(); let us = userScale, up = userPitch, uy = userYaw; let ox = stageOffsetX, oy = stageOffsetY; lock.unlock()
         let centre = 0.5 * us
         let scaleM = Mat4.scale(us, us, us)
         let pitchM = Mat4.translation(0, centre, 0)
@@ -760,8 +786,15 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
             * Mat4.translation(0, -centre, 0)
         let yawM = Mat4.rotation(axis: Vec3(0, 1, 0), degrees: uy)
         let user = yawM * pitchM * scaleM
-        lock.lock(); userMatrix = user; lock.unlock()
-        creatureRoot.simdTransform = CreatureStageLighting.simd(user * CreatureStageCore.rootMatrix(resolved.frame) * normaliseMatrix)
+        // No.046: 長押しドラッグの画面上オフセットをカメラ平面のワールド移動へ (LiveStageMove).
+        let cam = resolved.camera
+        let world = LiveStageMove.worldOffset(offsetX: ox, offsetY: oy,
+                                               cameraYawDegrees: cam.yawDegrees, cameraPitchDegrees: cam.pitchDegrees,
+                                               cameraDistance: cam.distance, fovDegrees: cam.fovDegrees,
+                                               viewHeight: Double(stageSize.height))
+        let offset = Mat4.translation(world.x, world.y, world.z)
+        lock.lock(); userMatrix = user; offsetMatrix = offset; lock.unlock()
+        creatureRoot.simdTransform = CreatureStageLighting.simd(offset * user * CreatureStageCore.rootMatrix(resolved.frame) * normaliseMatrix)
     }
 
     private static func element(_ indices: [UInt32]) -> SCNGeometryElement {
@@ -935,8 +968,8 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         let vp = CreatureStageCore.viewProjection(stageCamera, width: width, height: height)
         // No.038: the head-tracking anchor and mouth light must follow the モデル調整 transform.
         let stageFrame = framing?.frame ?? CreatureStageCore.frame
-        lock.lock(); let um = userMatrix; lock.unlock()
-        let stageMatrix = um * CreatureStageCore.rootMatrix(stageFrame) * normaliseMatrix
+        lock.lock(); let um = userMatrix; let om = offsetMatrix; lock.unlock()
+        let stageMatrix = om * um * CreatureStageCore.rootMatrix(stageFrame) * normaliseMatrix
         let anchorWorld = stageMatrix.transform(pose.mouthWorld)
         let anchor = CreatureStageCore.project(anchorWorld, vp, width: width, height: height)
 

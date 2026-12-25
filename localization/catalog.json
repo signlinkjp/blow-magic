@@ -3401,6 +3401,48 @@
       "Dimensione magia",
       "ขนาดเวทมนตร์",
       "Cỡ phép"
+    ],
+    "指で直接可能・首のみ推奨": [
+      "指で直接可能・首のみ推奨",
+      "Direct by finger · neck only recommended",
+      "可直接用手指操作・建议仅调颈部",
+      "可直接用手指操作・建議僅調頸部",
+      "손가락으로 직접 조작·목만 권장",
+      "Directo con el dedo · solo cuello recomendado",
+      "Direct au doigt · cou seulement recommandé",
+      "Direkt per Finger · nur Hals empfohlen",
+      "Direto com o dedo · só pescoço recomendado",
+      "Diretto col dito · solo collo consigliato",
+      "ใช้นิ้วแตะโดยตรง · แนะนำปรับเฉพาะคอ",
+      "Trực tiếp bằng ngón tay · chỉ nên chỉnh cổ"
+    ],
+    "長押しドラッグで位置を移動": [
+      "長押しドラッグで位置を移動",
+      "Hold and drag to move",
+      "长按拖动可移动位置",
+      "長按拖曳可移動位置",
+      "길게 누른 채 드래그해 위치 이동",
+      "Mantén pulsado y arrastra para mover",
+      "Appui long et glisser pour déplacer",
+      "Halten und ziehen zum Verschieben",
+      "Toque e segure, arraste para mover",
+      "Tieni premuto e trascina per spostare",
+      "กดค้างแล้วลากเพื่อย้ายตำแหน่ง",
+      "Giữ và kéo để di chuyển vị trí"
+    ],
+    "位置を戻す": [
+      "位置を戻す",
+      "Reset position",
+      "恢复位置",
+      "還原位置",
+      "위치 되돌리기",
+      "Restablecer posición",
+      "Réinitialiser la position",
+      "Position zurücksetzen",
+      "Redefinir posição",
+      "Ripristina posizione",
+      "คืนตำแหน่ง",
+      "Đặt lại vị trí"
     ]
   }
 }

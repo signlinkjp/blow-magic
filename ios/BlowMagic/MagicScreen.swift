@@ -77,6 +77,15 @@ struct MagicScreen: View {
     @State private var pinchActive = false
     @State private var pinchStartScale = 1.0
     @State private var suppressTap = false
+    /// No.046: 長押しドラッグで恐竜・ドラゴンの位置を移動 (LIVE). `liveOffset` is in view points from
+    /// the framed position; `moveStartOffset` / `moveAnchor` remember where the grab began so the
+    /// creature does not jump when the 0.40 s hold is recognised; `longPressWork` is the hold timer.
+    @State private var liveOffset = CGPoint.zero
+    @State private var liveMoving = false
+    @State private var moveStartOffset = CGPoint.zero
+    @State private var moveAnchor = CGSize.zero
+    @State private var liveTranslation = CGSize.zero
+    @State private var longPressWork: DispatchWorkItem?
     /// No.044: open by default so the bold モデル調整 header is not a closed, easy-to-miss line.
     @State private var modelPanelOpen = true
     @State private var autoTrack = true
@@ -156,10 +165,23 @@ struct MagicScreen: View {
                     // No.041: pinch = size; a one-finger drag ≥ 10 pt turns the body (体の向き) or the
                     // head / neck (顔の向き). A plain tap still sets the aim point below on release.
                     if pinchActive || suppressTap { suppressTap=true; return }
+                    // No.046: 長押し（0.40秒）＋ドラッグで恐竜・ドラゴンの画面上の位置を移動.
+                    // A hold that stayed still is grabbed by `armLongPress` (light haptic) and then
+                    // follows the finger; a move of 10 pt before that is the No.041 rotate drag.
+                    liveTranslation = value.translation
+                    if liveMoving {
+                        let moved = LiveStageMove.offset(startX: Double(moveStartOffset.x), startY: Double(moveStartOffset.y),
+                                                         translationX: Double(value.translation.width), translationY: Double(value.translation.height),
+                                                         anchorX: Double(moveAnchor.width), anchorY: Double(moveAnchor.height),
+                                                         viewWidth: Double(geo.size.width), viewHeight: Double(geo.size.height))
+                        liveOffset = CGPoint(x: moved.x, y: moved.y)
+                        return
+                    }
                     if creature != 0 {
                         let tx=Double(value.translation.width), ty=Double(value.translation.height)
                         if !liveDragging && hypot(tx,ty) > 10 {
                             liveDragging=true
+                            cancelLongPress()
                             dragStartYaw=modelYaw;dragStartPitch=modelPitch
                             dragStartHeadYaw=headYaw;dragStartHeadPitch=headPitch
                         }
@@ -173,18 +195,24 @@ struct MagicScreen: View {
                             }
                             return
                         }
+                        armLongPress()
                     }
                 }.onEnded { value in
+                    cancelLongPress()
                     let manipulated=liveDragging || pinchActive || suppressTap
-                    liveDragging=false;suppressTap=false
-                    guard customScene == nil,customImage == nil,!manipulated else{ return }
+                    let didManipulate = manipulated || liveMoving
+                    liveDragging=false;liveMoving=false;suppressTap=false
+                    guard customScene == nil,customImage == nil,!didManipulate else{ return }
                     if autoTrack && capture.selectFace(at:value.location,in:geo.size) { return }
                     autoTrack = false
                     origin = CGPoint(x:max(0,min(1,value.location.x/max(1,geo.size.width))),y:max(0,min(1,value.location.y/max(1,geo.size.height))))
                 }).simultaneousGesture(MagnificationGesture().onChanged { value in
                     // No.041: pinch resizes the 3D creature (same shared 大きさ value as the slider).
                     guard customScene == nil,customImage == nil,creature != 0,!capture.media.busy else{ return }
-                    if !pinchActive { pinchActive=true;pinchStartScale=modelScale }
+                    // No.046: a second finger while the creature is being moved (liveMoving) does not
+                    // pinch; a pinch that starts first cancels the pending 長押し so the two never mix.
+                    guard !liveMoving else { return }
+                    if !pinchActive { pinchActive=true;pinchStartScale=modelScale;cancelLongPress() }
                     modelScale=MagicModelAdjust.liveScale(pinchStartScale*Double(value))
                 }.onEnded { _ in pinchActive=false })
             }
@@ -207,6 +235,14 @@ struct MagicScreen: View {
                     Spacer()
                     // No.041: 体の向き / 顔の向き switch for the one-finger drag (hidden in viewing mode
                     // and while no 3D creature or an imported custom model is on stage).
+                    // No.046: once the creature has been moved by 長押しドラッグ, a compact round
+                    // 位置を戻す button (viewfinder icon, accessibility label — no text to overflow in
+                    // any of the 12 languages at AX1) appears beside the 体 / 顔 pill.
+                    if displayMode != 2 && creature != 0 && customScene == nil && liveOffset != .zero {
+                        Button { liveOffset = .zero; capture.haptics.play(.panelToggle) } label: {
+                            Image(systemName: "viewfinder").frame(width: 44, height: 44).background(.black.opacity(0.72), in: Circle())
+                        }.accessibilityLabel(tr("位置を戻す"))
+                    }
                     if displayMode != 2 && creature != 0 && customScene == nil { AdjustModePill(mode:$adjustMode) }
                     // No.045: in 👀 viewing mode (displayMode == 2) small 魔法 / 写真 / 動画 buttons sit in
                     // one compact row beside the eye button, so casting and capturing stay one thumb away
@@ -274,6 +310,19 @@ struct MagicScreen: View {
                     DisclosureGroup(tr("モデル調整"),isExpanded:$modelPanelOpen) {
                         ModelAdjustControls(scale:$modelScale,pitch:$modelPitch,yaw:$modelYaw,showYaw:true,scaleRange:MagicModelAdjust.scaleMin...MagicModelAdjust.scaleMax)
                         HeadAdjustControls(yaw:$headYaw,pitch:$headPitch)
+                        // No.046: 長押しドラッグで位置を移動 + 位置を戻す (reset to the centre).
+                        HStack(spacing: 8) {
+                            Image(systemName: "hand.draw.fill").font(.caption).accessibilityHidden(true)
+                            Text(tr("長押しドラッグで位置を移動")).font(.caption2).lineLimit(2).minimumScaleFactor(0.7).fixedSize(horizontal:false,vertical:true)
+                            Spacer(minLength: 4)
+                            Button(tr("位置を戻す")) { liveOffset = .zero; capture.haptics.play(.panelToggle) }
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(Color.white.opacity(liveOffset == .zero ? 0.08 : 0.18), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .disabled(liveOffset == .zero)
+                                .accessibilityLabel(tr("位置を戻す"))
+                        }
                     }.disclosureGroupStyle(ModelAdjustDisclosureStyle())
                     HoldCastButton(label:tr("魔法を放つ"),enabled:cameraOK && phase == .active && !showAR && !arOpening,held:$touch)
                     MediaControls(media:capture.media,cameraReady:cameraOK,cameraNote:capture.cameraStatus)
@@ -318,10 +367,14 @@ struct MagicScreen: View {
             capture.setAnalysisRate(creature != 0 ? 6 : 10)
             if phase == .active && !showAR && !arOpening { capture.setMouthCast(mouthCast);capture.start() }
             stage.setHead(yaw:headYaw,pitch:headPitch)
+            stage.setStageOffset(x:Double(liveOffset.x),y:Double(liveOffset.y))
             if autoMode { let now=ProcessInfo.processInfo.systemUptime; autoStart=now; autoFireStart=now+AutoShowCore.fireLead }
         }
         .onChange(of:headYaw){ value in stage.setHead(yaw:value,pitch:headPitch) }
         .onChange(of:headPitch){ value in stage.setHead(yaw:headYaw,pitch:value) }
+        // No.046: the long-press offset moves the SceneKit root, so the mouth ray, light, shadow and
+        // photo/video snapshots follow the creature to its new place on screen.
+        .onChange(of:liveOffset){ value in stage.setStageOffset(x:Double(value.x),y:Double(value.y)) }
         // No.044: 自動モード clock — restart the natural motion when it turns on and restart the
         // cast cycle on a timing change or when a recording begins (first cast ≈ 0.55 s in).
         .onChange(of:autoMode){ _ in let now=ProcessInfo.processInfo.systemUptime; autoStart=now; autoFireStart=now+AutoShowCore.fireLead }
@@ -329,6 +382,25 @@ struct MagicScreen: View {
         .onChange(of:capture.media.recording){ rec in if rec && autoMode { autoFireStart=ProcessInfo.processInfo.systemUptime+AutoShowCore.fireLead } }
         .onDisappear { invalidateImport(); if !showAR && !arOpening {capture.stop()}; touch=false }
         .onChange(of:phase) { p in guard !showAR && !arOpening else {return}; if p == .active { capture.start() } else { capture.stop(); touch=false } }
+    }
+    // No.046: 長押しでつかむ. The hold timer starts once per touch; when it fires and the finger has
+    // not become a rotate drag (10 pt) or a pinch, the creature is grabbed with a light haptic and
+    // every following movement moves its screen position (liveOffset → CreatureStage setStageOffset).
+    private func armLongPress() {
+        guard longPressWork == nil, !liveDragging, !pinchActive, !suppressTap, creature != 0, customScene == nil else { return }
+        let work = DispatchWorkItem {
+            guard !liveDragging, !pinchActive, !suppressTap, !liveMoving, creature != 0, customScene == nil else { return }
+            liveMoving = true
+            moveStartOffset = liveOffset
+            moveAnchor = liveTranslation
+            capture.haptics.play(.panelToggle)
+        }
+        longPressWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + LiveStageMove.longPressSeconds, execute: work)
+    }
+    private func cancelLongPress() {
+        longPressWork?.cancel()
+        longPressWork = nil
     }
     // No.025-B: the importer is part of the shipping screen. Reading, validating and building the
     // SceneKit scene all happen off the main thread (a 30 MB file would otherwise stall the live
@@ -916,11 +988,22 @@ struct ModelAdjustDisclosureStyle: DisclosureGroupStyle {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "slider.horizontal.3").font(.headline.weight(.heavy)).accessibilityHidden(true)
-                    configuration.label
-                        .font(.headline.weight(.heavy))
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
-                        .multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 1) {
+                        configuration.label
+                            .font(.headline.weight(.heavy))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.7)
+                            .multilineTextAlignment(.leading)
+                        // No.046: 「モデル調整(指で直接可能首のみ推奨) をどこかに明記」 — a short
+                        // subtitle under the bold header on LIVE and AR, in all 12 languages.
+                        Text(tr("指で直接可能・首のみ推奨"))
+                            .font(.caption2.weight(.semibold))
+                            .opacity(0.95)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.6)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.down").font(.subheadline.weight(.heavy))
                         .rotationEffect(.degrees(configuration.isExpanded ? 180 : 0))
@@ -1046,7 +1129,7 @@ struct MagicParticles: View {
     /// No.024: where the current cast is emitted, so the flame can be anchored to its source.
     @State private var castOrigin: CGPoint?
     @State private var castAxis: CGPoint?
-    struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var vy: CGFloat; let radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0 }
+    struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var vy: CGFloat; var radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0; var nozzle: Bool = false }
     func step(_ now: Date, size: CGSize) {
         guard phase == .active else { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow = 0; castOrigin=nil; stage.setAutoPose(yaw:0,pitch:0,bodyYaw:0,bodyPitch:0,breath:0); if autoCue != .zero { autoCue = .zero }; return }
         // No.026-B: only a valid source in this frame can illuminate the cast root.
@@ -1102,6 +1185,14 @@ struct MagicParticles: View {
                 if let ray = stage.mouthRay() {
                     start = ray.point
                     axis = ray.direction
+                    // No.046: 口先ノズル — a directional fire cast ignites a little in front of the
+                    // mouth tip along the aim direction, so the flame leaves the lips, not the face.
+                    if effect == .fire {
+                        let pushed = FireNozzle.push(originX: Double(ray.point.x), originY: Double(ray.point.y),
+                                                     dirX: Double(ray.direction.x), dirY: Double(ray.direction.y),
+                                                     flame: FlameStyle.scale(level: flameSize, creature: creature))
+                        start = CGPoint(x: pushed.x, y: pushed.y)
+                    }
                 }
             }
             else {
@@ -1162,7 +1253,7 @@ struct MagicParticles: View {
             }
             let rr: CGFloat = (effect == .fire ? CGFloat.random(in:7...15)*(0.6+strength) : (effect == .bubble ? CGFloat.random(in:7...19)*(0.7+strength) : CGFloat.random(in:6...17)*(0.65+strength)))*sizeMul*spellMul
             let ttl: Double = effect == .fire ? Double.random(in:0.48...0.78) : (effect == .bubble ? Double.random(in:1.1...2.1) : Double.random(in:0.55...1.15))
-            particles.append(Particle(kind:effect,x:start.x,y:start.y,vx:vx,vy:vy,radius:rr,ttl:ttl,spin:Double.random(in:0...6.28),flight:flight,seed:Double.random(in:0...100)))
+            particles.append(Particle(kind:effect,x:start.x,y:start.y,vx:vx,vy:vy,radius:rr,ttl:ttl,spin:Double.random(in:0...6.28),flight:flight,seed:Double.random(in:0...100),nozzle: effect == .fire && castAxis != nil))
         }
     }
     func target(_ size:CGSize)->CGPoint {
@@ -1225,7 +1316,13 @@ struct MagicParticles: View {
                     for p in particles {
                         guard let image=MagicSprites.glow(p.kind) else { continue }
                         let f=p.age/p.ttl, a=max(0,1-f)
-                        let gr=p.radius*(p.kind == .fire ? CGFloat(2.15+f*2.3)*flame : CGFloat(1.5+f*1.5))
+                        // No.046: 口先ノズル — a directional fire particle glows small at the lips and
+                        // reaches its full glow downstream (no face-sized halo at the root), and the
+                        // halo is half its Build 29 radius (FireNozzle.glowScale) so it stays on the
+                        // flame instead of blooming back over the face.
+                        let nozzle = p.nozzle ? CGFloat(FireNozzle.emergence(Double(f))) : 1
+                        let nozzleGlow = p.nozzle ? CGFloat(FireNozzle.glowScale) : 1
+                        let gr=p.radius*nozzle*nozzleGlow*(p.kind == .fire ? CGFloat(2.15+f*2.3)*flame : CGFloat(1.5+f*1.5))
                         let gx=p.x, gy=p.y
                         if gx < -gr || gx > size.width + gr || gy < -gr || gy > size.height + gr { continue }
                         // No.026-D: fire keeps the strongest spill, ice a bright crystal halo, and the
@@ -1238,7 +1335,12 @@ struct MagicParticles: View {
                         glow.opacity = glowAlpha * vfxDim
                         glow.draw(Image(decorative:image,scale:1),in:CGRect(x:gx-gr,y:gy-gr,width:gr*2,height:gr*2))
                     }
-                    for p in particles {
+                    for p0 in particles {
+                        var p = p0
+                        // No.046: 口先ノズル — directional fire starts at rootRadius and fans out to
+                        // its full size over the first widenEnd of its life; the plume body keeps
+                        // its Build 29 size.
+                        if p.nozzle { p.radius *= CGFloat(FireNozzle.emergence(Double(p.age / p.ttl))) }
                         let f=p.age/p.ttl, a=max(0,1-f)*vfxDim, r=p.radius*(p.kind == .fire ? CGFloat(1+f*1.6) : CGFloat(0.7+f*0.7))
                         let x=p.x, y=p.y, center=CGPoint(x:x,y:y), rect=CGRect(x:x-r,y:y-r,width:r*2,height:r*2)
                         // No.024: cull before any drawing work; the margin covers the sprite.
@@ -1438,12 +1540,16 @@ struct MagicParticles: View {
                     if power > 0.05, let origin=castOrigin {
                         var layer=ctx
                         layer.blendMode = .plusLighter
-                        let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))*(effect == .fire ? flame : 1)*CGFloat(MagicVfxCore.sizeScale(vfxScale))
+                        let directional = castAxis != nil
+                        // No.046: 口先ノズル — a directional fire cone is drawn at coneScale and grows
+                        // from narrow (coneWidthRoot) at the lips to wide downstream, so the
+                        // ignition sits in front of the mouth instead of covering the face.
+                        let fireNozzle = effect == .fire && directional
+                        let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))*(effect == .fire ? flame : 1)*(fireNozzle ? CGFloat(FireNozzle.coneScale) : 1)*CGFloat(MagicVfxCore.sizeScale(vfxScale))
                         // No.044: the ignition orb follows 魔法の大きさ for the other five spells too.
                         let cone=s*CGFloat(SpellStyle.nonFireScale(level: flameSize, effect: Magic.allCases.firstIndex(of: effect) ?? 0))
                         if effect == .fire, let puff=MagicSprites.firePuff(3.1) {
                             var layer = layer
-                            let directional = castAxis != nil
                             if let d = castAxis {
                                 layer.translateBy(x:origin.x,y:origin.y)
                                 layer.rotate(by:.radians(Double(atan2(d.y,d.x)) + .pi/2))
@@ -1452,7 +1558,8 @@ struct MagicParticles: View {
                             for k in 0..<3 {
                                 let kd=CGFloat(k)
                                 layer.opacity = 0.92-0.24*Double(kd)
-                                let w=s*(1.0+0.5*kd), h=s*(1.55+0.75*kd)
+                                let w = fireNozzle ? s*CGFloat(FireNozzle.coneWidthRoot + FireNozzle.coneWidthStep*Double(k)) : s*(1.0+0.5*kd)
+                                let h = fireNozzle ? s*CGFloat(FireNozzle.coneHeightBase + FireNozzle.coneHeightStep*Double(k)) : s*(1.55+0.75*kd)
                                 // No.043: with a cast direction the sprite's "up" maps to the aim, so
                                 // y = origin.y - h seats the white-hot base at the mouth tip (origin) and the
                                 // tongues leave the lips forward; the old centred rect spread ~0.5h of flame

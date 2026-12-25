@@ -79,7 +79,7 @@ checks = {
             'let spreadMul=CGFloat(MagicVfxCore.spreadScale(vfxScale))',
             'let vfxDim=MagicVfxCore.alphaScale(vfxScale)',
             '*sizeMul', '*spreadMul', '*speedMul',
-            '*(effect == .fire ? flame : 1)*CGFloat(MagicVfxCore.sizeScale(vfxScale))',
+            '*(effect == .fire ? flame : 1)*(fireNozzle ? CGFloat(FireNozzle.coneScale) : 1)*CGFloat(MagicVfxCore.sizeScale(vfxScale))',
             '@AppStorage("magic.vfxPower") private var vfxPower = MagicVfxCore.scaleDefault')),
     'both modes expose the 迫力 control UI':
         'struct VfxPowerControl: View' in magic
@@ -113,8 +113,8 @@ checks = {
             'MagicModelAdjust.liveScale(scale)', 'MagicModelAdjust.livePitchXDegrees(up)',
             'let yawM = Mat4.rotation(axis: Vec3(0, 1, 0), degrees: uy)',
             'let user = yawM * pitchM * scaleM',
-            'creatureRoot.simdTransform = CreatureStageLighting.simd(user * CreatureStageCore.rootMatrix(resolved.frame) * normaliseMatrix)',
-            'let stageMatrix = um * CreatureStageCore.rootMatrix(stageFrame) * normaliseMatrix',
+            'creatureRoot.simdTransform = CreatureStageLighting.simd(offset * user * CreatureStageCore.rootMatrix(resolved.frame) * normaliseMatrix)',
+            'let stageMatrix = om * um * CreatureStageCore.rootMatrix(stageFrame) * normaliseMatrix',
             'let anchorWorld = stageMatrix.transform(pose.mouthWorld)',
             'let placedSocket = stageMatrix.transform(socket)')),
     'LIVE mouthPoint follows the transformed creatureRoot (same existing projection)':

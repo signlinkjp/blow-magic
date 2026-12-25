@@ -133,3 +133,7 @@ python3 tests/no044_auto_mode_contract.py
 # No.045: longer auto exhale (1.75 s / 2.45 s) + compact translucent settings panel + 👀 mini buttons.
 echo "== No.045 longer exhale / compact translucent panel / eye-mode mini buttons"
 python3 tests/no045_build29_contract.py
+
+# No.046 (Build 30): モデル調整 subtitle (指で直接可能・首のみ推奨) + 長押し移動 + 口先ノズル.
+echo "== No.046 Build 30 model-adjust subtitle / long-press move / mouth-tip nozzle"
+python3 tests/no046_build30_contract.py

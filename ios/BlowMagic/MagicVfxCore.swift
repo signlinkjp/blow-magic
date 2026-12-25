@@ -674,3 +674,132 @@ enum EyeModeControls {
     /// Red glow radius (pt) around the video button while a recording is running.
     static let recordGlowRadius: Double = 8
 }
+
+/// No.046 (Build 30): LIVE MAGIC — 長押しドラッグで恐竜・ドラゴンの画面上の位置を移動.
+///
+/// Feedback: 「基本ど真ん中に恐竜がいるので、恐竜、ドラゴン自体を長押しで画面上に配置する場所を
+/// 変えれるようにしてください。」 The LIVE screen keeps its one-finger drag (turn the body / face,
+/// No.041) and pinch (size): a press held still for `longPressSeconds` grabs the creature, gives a
+/// light haptic and then moves it in the screen plane. The offset is in view points from the
+/// framing position, clamped so the creature can never be lost off-screen, and reset to (0, 0)
+/// by 位置を戻す (model panel / the pill row). The same offset is applied to the SceneKit root
+/// transform, so the mouth ray (magic origin + aim), the mouth light, the contact shadow and the
+/// photo/video snapshots all move together with the creature.
+/// Plain Foundation so tests/vfx can drive the clamps and the world-offset maths.
+enum LiveStageMove {
+    /// Press-and-hold time before the drag moves the creature instead of turning it.
+    static let longPressSeconds: Double = 0.40
+    /// Movement under this many points during the hold still counts as "holding still"; the same
+    /// 10 pt the No.041 rotate drag uses before it starts turning.
+    static let dragThresholdPoints: Double = 10
+    /// Largest offset from the framing centre: 42% of the width and 30% of the height each way.
+    static let maxXFraction: Double = 0.42
+    static let maxYFraction: Double = 0.30
+
+    static func clampX(_ x: Double, viewWidth: Double) -> Double {
+        guard x.isFinite, viewWidth.isFinite, viewWidth > 0 else { return 0 }
+        let limit = viewWidth * maxXFraction
+        return min(limit, max(-limit, x))
+    }
+    static func clampY(_ y: Double, viewHeight: Double) -> Double {
+        guard y.isFinite, viewHeight.isFinite, viewHeight > 0 else { return 0 }
+        let limit = viewHeight * maxYFraction
+        return min(limit, max(-limit, y))
+    }
+    /// New offset while dragging: the offset at grab time plus the finger travel since the press
+    /// was recognised (`translation − anchor`). No jump when the finger drifted during the hold.
+    static func offset(startX: Double, startY: Double,
+                       translationX: Double, translationY: Double,
+                       anchorX: Double, anchorY: Double,
+                       viewWidth: Double, viewHeight: Double) -> (x: Double, y: Double) {
+        let sx = startX.isFinite ? startX : 0, sy = startY.isFinite ? startY : 0
+        let dx = (translationX.isFinite ? translationX : 0) - (anchorX.isFinite ? anchorX : 0)
+        let dy = (translationY.isFinite ? translationY : 0) - (anchorY.isFinite ? anchorY : 0)
+        return (clampX(sx + dx, viewWidth: viewWidth), clampY(sy + dy, viewHeight: viewHeight))
+    }
+    /// World-space translation for a screen-point offset, in the camera's screen plane:
+    /// `right · dx + up · (−dy)` scaled by world-per-point at the framing plane
+    /// (`2 · d · tan(fovY/2) / viewHeight`). `CreatureStageController` turns this into the
+    /// translation it pre-multiplies onto the creature root.
+    static func worldOffset(offsetX: Double, offsetY: Double,
+                            cameraYawDegrees: Double, cameraPitchDegrees: Double,
+                            cameraDistance: Double, fovDegrees: Double,
+                            viewHeight: Double) -> (x: Double, y: Double, z: Double) {
+        guard offsetX.isFinite, offsetY.isFinite, viewHeight.isFinite, viewHeight > 0,
+              cameraDistance.isFinite, cameraDistance > 0, fovDegrees.isFinite, fovDegrees > 0,
+              cameraYawDegrees.isFinite, cameraPitchDegrees.isFinite else { return (0, 0, 0) }
+        let p = cameraPitchDegrees * .pi / 180
+        let y = cameraYawDegrees * .pi / 180
+        let worldPerPoint = 2 * cameraDistance * tan(fovDegrees * .pi / 360) / viewHeight
+        // right = (cos y, 0, −sin y); up = (−sin y·sin p, cos p, −cos y·sin p)
+        let rx = cos(y), rz = -sin(y)
+        let ux = -sin(y) * sin(p), uy = cos(p), uz = -cos(y) * sin(p)
+        let s = worldPerPoint
+        return ((rx * offsetX - ux * offsetY) * s, (-uy * offsetY) * s, (rz * offsetX - uz * offsetY) * s)
+    }
+}
+
+/// No.046 (Build 30): LIVE 炎の口先ノズル.
+///
+/// Feedback: 「通常カメラモードの恐竜、顔面から炎が出てるのを、口先から出てるように見えるように
+/// してください。」 The mouth projection itself was already at the lip front (No.043); the device
+/// recording (12-03-49, 50.5–51.0 s) showed why it still read as “from the face”: the ignition
+/// cone and the first particle puffs were as wide as the whole snout (a T-Rex 大 + MAX root puff
+/// measured ~95–190 pt wide at the mouth, with a ~160 pt additive glow radius), so the fireball
+/// covered the face from the first frame.
+///
+/// A directional (3D creature) fire cast now:
+///   1. ignites a little in FRONT of the mouth tip, pushed along the mouth's screen direction
+///      (`forwardPush`, scaled gently with 炎の大きさ);
+///   2. starts each particle at `rootRadius` of its full size and fans it out to full size over
+///      the first `widenEnd` of its life (`emergence`), so the plume is a teardrop: narrow at the
+///      lips, fat downstream — the body of the flame keeps its Build 29 size and power;
+///   3. draws a narrower ignition cone (`coneScale`, `coneWidthRoot` → `coneWidthStep`) that
+///      starts outside the lips and grows forward; the hot ignition glow shares the same `s`, so
+///      it shrinks with the cone.
+/// Non-fire spells and the 2D fallback / free-aim casts are untouched.
+enum FireNozzle {
+    /// Forward push of the ignition point along the aim direction (points) at 標準 flame.
+    static let forwardPushBase: Double = 10
+    /// 炎の大きさ multiplier where the push stops growing (T-Rex 大 = 2.34 → capped 1.9).
+    static let forwardPushFlameCap: Double = 1.9
+    static func forwardPush(flame rawFlame: Double) -> Double {
+        let f = rawFlame.isFinite ? min(forwardPushFlameCap, max(0.6, rawFlame)) : 1
+        return forwardPushBase * f
+    }
+    /// Push the screen-space origin along the mouth direction (a vector ≤ 1 from mouthRay(); a
+    /// near head-on face shrinks it with the ray's own magnitude).
+    static func push(originX: Double, originY: Double, dirX: Double, dirY: Double, flame: Double) -> (x: Double, y: Double) {
+        guard originX.isFinite, originY.isFinite, dirX.isFinite, dirY.isFinite else { return (originX, originY) }
+        let d = forwardPush(flame: flame)
+        return (originX + dirX * d, originY + dirY * d)
+    }
+    /// Size of a freshly emitted directional-fire particle relative to its full size.
+    static let rootRadius: Double = 0.20
+    /// Life fraction where the jet has fanned out to full size, and where the fan starts.
+    static let widenStart: Double = 0.02
+    static let widenEnd: Double = 0.34
+    /// Smooth teardrop growth: rootRadius at the lips → 1.0 once the puff is downstream.
+    static func emergence(_ fraction: Double) -> Double {
+        let x = fraction.isFinite ? min(1, max(0, fraction)) : 1
+        let t = min(1, max(0, (x - widenStart) / (widenEnd - widenStart)))
+        let s = t * t * (3 - 2 * t)
+        return rootRadius + (1 - rootRadius) * s
+    }
+    /// Ignition cone scale for a directional fire cast (the Build 29 sizes stay in the formula;
+    /// this multiplies `s` for fire only).
+    static let coneScale: Double = 0.42
+    /// Narrow-to-wide cone: puff k is `coneWidthRoot + coneWidthStep·k` wide and
+    /// `coneHeightBase + coneHeightStep·k` long (× s), with its base on the aim axis.
+    static let coneWidthRoot: Double = 0.42
+    static let coneWidthStep: Double = 0.34
+    static let coneHeightBase: Double = 1.30
+    static let coneHeightStep: Double = 0.62
+    /// Radius gain of the additive glow sprite for directional fire. No.046: (2.15 + 2.3 f)·flame
+    /// made a single particle's glow 2–2.6× wider than its own puff (radius 150–430 pt at T-Rex 大
+    /// MAX), so even a small root particle lit the whole head. Keeping the glow at half its old
+    /// radius (≈ the puff's own width) keeps it a halo on the flame instead of a screen-wide bloom;
+    /// the 迫力 (scale) and 炎の大きさ multipliers still apply, so the body of the plume is as big
+    /// as Build 29.
+    static let glowScale: Double = 0.5
+}

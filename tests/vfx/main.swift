@@ -472,4 +472,86 @@ for e in 0...5 {
     let c = SpellStyle.scale(level: 2, effect: e, flame: 1.3)
     check(a < b && b < c, "spell \(e) is monotonic 小 < 標準 < 大")
 }
+// No.046: 長押し移動 + 口先ノズル (Build 30).
+// LiveStageMove: clamp, drag offset (no jump at grab) and the screen-plane world offset.
+check(LiveStageMove.longPressSeconds >= 0.35 && LiveStageMove.longPressSeconds <= 0.45
+      && LiveStageMove.dragThresholdPoints == 10,
+      "No.046 long-press grab is 0.40 s and keeps the 10 pt rotate threshold")
+check(LiveStageMove.clampX(999, viewWidth: 393) == 393 * 0.42
+      && LiveStageMove.clampX(-999, viewWidth: 393) == -393 * 0.42
+      && LiveStageMove.clampY(999, viewHeight: 852) == 852 * 0.30
+      && LiveStageMove.clampX(.nan, viewWidth: 393) == 0
+      && LiveStageMove.clampY(.nan, viewHeight: 852) == 0
+      && LiveStageMove.clampX(10, viewWidth: 0) == 0,
+      "No.046 offset clamps to 42% width / 30% height and is NaN safe")
+let grab = LiveStageMove.offset(startX: 12, startY: -8, translationX: 60, translationY: 30,
+                                anchorX: 5, anchorY: 4, viewWidth: 393, viewHeight: 852)
+check(close(grab.x, 12 + 55) && close(grab.y, -8 + 26),
+      "No.046 offset = start + (translation - anchor): no jump when the hold is recognised")
+let clampedGrab = LiveStageMove.offset(startX: 0, startY: 0, translationX: 5000, translationY: -5000,
+                                       anchorX: 0, anchorY: 0, viewWidth: 393, viewHeight: 852)
+check(clampedGrab.x == 393 * 0.42 && clampedGrab.y == -852 * 0.30,
+      "No.046 a long drag stops at the clamp so the creature stays reachable")
+// world offset: yaw 0 / pitch 0 → +x for right, −y for down (screen y grows downward)
+let w0 = LiveStageMove.worldOffset(offsetX: 100, offsetY: 0, cameraYawDegrees: 0, cameraPitchDegrees: 0,
+                                   cameraDistance: 4.2, fovDegrees: 42, viewHeight: 852)
+let wpp = 2 * 4.2 * tan(42.0 * .pi / 360) / 852
+check(close(w0.x, 100 * wpp) && close(w0.y, 0) && close(w0.z, 0),
+      "No.046 worldOffset moves right along camera right at yaw 0")
+let w1 = LiveStageMove.worldOffset(offsetX: 0, offsetY: 100, cameraYawDegrees: 0, cameraPitchDegrees: 0,
+                                   cameraDistance: 4.2, fovDegrees: 42, viewHeight: 852)
+check(close(w1.y, -100 * wpp) && close(w1.x, 0),
+      "No.046 worldOffset moves down = camera up × (−1)")
+let w90 = LiveStageMove.worldOffset(offsetX: 100, offsetY: 0, cameraYawDegrees: 90, cameraPitchDegrees: 0,
+                                    cameraDistance: 4.2, fovDegrees: 42, viewHeight: 852)
+check(close(w90.x, 0) && close(w90.z, -100 * wpp),
+      "No.046 worldOffset turns with the framing camera yaw")
+let wp = LiveStageMove.worldOffset(offsetX: 50, offsetY: 70, cameraYawDegrees: 22, cameraPitchDegrees: 8,
+                                   cameraDistance: 4.2, fovDegrees: 42, viewHeight: 852)
+check(close((wp.x * wp.x + wp.y * wp.y + wp.z * wp.z).squareRoot(), hypot(50.0, 70.0) * wpp),
+      "No.046 worldOffset length is world-per-point × screen distance (pitch included)")
+let wn = LiveStageMove.worldOffset(offsetX: .nan, offsetY: 0, cameraYawDegrees: 0, cameraPitchDegrees: 0,
+                                   cameraDistance: 4.2, fovDegrees: 42, viewHeight: 852)
+check(wn.x == 0 && wn.y == 0 && wn.z == 0
+      && LiveStageMove.worldOffset(offsetX: 10, offsetY: 10, cameraYawDegrees: 0, cameraPitchDegrees: 0,
+                                   cameraDistance: 4.2, fovDegrees: 42, viewHeight: 0).x == 0,
+      "No.046 worldOffset is NaN / zero-size safe")
+// FireNozzle: forward push + teardrop emergence + narrower ignition cone
+check(FireNozzle.forwardPush(flame: 1.0) == 10 && close(FireNozzle.forwardPush(flame: 2.34), 19)
+      && FireNozzle.forwardPush(flame: 99) == 19 && FireNozzle.forwardPush(flame: .nan) == 10,
+      "No.046 forward push is 10 pt at 標準 and capped at 19 pt for T-Rex 大")
+let pushed = FireNozzle.push(originX: 100, originY: 200, dirX: 0.6, dirY: -0.8, flame: 1.0)
+check(close(pushed.x, 106) && close(pushed.y, 192),
+      "No.046 push moves the ignition point along the mouth aim direction")
+let pushedZero = FireNozzle.push(originX: 100, originY: 200, dirX: 0, dirY: 0, flame: 1.0)
+check(pushedZero.x == 100 && pushedZero.y == 200, "No.046 head-on (zero direction) does not push")
+check(FireNozzle.emergence(0) == FireNozzle.rootRadius && close(FireNozzle.emergence(1), 1)
+      && close(FireNozzle.emergence(FireNozzle.widenEnd), 1)
+      && FireNozzle.emergence(0.1) > FireNozzle.rootRadius && FireNozzle.emergence(0.1) < 0.6
+      && FireNozzle.emergence(.nan) == 1,
+      "No.046 nozzle emergence starts at rootRadius (0.20) and reaches full size downstream")
+var prevE = -1.0
+for i in 0...40 {
+    let e = FireNozzle.emergence(Double(i) / 40)
+    check(e >= prevE, "No.046 emergence is monotonic at \(i)/40")
+    prevE = e
+}
+// Size comparison at the Build 29 worst case: T-Rex 大 (flame 2.34) + 迫力 200% on a 390×852 screen.
+let flameBig = 2.34, powerCast = 0.82, vfx = 2.0
+let sOld = 390 * 0.042 * (0.55 + 0.85 * powerCast) * flameBig * vfx
+let sNew = sOld * FireNozzle.coneScale
+let rootConeOldW = sOld * 1.0                        // k=0, old w = s·(1.0 + 0.5k)
+let rootConeNewW = sNew * FireNozzle.coneWidthRoot   // k=0, new w = s·coneWidthRoot
+let rootConeNewH = sNew * FireNozzle.coneHeightBase
+let tipConeNewW = sNew * (FireNozzle.coneWidthRoot + 2 * FireNozzle.coneWidthStep)
+check(rootConeNewW < rootConeOldW * 0.25,
+      "No.046 T-Rex 大 MAX root ignition puff is < 25% of the Build 29 width (\(rootConeNewW) vs \(rootConeOldW))")
+check(tipConeNewW > rootConeNewW && rootConeNewH > rootConeNewW,
+      "No.046 ignition cone is a teardrop: taller than wide at the root and widening downstream")
+let fullRadiusOld = 15 * (0.6 + powerCast) * vfx            // biggest spawn radius (rr max)
+check(fullRadiusOld * FireNozzle.rootRadius < fullRadiusOld * 0.25
+      && fullRadiusOld * FireNozzle.emergence(0.5) > fullRadiusOld * 0.8,
+      "No.046 root particle radius is ~20% at the lips and back to full size downstream")
+check(FireNozzle.glowScale == 0.5 && FireNozzle.glowScale > 0 && FireNozzle.glowScale < 1,
+      "No.046 nozzle glow radius is half of Build 29 (halo stays on the flame, not over the face)")
 print("VFX core Swift \(checks) PASS")
