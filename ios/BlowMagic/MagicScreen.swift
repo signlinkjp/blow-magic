@@ -951,9 +951,13 @@ struct MagicParticles: View {
         var start = front ? aim : CGPoint(x:size.width*0.5,y:size.height*0.60)
         if creature != 0 {
             if stage.ready {
-                guard let ray = stage.mouthRay() else { emissionCarry=0; return }
-                start = ray.point
-                axis = ray.direction
+                // No.042: shoot where the mouth points. If the mouth projection is off-screen
+                // (big 大きさ / a turned head), keep the pre-No.042 fallback start (aim point or
+                // screen centre) and cast as before instead of dropping the whole cast.
+                if let ray = stage.mouthRay() {
+                    start = ray.point
+                    axis = ray.direction
+                }
             }
             else {
                 // No.038: the 2D fallback creature follows the same モデル調整 size and pitch.

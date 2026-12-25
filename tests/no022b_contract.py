@@ -64,7 +64,13 @@ checks = {
     'iOS face tracking feeds the stage':
         'stage.setAim(aimPoint, in: size)' in live,
     'iOS magic starts at the 3D mouth':
-        'guard let ray = stage.mouthRay()' in live and 'start = ray.point' in live,
+        'if let ray = stage.mouthRay()' in live and 'start = ray.point' in live,
+    # No.042 audit: an off-screen mouth projection (big 大きさ / turned head) must fall back to
+    # the former on-screen start instead of silently emitting nothing.
+    'iOS LIVE keeps the on-screen fallback when the mouth projection is nil':
+        'guard let ray = stage.mouthRay() else' not in live
+        and 'var start = front ? aim : CGPoint(x:size.width*0.5,y:size.height*0.60)' in live
+        and 'if let ray = stage.mouthRay()' in live and 'axis = ray.direction' in live,
     'LIVE uses the head axis before face or screen targeting':
         'mouthAxis = pose.aimWorld' in ios_stage
         and 'Float(axis.z), 0)' in ios_stage
