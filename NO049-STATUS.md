@@ -122,3 +122,12 @@ No.041 手操作・AR配置後UI、No.040 AR炎ガード、🌐 言語 の各行
 - 静的メッシュの口先ヒューリスティックは「+Z が前向き」のモデル用（glTF 標準の前向き）。
   横向き・後ろ向きのモデルは従来どおり表面タップで指定する。
 - Android の `CustomStaticMesh.kt` には自動アンカー（mouthAnchor）は未追加（iOS Build 33 のみ）。
+
+## TestFlight 発火記録
+
+- コミット: `ce8c187`（`fix/magic-mouth-042`・基点 `f1a84a3` = Build 32 記録）
+- Run: https://github.com/signlinkjp/blow-magic/actions/runs/51752500184
+  （signing=manual / upload=yes / internal_beta=no / marketing_version=1.0.3 / build_number=33）
+- 結果: **completed / success**（job `archive` success）
+- ASC（App ID `6844052754`）: **1.0.3 (Build 33) VALID**（uploaded 2026-12-25T00:12:26-08:00 = 17:12 JST）
+- バージョン紐付け・審査提出は未実施（実機確認待ち）。
