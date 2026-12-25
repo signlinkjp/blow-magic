@@ -64,7 +64,16 @@ checks = {
     'iOS face tracking feeds the stage':
         'stage.setAim(aimPoint, in: size)' in live,
     'iOS magic starts at the 3D mouth':
-        'if stage.ready { start = stage.mouthPoint() ?? start }' in live,
+        'guard let ray = stage.mouthRay()' in live and 'start = ray.point' in live,
+    'LIVE uses the head axis before face or screen targeting':
+        'mouthAxis = pose.aimWorld' in ios_stage
+        and 'Float(axis.z), 0)' in ios_stage
+        and 'end.x - point.x' in ios_stage and 'end.y - point.y' in ios_stage
+        and 'axis = ray.direction' in live
+        and 'castAxis != nil || front' in live
+        and 'if let d = castAxis {' in live
+        and 'vx = (d.x*cos(angle) - d.y*sin(angle))*magnitude' in live
+        and 'vy = (d.x*sin(angle) + d.y*cos(angle))*magnitude' in live,
     # No.023-I: an imported static 3D scene takes the same capture path as the built-in model.
     # No.034: the snapshot is rendered at the output's pixel size (outSize), not the point size.
     'iOS photo and video composite the 3D layer':
@@ -74,7 +83,7 @@ checks = {
     # No.024: the mouth is model space, so it is placed by creatureRoot before the same camera
     # projects it (the bare model-space projection put the socket off the creature).
     'iOS mouth is projected by the same camera':
-        'creatureRoot.simdWorldTransform * SIMD4<Float>(Float(world.x)' in ios_stage
+        'let matrix = creatureRoot.simdWorldTransform' in ios_stage and 'matrix * SIMD4<Float>(Float(world.x)' in ios_stage
         and 'sceneView.projectPoint(SCNVector3(placed.x' in ios_stage,
     'iOS jaw and gaze come from the shared cue':
         'pose.update(time: seconds, breathPower: state.power, stage: cue)' in ios_stage,

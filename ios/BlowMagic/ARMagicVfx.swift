@@ -329,9 +329,9 @@ enum ARMagicVfxBuilder {
                 opacityCurve: [0.92, 0.45, 0.17, 0.04, 0], opacityTimes: [0, 0.25, 0.5, 0.75, 1],
                 velocity: 2.4, velocityVar: 0.8, spread: 20,
                 direction: v3(1, 0.16, 0), acceleration: v3(0.2, 1.5, 0), damping: 0.62,
-                stretch: 1, blend: .additive, angleVar: 14, spin: 40, spinVar: 50,
+                stretch: 1, blend: .additive, angleVar: 180, spin: 0, spinVar: 120,
                 color: rgb(1, 1, 1), colorVar: v4(0.02, 0.05, 0.05, 0),
-                colorRamp: [rgb(1.0, 0.86, 0.52), rgb(1.0, 0.70, 0.28), rgb(0.88, 0.40, 0.14), rgb(0.50, 0.20, 0.12)],
+                colorRamp: [rgb(1, 1, 1), rgb(1, 0.98, 0.94), rgb(1, 0.88, 0.78), rgb(1, 0.72, 0.58)],
                 colorTimes: [0, 0.28, 0.68, 1])
         case (2, "halo"):
             // ③ No.039: additive light spill behind the flame — the AR counterpart of the LIVE
@@ -350,20 +350,20 @@ enum ARMagicVfxBuilder {
                 velocity: 2.4, velocityVar: 0.8, spread: 20,
                 direction: v3(1, 0.16, 0), acceleration: v3(0.2, 1.5, 0), damping: 0.62,
                 stretch: 1, blend: .additive, angleVar: 180,
-                color: rgb(1.00, 0.56, 0.16), sorting: .distance)
+                color: rgb(1, 1, 1), sorting: .distance)
         case (2, "smoke"):
-            // ④ Black smoke trail: normal alpha blend, dark curls that swell and rise from the
-            // flame's outer edge so the white-hot core has a real contrast.
+            // ④ LIVE smoke fades in after 42% of its life and peaks at 7.2% opacity near the
+            // flame's outer edge. The sprite already contains the smoke colour.
             // No.040: shorter reach (velocity 1.5, damping 0.9) so the soot stays behind the flame.
             return ARMagicLayerSpec(
                 image: ARMagicTextures.smoke, life: 0.95, lifeVar: 0.35,
                 size: 0.24, sizeVar: 0.10,
                 sizeCurve: [0.16, 0.36, 0.56, 0.66],
-                opacityCurve: [0, 0.66, 0.50, 0], opacityTimes: [0, 0.18, 0.65, 1],
+                opacityCurve: [0, 0, 0.072, 0], opacityTimes: [0, 0.42, 0.71, 1],
                 velocity: 1.5, velocityVar: 0.5, spread: 24,
                 direction: v3(1, 0.30, 0), acceleration: v3(0.25, 1.5, 0), damping: 0.9,
                 stretch: 1, blend: .alpha, angleVar: 180, spin: 40, spinVar: 50,
-                color: rgb(0.22, 0.21, 0.21), colorVar: v4(0, 0, 0.1, 0),
+                color: rgb(1, 1, 1),
                 sorting: .distance)
         case (2, "sparks"):
             // ⑤ Sparks / embers: small, fast, additive streaks with a white → orange → red ramp.
@@ -601,9 +601,9 @@ enum ARMagicTextures {
     private static let smallTile = 64
     private static let ringTile = 256
 
-    static let flame: CGImage? = makeFlame(seed: 2.7)
+    static let flame: CGImage? = MagicSprites.firePuff(3.1) ?? makeFlame(seed: 2.7)
     static let coreJet: CGImage? = makeCoreJet()
-    static let smoke: CGImage? = makeSmoke(seed: 1.3)
+    static let smoke: CGImage? = MagicSprites.smoke ?? makeSmoke(seed: 1.3)
     static let ember: CGImage? = makeEmber()
     static let ribbon: CGImage? = makeRibbon(seed: 1.7)
     static let ring: CGImage? = makeRing(seed: 2.3)
@@ -618,7 +618,7 @@ enum ARMagicTextures {
     static let iceShard: CGImage? = makeIceShard()
     static let petal: CGImage? = makePetal(seed: 0.7)
     // No.039: the fire halo glow — the same radial falloff as the LIVE glow sprite.
-    static let fireGlow: CGImage? = makeFireGlow()
+    static let fireGlow: CGImage? = MagicSprites.glow(.fire) ?? makeFireGlow()
 
     /// Touch every sprite so the pixel loops run on a background queue before the first cast.
     static func warm() {

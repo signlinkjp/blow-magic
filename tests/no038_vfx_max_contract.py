@@ -118,7 +118,7 @@ checks = {
             'let anchorWorld = stageMatrix.transform(pose.mouthWorld)',
             'let placedSocket = stageMatrix.transform(socket)')),
     'LIVE mouthPoint follows the transformed creatureRoot (same existing projection)':
-        'let placed = creatureRoot.simdWorldTransform * SIMD4<Float>(Float(world.x), Float(world.y), Float(world.z), 1)' in stage,
+        'let matrix = creatureRoot.simdWorldTransform' in stage and 'let placed = matrix * SIMD4<Float>(Float(world.x), Float(world.y), Float(world.z), 1)' in stage,
     'imported LIVE model takes the same scale / pitch / yaw':
         'rig.scale=SCNVector3(Float(placed.scale*modelScaleValue)' in stage
         and 'private func applyCustomAdjust()' in stage

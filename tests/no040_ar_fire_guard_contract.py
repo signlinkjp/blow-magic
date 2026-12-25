@@ -97,7 +97,7 @@ checks = {
         and 'opacityCurve: [0.92, 0.45, 0.17, 0.04, 0], opacityTimes: [0, 0.25, 0.5, 0.75, 1]' in flame_spec
         and 'velocity: 2.4, velocityVar: 0.8, spread: 20' in flame_spec
         and 'damping: 0.62' in flame_spec
-        and 'colorRamp: [rgb(1.0, 0.86, 0.52), rgb(1.0, 0.70, 0.28), rgb(0.88, 0.40, 0.14), rgb(0.50, 0.20, 0.12)]' in flame_spec,
+        and 'colorRamp: [rgb(1, 1, 1), rgb(1, 0.98, 0.94), rgb(1, 0.88, 0.78), rgb(1, 0.72, 0.58)]' in flame_spec,
     'flame: the curve matches the LIVE canvas fade formula (pow(a,2.6)·0.86 + 0.06·a)':
         all(abs(round((1 - f) ** 2.6 * 0.86 + 0.06 * (1 - f), 2) - v) <= 0.011
             for f, v in ((0.0, 0.92), (0.25, 0.45), (0.5, 0.17), (0.75, 0.04), (1.0, 0.0))),
@@ -106,7 +106,7 @@ checks = {
         and 'opacityCurve: [0.32, 0.14, 0.024, 0], opacityTimes: [0, 0.35, 0.72, 1]' in halo_spec
         and 'velocity: 2.4, velocityVar: 0.8, spread: 20' in halo_spec
         and 'damping: 0.62' in halo_spec
-        and 'color: rgb(1.00, 0.56, 0.16)' in halo_spec
+        and 'color: rgb(1, 1, 1), sorting: .distance' in halo_spec
         and all(abs(round(v * 0.60, 3) - r) <= 0.006 for v, r in ((0.54, 0.32), (0.23, 0.14), (0.04, 0.024))),
     'core jet and smoke stay behind the flame (2.0/0.8 and 1.5/0.9)':
         'velocity: 2.0, velocityVar: 0.6, spread: 7' in core_spec and 'damping: 0.8' in core_spec

@@ -50,6 +50,7 @@ final class CreatureStageHandle: ObservableObject {
         controller?.setHeadAdjust(yaw: headYaw, pitch: headPitch)
     }
 
+    func mouthRay() -> (point: CGPoint, direction: CGPoint)? { controller?.mouthRay() }
     func mouthPoint() -> CGPoint? { customView?.customMouth() ?? controller?.mouthPoint() }
     func feetPoint() -> CGPoint? { controller?.feetPoint() }
     func customAnchor(at point:CGPoint)->[Double]? { customView?.customAnchor(at:point) }
@@ -434,6 +435,7 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
     private var magicIntensity: Double = 0
     private var aimScreen: CGPoint?
     private var mouthWorld = Vec3()
+    private var mouthAxis = Vec3()
     /// No.038: LIVE モデル調整. `userMatrix` is applied on top of the framed root matrix so the
     /// model scales around its feet (0.4×–2.5×) and tilts around its body centre (-45°…+45°);
     /// the camera framing is not re-solved, and every projection (mouth, feet, light) uses it.
@@ -947,14 +949,18 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         magicLight.position = SCNVector3(Float(placedSocket.x),Float(placedSocket.y)+0.06,Float(placedSocket.z)+0.12)
         lock.lock()
         mouthWorld = pose.mouthWorld
+        mouthAxis = pose.aimWorld
         lock.unlock()
     }
 
     // ------------------------------------------------------------------ output
 
     /// Mouth socket in view points, projected by the same camera that drew the scene.
-    func mouthPoint() -> CGPoint? {
+    func mouthPoint() -> CGPoint? { mouthRay()?.point }
+
+    func mouthRay() -> (point: CGPoint, direction: CGPoint)? {
         lock.lock()
+        let axis = mouthAxis
         let world = mouthWorld
         lock.unlock()
         // No.024: `pose.mouthWorld` is in the creature's model space. The stage places the model
@@ -962,12 +968,21 @@ final class CreatureStageController: NSObject, SCNSceneRendererDelegate {
         // transform before projecting. Projecting the bare model-space mouth put the socket where
         // the creature would be at the origin at scale 1 — off screen for the dragon, and below
         // the jaw for the T-Rex — so the flame never actually started at the mouth.
-        let placed = creatureRoot.simdWorldTransform * SIMD4<Float>(Float(world.x), Float(world.y), Float(world.z), 1)
+        let matrix = creatureRoot.simdWorldTransform
+        let placed = matrix * SIMD4<Float>(Float(world.x), Float(world.y), Float(world.z), 1)
         let point = sceneView.projectPoint(SCNVector3(placed.x, placed.y, placed.z))
         guard point.x.isFinite, point.y.isFinite, point.z >= 0, point.z <= 1 else { return nil }
         let bounds = sceneView.bounds
         guard point.x >= -40, point.y >= -40, point.x <= Float(bounds.width) + 40, point.y <= Float(bounds.height) + 40 else { return nil }
-        return CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
+        // Project both ends with the same model transform, including manual pitch and yaw.
+        let delta = matrix * SIMD4<Float>(Float(axis.x), Float(axis.y), Float(axis.z), 0)
+        let tip = placed + delta * Float(0.10)
+        let end = sceneView.projectPoint(SCNVector3(tip.x, tip.y, tip.z))
+        let dx = CGFloat(end.x - point.x), dy = CGFloat(end.y - point.y)
+        guard dx.isFinite, dy.isFinite else { return nil }
+        // Near head-on, shrink screen travel smoothly instead of amplifying tiny jitter.
+        let length = max(2, hypot(dx, dy))
+        return (CGPoint(x: CGFloat(point.x), y: CGFloat(point.y)), CGPoint(x: dx/length, y: dy/length))
     }
 
     func feetPoint() -> CGPoint? {

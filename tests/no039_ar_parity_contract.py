@@ -113,7 +113,7 @@ checks = {
         and 'sizeCurve: [0.22, 0.48, 0.67, 0.39]' in vfx
         # No.040: LIVE a² fade × fireHaloOpacity 0.60 (0.54/0.23/0.04 → 0.32/0.14/0.024)
         and 'opacityCurve: [0.32, 0.14, 0.024, 0], opacityTimes: [0, 0.35, 0.72, 1]' in vfx
-        and 'color: rgb(1.00, 0.56, 0.16)' in vfx
+        and 'color: rgb(1, 1, 1), sorting: .distance' in vfx
         and 'blend: .additive' in vfx[vfx.index('case (2, "halo"):'):vfx.index('case (2, "smoke"):')],
     'halo uses the LIVE glow numbers from the shared core':
         'static let fireGlowRadius: Double = 2.15' in core
@@ -121,7 +121,7 @@ checks = {
         and 'static let fireGlowStrength: Double = 0.54' in core
         and 'static let fireGlowCore: Double = 0.50' in core
         and 'static let fireGlowRGB: (r: Double, g: Double, b: Double) = (1.00, 0.56, 0.16)' in core
-        and 'static let fireGlow: CGImage? = makeFireGlow()' in vfx
+        and 'static let fireGlow: CGImage? = MagicSprites.glow(.fire) ?? makeFireGlow()' in vfx
         and 'private static func makeFireGlow() -> CGImage?' in vfx
         and 'let core = MagicVfxCore.fireGlowCore' in vfx
         and 'core * pow(1 - t, 2.2)' in vfx,

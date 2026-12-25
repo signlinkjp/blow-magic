@@ -906,6 +906,7 @@ struct MagicParticles: View {
     @State private var lastShot: Double = -10
     /// No.024: where the current cast is emitted, so the flame can be anchored to its source.
     @State private var castOrigin: CGPoint?
+    @State private var castAxis: CGPoint?
     struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var vy: CGFloat; let radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0 }
     func step(_ now: Date, size: CGSize) {
         guard phase == .active else { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow = 0; castOrigin=nil; return }
@@ -946,19 +947,27 @@ struct MagicParticles: View {
             return d
         }()
         let layout = placement(size,aim:aim); let t = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:1000)
+        var axis: CGPoint?
         var start = front ? aim : CGPoint(x:size.width*0.5,y:size.height*0.60)
         if creature != 0 {
-            if stage.ready { start = stage.mouthPoint() ?? start }
+            if stage.ready {
+                guard let ray = stage.mouthRay() else { emissionCarry=0; return }
+                start = ray.point
+                axis = ray.direction
+            }
             else {
                 // No.038: the 2D fallback creature follows the same モデル調整 size and pitch.
                 let m = CreatureMesh.muzzle(kind:creature,flip:layout.flip,time:t,power:Double(power),afterglow:afterglow)
                 let pitched = MagicModelAdjust.liveFallbackPoint(x:m.x,y:m.y,flip:layout.flip,pitchDeg:modelPitch)
+                let pitch = MagicModelAdjust.pitch(modelPitch) * Double.pi / 180
+                axis = CGPoint(x: CGFloat(cos(pitch)) * (layout.flip ? -1 : 1), y: CGFloat(-sin(pitch)))
                 start=CGPoint(x:layout.x+CGFloat(pitched.x)*layout.scale,y:layout.y+CGFloat(pitched.y)*layout.scale)
             }
         }
         if custom3D {guard let mouth=stage.mouthPoint() else{emissionCarry=0;return};start=mouth}
         if let r=customRect(size) {start=CGPoint(x:r.minX+r.width*customAnchor.x,y:r.minY+r.height*customAnchor.y)}
         // No.024: the ignition point of this frame, drawn back as the anchored flame root.
+        castAxis = (custom3D || customImage != nil) ? nil : axis
         castOrigin = power > 0.025 ? start : nil
         let strength=CGFloat(power)
         // No.038: 魔法の迫力 slider affects the LIVE canvas too (size, density, speed, spread).
@@ -972,11 +981,16 @@ struct MagicParticles: View {
             let spread: CGFloat
             let speed: CGFloat
             switch effect { case .wind: spread=145; speed=245; case .bubble: spread=110; speed=100; case .fire: spread=75; speed=260; case .ice: spread=95; speed=205; case .water: spread=70; speed=235; case .petals: spread=145; speed=125 }
-            let flight:Double? = (front || customImage != nil || custom3D) ? nil : 0.34
+            let flight:Double? = (castAxis != nil || front || customImage != nil || custom3D) ? nil : 0.34
             let jitter = CGFloat.random(in:-12...12)
             let vx: CGFloat
             let vy: CGFloat
-            if let flight = flight {
+            if let d = castAxis {
+                let angle = CGFloat.random(in: -0.15...0.15)
+                let magnitude = (speed + CGFloat.random(in: 0...70)) * max(0.55, strength) * speedMul
+                vx = (d.x*cos(angle) - d.y*sin(angle))*magnitude
+                vy = (d.x*sin(angle) + d.y*cos(angle))*magnitude
+            } else if let flight = flight {
                 vx = CGFloat(MagicMath.flightVelocity(from:Double(start.x),to:Double(aim.x+jitter),seconds:flight))
                 vy = CGFloat(MagicMath.flightVelocity(from:Double(start.y),to:Double(aim.y+jitter),seconds:flight))
             } else if let direction = mouthDirection {
@@ -1249,6 +1263,12 @@ struct MagicParticles: View {
                         layer.blendMode = .plusLighter
                         let s=CGFloat(min(size.width,size.height))*0.042*(0.55+0.85*CGFloat(power))*(effect == .fire ? flame : 1)*CGFloat(MagicVfxCore.sizeScale(vfxScale))
                         if effect == .fire, let puff=MagicSprites.firePuff(3.1) {
+                            var layer = layer
+                            if let d = castAxis {
+                                layer.translateBy(x:origin.x,y:origin.y)
+                                layer.rotate(by:.radians(Double(atan2(d.y,d.x)) + .pi/2))
+                                layer.translateBy(x:-origin.x,y:-origin.y)
+                            }
                             for k in 0..<3 {
                                 let kd=CGFloat(k)
                                 layer.opacity = 0.92-0.24*Double(kd)
