@@ -183,11 +183,16 @@ checks = {
         'let mouth=mesh.mouthAnchor ?? anchor' in magic
         and 'onMain(.success((scene,nil,bytes,mouth,scale,yaw)),token:token)' in magic
         and 'self.customImage=nil;self.customScene=scene;self.customXYZ=anchor;self.customYaw=yaw' in magic,
-    'the mouth marker reads at a glance for the imported model (24 pt ring + centre dot + pulsing halo)':
-        'let halo:CGFloat=18+pulse*3' in magic
-        and 'ctx.stroke(Path(ellipseIn:CGRect(x:p.x-12,y:p.y-12,width:24,height:24)),with:.color(.white),lineWidth:2.5)' in magic
-        and 'with:.color(Color(red:1,green:0.82,blue:0.35))' in magic
-        and 'let p:CGPoint? = custom3D ? customMouthPoint : customRect(size)' in magic,
+    # No.052: the Build 33/34/35 mouth marker ring (24 pt white ring + warm dot + pulsing halo for
+    # an imported 3D model, 16 pt hairline ring for an imported image) was REMOVED from the LIVE
+    # canvas after the 20:06 Build 35 recording (「真ん中の丸」). The anchor itself is unchanged:
+    # a plain tap still sets it, and the fire still starts from the per-tick mouth projection.
+    'No.052: the mouth marker ring is gone; the tap anchor and the fire start from the anchor stay':
+        'let halo:CGFloat=18+pulse*3' not in magic
+        and 'with:.color(Color(red:1,green:0.82,blue:0.35))' not in magic
+        and 'ctx.stroke(Path(ellipseIn:CGRect(x:p.x-12' not in magic
+        and 'let anchor=stage.customAnchor(at:value.location){\n                            customXYZ=anchor' in magic
+        and 'if custom3D {guard let mouth=customSource else{emissionCarry=0;return};start=mouth}' in magic,
     'the anchor helper is compiled and run by run-no007.sh with its own checks':
         (root / 'tests/custom_anchor/main.swift').exists()
         and 'tests/custom_anchor/main.swift' in run_no007
@@ -243,9 +248,9 @@ checks = {
         'private var languageSettingLabel: String' in app and '🌐 \\(base) (Language)' in app,
 
     # ---------------------------------------------------------------- 5. build + wiring
-    'Build 35 version bump (1.0.3 / CURRENT_PROJECT_VERSION 35 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '35'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 35') == 2
+    'Build 36 version bump (1.0.3 / CURRENT_PROJECT_VERSION 36 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '36'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 36') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
     'No.049 contract + anchor harness are wired into run-no007.sh':
         'python3 tests/no049_build33_contract.py' in run_no007

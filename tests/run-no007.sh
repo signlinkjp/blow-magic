@@ -164,3 +164,8 @@ echo "== No.051 Build 35 custom rotate drag / custom mouth ray"
 "$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/MagicVfxCore.swift tests/no051/main.swift -o "$D/no051"
 "$D/no051"
 python3 tests/no051_build35_contract.py
+
+# No.052 (Build 36): 口マーカーの丸 (白リング・黄ドット・パルスハロー / 画像の16ptリング) を LIVE 画面から撤去
+# (通常・👀・撮影中のすべて)。口位置タップ・自動口アンカー・発射は不変。
+echo "== No.052 Build 36 mouth marker ring removed (all views) / tap anchor kept"
+python3 tests/no052_build36_contract.py

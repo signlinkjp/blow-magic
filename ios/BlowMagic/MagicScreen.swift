@@ -1283,8 +1283,6 @@ struct MagicParticles: View {
     /// No.024: where the current cast is emitted, so the flame can be anchored to its source.
     @State private var castOrigin: CGPoint?
     @State private var castAxis: CGPoint?
-    /// No.048: imported-model mouth anchor for this tick (projected once in step, reused by draw).
-    @State private var customMouthPoint: CGPoint?
     struct Particle { let kind: Magic; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var vy: CGFloat; var radius: CGFloat; var age: Double = 0; let ttl: Double; let spin: Double; var flight:Double? = nil; var seed: Double = 0; var nozzle: Bool = false }
     func step(_ now: Date, size: CGSize) {
         guard phase == .active else { stage.setPower(0); particles.removeAll(); last=nil; emissionCarry=0; lastShot = -10; afterglow = 0; castOrigin=nil; stage.setAutoPose(yaw:0,pitch:0,bodyYaw:0,bodyPitch:0,breath:0); if autoCue != .zero { autoCue = .zero }; return }
@@ -1312,8 +1310,8 @@ struct MagicParticles: View {
         if power > 0.025 { lastShot = nowT }
         afterglow = min(1, max(0, 1 - (nowT - lastShot) / 1.1))
         // No.048: one mouth projection per tick (it used to run twice in step() and once more in draw()).
+        // No.052: the projection only feeds the cast start now — the mouth marker ring is no longer drawn.
         let customSource: CGPoint? = custom3D ? stage.mouthPoint() : nil
-        if custom3D { customMouthPoint = customSource }
         let sourceReady = !custom3D || customSource != nil
         capture.sfx.update(mode:"live",effect:Magic.allCases.firstIndex(of:effect) ?? 0,kind:creature,power:sourceReady ? power : 0,ready:sourceReady && size.width>0 && size.height>0 && capture.cameraStatus.isEmpty)
         // No.028-C: the same moment that makes the sound makes the buzz (T-set「バイブ」).
@@ -1439,7 +1437,7 @@ struct MagicParticles: View {
         return CGPoint(x: center.x + dx * cos(a) - dy * sin(a), y: center.y + dx * sin(a) + dy * cos(a))
     }
     func placement(_ size:CGSize,aim:CGPoint)->(x:CGFloat,y:CGFloat,scale:CGFloat,flip:Bool) { let flip=aim.x<size.width*0.5; return (size.width*(flip ? 0.78:0.22),size.height*0.49,min(size.width,size.height)*0.155*CGFloat(MagicModelAdjust.liveScale(modelScale)),flip) }
-    func draw(_ ctx:GraphicsContext,size:CGSize,now:Date,gpuPreview:Bool=false,batch:UIImage?=nil,showAnchor:Bool=false) {
+    func draw(_ ctx:GraphicsContext,size:CGSize,now:Date,gpuPreview:Bool=false,batch:UIImage?=nil) {
                     // No.044: 自動モード adds its timed cast pulse to the drawn flame (zero in 手動モード).
                     let power:Float = autoMode ? max(self.power,Float(autoCue.power)) : self.power
                     // No.025: one multiplier for the flame, from the shared FlameStyle table.
@@ -1474,24 +1472,13 @@ struct MagicParticles: View {
                             layer.draw(Image(uiImage:image),in:rect)
                         } else { ctx.draw(Image(uiImage:image),in:rect) }
                     }
-                    if showAnchor && power<=0.025 {
-                        let p:CGPoint? = custom3D ? customMouthPoint : customRect(size).map{CGPoint(x:$0.minX+$0.width*customAnchor.x,y:$0.minY+$0.height*customAnchor.y)}
-                        if let p {
-                            // No.049: the mouth marker reads at a glance — a 24 pt white ring (the
-                            // Build 32 ring was a 16 pt hairline) and, for an imported 3D model, a
-                            // faint pulsing halo plus a warm centre dot so it is clear that a tap on
-                            // the snout puts the mouth (and the fire) right there.
-                            if custom3D {
-                                let pulse=CGFloat(0.5+0.5*sin(now.timeIntervalSinceReferenceDate*4.2))
-                                let halo:CGFloat=18+pulse*3
-                                ctx.stroke(Path(ellipseIn:CGRect(x:p.x-halo,y:p.y-halo,width:halo*2,height:halo*2)),with:.color(.white.opacity(0.34-0.20*pulse)),lineWidth:1.5)
-                                ctx.stroke(Path(ellipseIn:CGRect(x:p.x-12,y:p.y-12,width:24,height:24)),with:.color(.white),lineWidth:2.5)
-                                ctx.fill(Path(ellipseIn:CGRect(x:p.x-2.5,y:p.y-2.5,width:5,height:5)),with:.color(Color(red:1,green:0.82,blue:0.35)))
-                            } else {
-                                ctx.stroke(Path(ellipseIn:CGRect(x:p.x-8,y:p.y-8,width:16,height:16)),with:.color(.white),lineWidth:1.5)
-                            }
-                        }
-                    }
+                    // No.052: the mouth marker (white ring + warm dot + pulsing halo on an imported
+                    // 3D model, the 16 pt hairline ring on an imported image) is NOT drawn any more.
+                    // On the 20:06 Build 35 recording the ring sat on the creature in normal view,
+                    // in 👀 view and while recording (「真ん中の丸」). The mouth anchor itself is
+                    // unchanged: a plain tap still sets it (customXYZ / customAnchor), the model's
+                    // own snout anchor is still projected once per tick for the cast start, and the
+                    // fire still leaves from it. Only the on-screen circle is gone.
                     if let batch {ctx.draw(Image(uiImage:batch),in:CGRect(origin:.zero,size:size));return}
                     // No.024: light spill. Every particle lays down an additive glow before the
                     // bodies, so a cast lights the camera image and the creature instead of
@@ -1771,7 +1758,7 @@ struct MagicParticles: View {
             let moving = autoMode || power>0.025 || !particles.isEmpty || capture.media.busy
             let highRate = moving && !batchRequested && !capture.media.busy && !info.isLowPowerModeEnabled && (info.thermalState == .nominal || info.thermalState == .fair) && UIScreen.main.maximumFramesPerSecond >= 60
             TimelineView(.animation(minimumInterval:active ? (highRate ? 1.0/60 : 1.0/30) : 0.10,paused:phase != .active)) { timeline in
-                Canvas { ctx,size in draw(ctx,size:size,now:timeline.date,gpuPreview: !batchRequested && _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_GPU"] == "1" && (highRate || labFixture) && !capture.media.busy,batch:batchFrame,showAnchor:!capture.media.busy) }.onChange(of:timeline.date) { date in
+                Canvas { ctx,size in draw(ctx,size:size,now:timeline.date,gpuPreview: !batchRequested && _isDebugAssertConfiguration() && ProcessInfo.processInfo.environment["BLOW_MAGIC_GPU"] == "1" && (highRate || labFixture) && !capture.media.busy,batch:batchFrame) }.onChange(of:timeline.date) { date in
                     step(date,size:geo.size)
                     let frame=renderBatch(size:geo.size)
                     batchFrame=frame

@@ -208,9 +208,9 @@ checks = {
         and 'D.solve(lo: tallLo, hi: tallHi, viewWidth: 390, viewHeight: 844, frame: D.abovePanel)' in harness
         and 'D.rigCenterY(feetY: -0.65, modelScale: 2.0)' in harness
         and 'D.screenFractions(aboveAsh, viewHeight: 1280)' in harness,
-    'Build 35 version bump (1.0.3 / CURRENT_PROJECT_VERSION 35 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '35'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 35') == 2
+    'Build 36 version bump (1.0.3 / CURRENT_PROJECT_VERSION 36 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '36'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 36') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
 }
 

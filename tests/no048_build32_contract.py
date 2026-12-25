@@ -135,12 +135,14 @@ checks = {
         and 'renderer.scene=scene; renderer.pointOfView=camera; customRenderer=renderer' in stage,
 
     # ------------------------------------------------ 3. one mouth projection per magic tick
-    'MagicParticles projects the custom mouth once per tick and reuses it':
+    # No.052: the projected anchor is no longer drawn as a marker ring (the per-tick `@State
+    # customMouthPoint` is gone with the ring); the single projection in step() stays for the cast
+    # start and for `sourceReady`.
+    'MagicParticles projects the custom mouth once per tick (No.052: marker-ring state removed)':
         'let customSource: CGPoint? = custom3D ? stage.mouthPoint() : nil' in magic
         and 'let sourceReady = !custom3D || customSource != nil' in magic
         and 'if custom3D {guard let mouth=customSource else{emissionCarry=0;return};start=mouth}' in magic
-        and 'let p:CGPoint? = custom3D ? customMouthPoint : customRect(size)' in magic
-        and '@State private var customMouthPoint: CGPoint?' in magic
+        and 'customMouthPoint' not in magic
         and magic.count('stage.mouthPoint()') == 1,   # one call per tick in MagicParticles.step
 
     # ------------------------------------------------ 4. importer still works
@@ -180,9 +182,9 @@ checks = {
         'private var languageSettingLabel: String' in app and '🌐 \\(base) (Language)' in app,
 
     # ------------------------------------------------ 6. build + wiring
-    'Build 35 version bump (1.0.3 / CURRENT_PROJECT_VERSION 35 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '35'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 35') == 2
+    'Build 36 version bump (1.0.3 / CURRENT_PROJECT_VERSION 36 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '36'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 36') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
     'No.048 contract is wired into run-no007.sh':
         'python3 tests/no048_build32_contract.py' in run_no007,
