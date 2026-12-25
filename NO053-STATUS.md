@@ -91,3 +91,19 @@ No.040–052: 透明背景・内蔵同一ライト・白飛び防止・キャッ
 - `bash tests/run-no007.sh`: EXIT 0 / `bash tests/run-no022.sh`: EXIT 0（後述の実行ログ参照）。
 - 意図的な既存契約更新: 版上げ 36→37（No.041/044/045/046/047/048/049/050/051/052）、
   `tests/no029_contract.py` と `tests/no050_build34_contract.py` の adoptCustom のノード移動アサートを clone 採用へ差し替え。
+
+## 発火記録
+
+- 発火前に ASC（App ID `6844052754`）のビルド一覧で **37 が未使用**（最新 36 VALID）を確認。
+- Run: https://github.com/signlinkjp/blow-magic/actions/runs/51783268775 — `fix/magic-mouth-042` head `c8eefae`、conclusion **success**
+  （Archive / Verify archive / Export IPA / Upload to TestFlight すべて success、21:17 JST 完了）。
+- ディスパッチ: `signing=manual`, `upload=yes`, `internal_beta=no`, `marketing_version=1.0.3`, `build_number=37`, ref `fix/magic-mouth-042`（1回のみ・event workflow_dispatch）。
+  ログの "Resolve version and bundle ID" で `MV="1.0.3"` `BN="37"` を確認。
+- ASC: **1.0.3 (Build 37) VALID**（build id `74f1ca9d-002e-4e7f-9930-ec4a16be0665`, uploaded 2026-12-25T04:18:13-08:00 = 21:18:13 JST）。
+- バージョン紐付け・審査提出は未実施（実機確認待ち）。
+
+## 実機で確認してほしいこと（Build 37 到着後）
+
+1. 「ファイルを選ぶ」→ 読み込み中カード（90% まで進む）→ 消えた直後に **ドラゴン本体がパネルの上のクリアエリアに表示される**（1回目・2回目・連続切替とも）。
+2. 万一表示できない場合は画面上部にオレンジの帯（「3Dを表示できませんでした」など理由）が出る → 出たら文言を教えてください（もう無言で消えません）。
+3. 表面タップで口位置・1本指ドラッグ回転・2本指ピンチ・0.40秒長押し移動・口先からの炎は Build 36 のまま。
