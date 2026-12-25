@@ -158,3 +158,9 @@ echo "== No.050 Build 34 loading meter dwell / re-adoption / panel framing / cus
 "$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/CustomStagePlacement.swift tests/no050/main.swift -o "$D/no050"
 "$D/no050"
 python3 tests/no050_build34_contract.py
+
+# No.051 (Build 35): カスタム3D 1本指ドラッグ回転 (内蔵と統一) + カスタム口レイ (CustomMouthAim / customMouthRay) で炎を口先から。
+echo "== No.051 Build 35 custom rotate drag / custom mouth ray"
+"$SWIFTC" ${SWIFT_SDK:+-sdk "$SWIFT_SDK"} ios/BlowMagic/MagicVfxCore.swift tests/no051/main.swift -o "$D/no051"
+"$D/no051"
+python3 tests/no051_build35_contract.py

@@ -166,9 +166,9 @@ checks = {
         and all(k in kotlin for k in ('"体" to listOf(', '"顔" to listOf(', '"体の向き" to listOf(', '"顔の向き" to listOf(', '"顔の左右" to listOf(', '"顔の上下" to listOf(', '"ドラッグで向き・ピンチで大きさ" to listOf(')),
     'No.041 contract is wired into run-no007.sh':
         'python3 tests/no041_hand_control_contract.py' in run_no007,
-    'Build 34 version bump (1.0.3 / CURRENT_PROJECT_VERSION 34 in project.yml and pbxproj)':
-        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '34'" in project
-        and pbx.count('CURRENT_PROJECT_VERSION = 34') == 2
+    'Build 35 version bump (1.0.3 / CURRENT_PROJECT_VERSION 35 in project.yml and pbxproj)':
+        "MARKETING_VERSION: '1.0.3'" in project and "CURRENT_PROJECT_VERSION: '35'" in project
+        and pbx.count('CURRENT_PROJECT_VERSION = 35') == 2
         and pbx.count('MARKETING_VERSION = 1.0.3') == 2,
 }
 

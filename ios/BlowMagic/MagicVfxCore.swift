@@ -803,3 +803,45 @@ enum FireNozzle {
     /// as Build 29.
     static let glowScale: Double = 0.5
 }
+
+/// No.051 (Build 35): the imported MY MAGIC CREATURE model's mouth aim.
+///
+/// Feedback: 「口が開いておらず、炎が変なところから出てました。」 On the 19:29 Build 34 recording
+/// the flame bloomed from the chest ring: Build 34's one-finger drag was a mouth-anchor scrub (the
+/// user dragged the ring down the body trying to turn the model), and a custom cast had no
+/// direction at all — every spell rose straight up from the anchor.
+///
+/// From Build 35 the imported model aims like the built-in dragon / T-Rex: `customMouthRay()`
+/// projects the outward vector through the anchor (bounds centre → anchor) and the plume leaves
+/// the snout along it. The outward vector is given in world space so the facing share is exact:
+///   side = √(x² + y²) / |(x, y, z)|   (0 = toward the camera, 1 = in the screen plane)
+/// Below `headOnBelow` the model faces the camera and the plume is the Build 34 upward plume
+/// (0, −1); from `profileFrom` up it follows the projected outward direction completely; between
+/// the two the two are blended and normalised to a unit vector, so the emission speed stays the
+/// same as the built-in mouth ray at every angle.
+/// Plain Foundation so tests/no051/main.swift can drive it (wired into run-no007.sh).
+enum CustomMouthAim {
+    /// Sideways share of the outward vector below which the model is treated as head-on.
+    static let headOnBelow: Double = 0.35
+    /// Sideways share at which the plume follows the outward screen direction completely.
+    static let profileFrom: Double = 0.80
+    /// Result: unit screen direction (x right, y down) the magic leaves in.
+    static func direction(worldX x: Double, worldY y: Double, worldZ z: Double,
+                          screenX sx: Double, screenY sy: Double) -> (x: Double, y: Double) {
+        guard x.isFinite, y.isFinite, z.isFinite, sx.isFinite, sy.isFinite else { return (0, -1) }
+        let length = (x*x + y*y + z*z).squareRoot()
+        guard length > 1e-9 else { return (0, -1) }
+        let side = (x*x + y*y).squareRoot() / length
+        let span = profileFrom - headOnBelow
+        let t = span > 1e-9 ? min(1, max(0, (side - headOnBelow) / span)) : (side >= profileFrom ? 1 : 0)
+        let sl = (sx*sx + sy*sy).squareRoot()
+        let ux = sl > 1e-9 ? sx/sl : 0
+        let uy = sl > 1e-9 ? sy/sl : -1
+        // Blend the projected outward direction with straight up (screen −y), then normalise.
+        let bx = ux * t
+        let by = uy * t + (-1) * (1 - t)
+        let bl = (bx*bx + by*by).squareRoot()
+        guard bl > 1e-9 else { return (0, -1) }
+        return (bx/bl, by/bl)
+    }
+}

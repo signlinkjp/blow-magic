@@ -79,7 +79,7 @@ final class CreatureStageHandle: ObservableObject {
         customView?.setStageOffset(x: stageOffsetX, y: stageOffsetY)
     }
 
-    func mouthRay() -> (point: CGPoint, direction: CGPoint)? { controller?.mouthRay() }
+    func mouthRay() -> (point: CGPoint, direction: CGPoint)? { customView?.customMouthRay() ?? controller?.mouthRay() }
     func mouthPoint() -> CGPoint? { customView?.customMouth() ?? controller?.mouthPoint() }
     func feetPoint() -> CGPoint? { controller?.feetPoint() }
     func customAnchor(at point:CGPoint)->[Double]? { customView?.customAnchor(at:point) }
@@ -148,6 +148,9 @@ final class CreatureStageUIView: UIView {
     private var customHasBounds=false
     private var customAnchorWorld=SCNVector3Zero
     private var customAnchorValid=false
+    /// No.051: world-space direction out through the mouth anchor (anchor − body centre), used by
+    /// `customMouthRay()` so the imported model's magic leaves the snout like the built-in one.
+    private var customAimWorld=SCNVector3Zero
     private var customStageKey=""
     private var customAnchorKey=""
     private var customYawValue:Double=0
@@ -447,6 +450,10 @@ final class CreatureStageUIView: UIView {
         guard p.x.isFinite,p.y.isFinite,p.z.isFinite else { customAnchorValid=false; return }
         customAnchorWorld=SCNVector3(p.x,p.y,p.z)
         customAnchorValid=true
+        // No.051: outward direction (anchor − bounds centre) in world space, refreshed with the
+        // anchor so a turned / pitched / swaying model aims the way its mouth points.
+        let out=mesh.convertVector(SCNVector3(local.x-(lo.x+hi.x)/2,local.y-(lo.y+hi.y)/2,local.z-(lo.z+hi.z)/2),to:nil)
+        customAimWorld=(out.x.isFinite && out.y.isFinite && out.z.isFinite) ? out : SCNVector3Zero
     }
     // No.026-B: static imported meshes also receive the selected magic's local light.
     // No.048: bounded through the same MagicVfxCore.mouthGlow table the built-in stage uses.
@@ -496,6 +503,23 @@ final class CreatureStageUIView: UIView {
         let lo=customBoundsLo,hi=customBoundsHi
         func coord(_ v:Float,_ a:Float,_ b:Float)->Double{b-a>0.000001 ? Double(min(1,max(0,(v-a)/(b-a)))):0.5}
         return [coord(p.x,lo.x,hi.x),coord(p.y,lo.y,hi.y),coord(p.z,lo.z,hi.z)]
+    }
+    /// No.051: the imported model's mouth ray — the anchor point on screen plus the direction the
+    /// magic leaves in, the same shape `CreatureStageController.mouthRay()` returns for the
+    /// built-in dragon / T-Rex. The direction is the outward vector through the anchor (bounds
+    /// centre → anchor), projected to screen and passed through `CustomMouthAim`, which turns a
+    /// head-on model into the Build 34 upward plume (0, −1) so it never stalls at the lips.
+    func customMouthRay()->(point: CGPoint,direction: CGPoint)? {
+        guard customScene != nil,customAnchorValid,bounds.width>0,bounds.height>0 else{return nil}
+        let p=sceneView.projectPoint(customAnchorWorld)
+        guard p.x.isFinite,p.y.isFinite,p.z.isFinite,p.z>=0,p.z<=1 else{return nil}
+        let point=CGPoint(x:min(bounds.width,max(0,CGFloat(p.x))),y:min(bounds.height,max(0,CGFloat(p.y))))
+        let aim=customAimWorld
+        let tip=sceneView.projectPoint(SCNVector3(customAnchorWorld.x+aim.x*0.10,customAnchorWorld.y+aim.y*0.10,customAnchorWorld.z+aim.z*0.10))
+        guard tip.x.isFinite,tip.y.isFinite else{return (point,CGPoint(x:0,y:-1))}
+        let d=CustomMouthAim.direction(worldX: Double(aim.x),worldY: Double(aim.y),worldZ: Double(aim.z),
+                                       screenX: Double(tip.x-p.x),screenY: Double(tip.y-p.y))
+        return (point,CGPoint(x:CGFloat(d.x),y:CGFloat(d.y)))
     }
     /// No.029: the imported scene used to be snapshotted at the screen's 3x scale for every
     /// recorded or photographed frame (tens of milliseconds on the main thread, the same stutter

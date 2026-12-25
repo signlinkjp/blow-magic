@@ -169,13 +169,17 @@ struct MagicScreen: View {
                     if customScene != nil {
                         // No.050: a pinch resizes the imported model as well (same direct-hand gesture
                         // as the built-in dragon / T-Rex) — while two fingers pinch, the one-finger
-                        // drag must not scrub the mouth anchor and must not arm the 長押し.
+                        // drag must not turn the model or move the mouth anchor, and must not arm the 長押し.
                         if pinchActive || suppressTap { suppressTap=true; return }
                         // No.049: the imported model gets the same 0.40 s 長押しドラッグ move as the
                         // built-in creature: a still hold grabs it (liveMoving) and the drag moves it
-                        // through LiveStageMove.offset; moving without the hold scrubs the mouth
-                        // anchor over the surface (the No.029 behaviour); a plain tap sets the mouth
-                        // anchor on release.
+                        // through LiveStageMove.offset.
+                        // No.051: the one-finger drag TURNS the imported model's body exactly like the
+                        // built-in dragon / T-Rex (shared modelYaw / modelPitch → applyCustomAdjust),
+                        // replacing Build 33/34's mouth-anchor scrub — on the 19:29 Build 34 recording
+                        // the finger drag only scrubbed the anchor across the body, so
+                        // 「向きは変えれませんでした」 and the cast came from wherever the ring ended up.
+                        // A plain tap (release without moving) still sets the mouth anchor below.
                         liveTranslation = value.translation
                         if liveMoving {
                             let moved = LiveStageMove.offset(startX: Double(moveStartOffset.x), startY: Double(moveStartOffset.y),
@@ -188,7 +192,14 @@ struct MagicScreen: View {
                         let tx=Double(value.translation.width), ty=Double(value.translation.height)
                         if hypot(tx,ty) > LiveStageMove.dragThresholdPoints {
                             cancelLongPress()
-                            if !capture.media.busy,let anchor=stage.customAnchor(at:value.location){customXYZ=anchor}
+                            if !liveDragging {
+                                liveDragging=true
+                                dragStartYaw=modelYaw;dragStartPitch=modelPitch
+                            }
+                            if liveDragging {
+                                modelYaw=MagicModelAdjust.dragYaw(startYawDeg:dragStartYaw,deltaX:tx)
+                                modelPitch=MagicModelAdjust.dragPitch(startPitchDeg:dragStartPitch,deltaY:ty)
+                            }
                         } else if !capture.media.busy {
                             armLongPress()
                         }
@@ -239,7 +250,7 @@ struct MagicScreen: View {
                     let didManipulate = manipulated || liveMoving
                     liveDragging=false;liveMoving=false;suppressTap=false
                     if customScene != nil {
-                        // No.049: a tap on the imported model (no hold-move, no scrub drag) sets the
+                        // No.049: a tap on the imported model (no hold-move, no rotate drag) sets the
                         // mouth anchor to exactly the surface point under the finger.
                         let travel=hypot(Double(value.translation.width),Double(value.translation.height))
                         if !didManipulate,travel <= LiveStageMove.dragThresholdPoints,!capture.media.busy,
@@ -1353,13 +1364,25 @@ struct MagicParticles: View {
             }
         }
         if custom3D {guard let mouth=customSource else{emissionCarry=0;return};start=mouth}
+        // No.051: the imported model exhales like the built-in creature — from the mouth anchor
+        // along the outward mouth ray (CustomMouthAim turns head-on into the Build 34 upward
+        // plume). Fire ignites just in front of the anchor (口先ノズル, FireNozzle).
+        if custom3D,customSource != nil,let ray=stage.mouthRay() {
+            axis=ray.direction
+            if effect == .fire {
+                let pushed=FireNozzle.push(originX: Double(ray.point.x), originY: Double(ray.point.y),
+                                           dirX: Double(ray.direction.x), dirY: Double(ray.direction.y),
+                                           flame: FlameStyle.scale(level: flameSize, creature: creature))
+                start=CGPoint(x: pushed.x, y: pushed.y)
+            }
+        }
         if let r=customRect(size) {
             let anchorPoint=CGPoint(x:r.minX+r.width*customAnchor.x,y:r.minY+r.height*customAnchor.y)
             // No.044: 自動モード still-image sway — the mouth anchor follows the breathing / tilt pose.
             start=autoMode ? tiltedPoint(anchorPoint,center:CGPoint(x:r.midX,y:r.midY),cue:cue) : anchorPoint
         }
         // No.024: the ignition point of this frame, drawn back as the anchored flame root.
-        castAxis = (custom3D || customImage != nil) ? nil : axis
+        castAxis = customImage != nil ? nil : axis
         castOrigin = power > 0.025 ? start : nil
         let strength=CGFloat(power)
         // No.038: 魔法の迫力 slider affects the LIVE canvas too (size, density, speed, spread).
